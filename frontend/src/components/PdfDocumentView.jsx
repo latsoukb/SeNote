@@ -266,7 +266,7 @@ const PdfDocumentView = ({
         ))}
         {autoAddPage && (
           <div
-            className={`shrink-0 flex items-center justify-center text-slate-400 text-xs border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-md bg-white/40 dark:bg-chrome-900/20 ${
+            className={`shrink-0 flex items-center justify-center text-slate-400 text-xs border-2 border-dashed border-slate-300 dark:border-neutral-600 rounded-md bg-white/40 dark:bg-chrome-900/20 ${
               isVertical ? 'w-full' : 'h-full'
             }`}
             style={

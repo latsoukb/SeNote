@@ -103,7 +103,7 @@ const FolderCard = ({ folder, notebookCount, onOpen, onDelete }) => {
           <span className="font-semibold text-sm text-center line-clamp-2 w-full px-1">
             {folder.name}
           </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-slate-500 dark:text-neutral-400">
             {notebookCount} cahier{notebookCount !== 1 ? 's' : ''}
           </span>
         </div>
@@ -156,12 +156,12 @@ const NotebookCard = ({
     <div className="flex items-start justify-between mt-3 px-1">
       <div className="min-w-0">
         <p className="font-medium text-sm truncate">{nb.title}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{formatDate(nb.updatedAt)}</p>
+        <p className="text-xs text-slate-500 dark:text-neutral-400">{formatDate(nb.updatedAt)}</p>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="p-1 rounded-md text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-chrome-800 shrink-0"
+            className="p-1 rounded-md text-slate-500 hover:text-slate-700 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-chrome-800 shrink-0"
             aria-label="Options"
           >
             <MoreVertical className="w-4 h-4" />
@@ -688,7 +688,7 @@ const Library = () => {
               <div className="flex items-end justify-between mb-8 gap-4 flex-wrap">
                 <div>
                   <h1 className="text-3xl font-semibold tracking-tight">Corbeille</h1>
-                  <p className="text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-slate-500 dark:text-neutral-400 mt-1">
                     {trashCount} élément{trashCount > 1 ? 's' : ''}
                   </p>
                 </div>
@@ -710,7 +710,7 @@ const Library = () => {
                 <div className="flex flex-col items-center justify-center py-24 text-center">
                   <Trash className="w-12 h-12 text-slate-300 mb-4" />
                   <h3 className="font-medium text-lg">Corbeille vide</h3>
-                  <p className="text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-slate-500 dark:text-neutral-400 mt-1">
                     Les cahiers et pages supprimés apparaîtront ici.
                   </p>
                 </div>
@@ -834,7 +834,7 @@ const Library = () => {
                     ? 'Raccourcis'
                     : 'Ma bibliothèque'}
               </h1>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-slate-500 dark:text-neutral-400 mt-1">
                 {currentFolder
                   ? `${filtered.length} cahier${filtered.length > 1 ? 's' : ''} dans ce dossier`
                   : isHomeView
@@ -968,7 +968,7 @@ const Library = () => {
                           className={`h-14 sm:h-16 rounded-md cover-shine border-2 transition-all ${
                             newCover === c.id
                               ? 'border-brand-600 scale-105'
-                              : 'border-transparent hover:border-slate-300 dark:hover:border-slate-700'
+                              : 'border-transparent hover:border-slate-300 dark:hover:border-neutral-700'
                           }`}
                           style={{ background: c.gradient }}
                           aria-label={c.name}
@@ -1028,7 +1028,7 @@ const Library = () => {
             <section className="mb-10">
               <div className="rounded-xl border border-dashed border-slate-300 dark:border-chrome-700 p-8 text-center">
                 <FolderPlus className="w-8 h-8 mx-auto text-slate-400 mb-3" />
-                <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
+                <p className="text-sm text-slate-500 dark:text-neutral-400 mb-4">
                   Organisez vos cahiers en dossiers (dossier ou sac à dos, couleur au choix).
                 </p>
                 <Button
@@ -1073,7 +1073,7 @@ const Library = () => {
               <h3 className="font-medium text-lg">
                 {currentFolder ? 'Dossier vide' : 'Aucun cahier'}
               </h3>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-slate-500 dark:text-neutral-400 mt-1">
                 {currentFolder
                   ? 'Créez un cahier dans ce dossier pour commencer.'
                   : 'Créez votre premier cahier ou importez un PDF.'}

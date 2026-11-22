@@ -41,13 +41,13 @@ const PageTemplatePreview = ({ template, selected, onClick, size = 'md' }) => {
       } ${
         selected
           ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800 scale-[1.02]'
-          : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-50 dark:hover:bg-chrome-800/50'
+          : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400 dark:hover:border-neutral-500 hover:bg-slate-50 dark:hover:bg-chrome-800/50'
       }`}
       aria-label={template.name}
       aria-pressed={selected}
     >
       <div
-        className="relative w-full rounded overflow-hidden border border-slate-100 dark:border-slate-200 aspect-[210/297] bg-white"
+        className="relative w-full rounded overflow-hidden border border-slate-100 dark:border-neutral-200 aspect-[210/297] bg-white"
         style={{ minHeight: isSm ? 48 : 72 }}
       >
         {previewUrl ? (
@@ -63,7 +63,7 @@ const PageTemplatePreview = ({ template, selected, onClick, size = 'md' }) => {
         )}
       </div>
       <span
-        className={`font-medium text-slate-700 dark:text-slate-300 text-center leading-tight ${
+        className={`font-medium text-slate-700 dark:text-neutral-300 text-center leading-tight ${
           isSm ? 'text-[10px]' : 'text-xs'
         }`}
       >

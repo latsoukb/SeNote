@@ -26,7 +26,7 @@ const ToolButton = ({ active, onClick, label, children }) => (
           className={`p-2 rounded-lg transition-colors shrink-0 ${
             active
               ? 'bg-brand-600 text-white'
-              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-chrome-700'
+              : 'text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-chrome-700'
           }`}
           aria-label={label}
         >
@@ -80,7 +80,7 @@ const Toolbar = ({
               className={`p-2 rounded-lg transition-colors shrink-0 ${
                 instrumentsActive
                   ? 'bg-brand-600 text-white'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-chrome-700'
+                  : 'text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-chrome-700'
               }`}
               aria-label="Instruments de géométrie"
             >
@@ -141,7 +141,7 @@ const Toolbar = ({
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-56" avoidCollisions={false}>
-              <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-3">
+              <p className="text-xs font-medium text-slate-600 dark:text-neutral-400 mb-3">
                 Taille de la gomme
               </p>
               <Slider
@@ -191,7 +191,7 @@ const Toolbar = ({
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-52" avoidCollisions={false}>
-                <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-3">
+                <p className="text-xs font-medium text-slate-600 dark:text-neutral-400 mb-3">
                   {tool === 'highlighter' ? 'Épaisseur du surligneur' : 'Épaisseur du stylo'}
                 </p>
                 <Slider
@@ -241,7 +241,7 @@ const Toolbar = ({
           className={`px-2 py-1 rounded-full text-xs font-medium shrink-0 tabular-nums ${
             zoomCustom
               ? 'bg-brand-600 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-chrome-800'
+              : 'text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-chrome-800'
           }`}
           title={
             zoomCustom

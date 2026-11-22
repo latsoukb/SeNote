@@ -150,7 +150,7 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
               Connecté à <span className="font-medium">{status.ssid}</span>
             </p>
           ) : (
-            <p className="text-slate-600 dark:text-slate-300 flex items-center gap-2">
+            <p className="text-slate-600 dark:text-neutral-300 flex items-center gap-2">
               <WifiOff className="w-4 h-4 shrink-0" />
               Non connecté
             </p>
@@ -199,7 +199,7 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
                 Connecté à <span className="font-medium">{status.ssid}</span>
               </p>
             ) : (
-              <p className="text-slate-600 dark:text-slate-300 flex items-center gap-2">
+              <p className="text-slate-600 dark:text-neutral-300 flex items-center gap-2">
                 <Wifi className="w-4 h-4 shrink-0" />
                 Wi‑Fi activé — choisissez un réseau
               </p>
@@ -257,7 +257,7 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
           <DialogHeader>
             <DialogTitle>Mot de passe Wi‑Fi</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-slate-600 dark:text-neutral-300">
             Réseau : <span className="font-medium">{selected?.ssid}</span>
           </p>
           <Input
