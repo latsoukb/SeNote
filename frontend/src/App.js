@@ -53,7 +53,7 @@ function App() {
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <StudentClassProvider>
-              <div className="App bg-slate-50 dark:bg-chrome-950 text-slate-900 dark:text-neutral-100 transition-colors duration-200">
+              <div className="App bg-slate-50 dark:bg-chrome-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
                 {native ? <TabletShell>{routes}</TabletShell> : routes}
                 <Toaster richColors position="bottom-right" />
               </div>

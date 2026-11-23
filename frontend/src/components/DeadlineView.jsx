@@ -64,7 +64,7 @@ const DeadlineView = () => {
       <div className="flex flex-col items-center justify-center py-24 text-center">
         <CalendarClock className="w-12 h-12 text-slate-300 mb-4" />
         <h3 className="font-medium text-lg">Aucune échéance en cours</h3>
-        <p className="text-slate-500 dark:text-neutral-400 mt-1">
+        <p className="text-slate-500 dark:text-slate-400 mt-1">
           Les travaux terminés (bouton « Fait ») disparaissent ici.
         </p>
       </div>
@@ -78,7 +78,7 @@ const DeadlineView = () => {
           <CalendarClock className="w-8 h-8 text-brand-600" />
           Échéances
         </h1>
-        <p className="text-slate-500 dark:text-neutral-400 mt-1">
+        <p className="text-slate-500 dark:text-slate-400 mt-1">
           {pendingCount > 0
             ? `${pendingCount} travail${pendingCount > 1 ? 'x' : ''} en cours`
             : 'Les travaux terminés disparaissent de cette liste.'}

@@ -97,7 +97,7 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
 
         {!authenticated ? (
           <form onSubmit={handleLogin} className="space-y-4 pt-2">
-            <p className="text-sm text-slate-600 dark:text-neutral-300">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               Accès technicien uniquement. Les élèves utilisent Paramètres pour le Wi‑Fi et le
               verrouillage écran.
             </p>

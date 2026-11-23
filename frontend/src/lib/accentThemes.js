@@ -117,7 +117,7 @@ export const ACCENT_OPTIONS = [
   { id: 'orange', label: 'Orange', swatch: 'hsl(21, 90%, 48%)' },
 ];
 
-export const DEFAULT_ACCENT = 'green';
+export const DEFAULT_ACCENT = 'blue';
 
 export function isValidAccent(id) {
   return id in PALETTES;

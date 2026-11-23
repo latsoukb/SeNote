@@ -115,7 +115,7 @@ const AppUpdateSettings = () => {
         </div>
       )}
       {installed && (
-        <p className="text-sm text-slate-600 dark:text-neutral-300">
+        <p className="text-sm text-slate-600 dark:text-slate-300">
           Version installée : <span className="font-medium">{installed.version}</span>
           {remote && !updateAvailable && (
             <span className="text-slate-500"> · dernière version publiée</span>
@@ -128,7 +128,7 @@ const AppUpdateSettings = () => {
             Version {remote.versionName} disponible
           </p>
           {remote.releaseNotes && (
-            <p className="text-xs text-slate-600 dark:text-neutral-400 whitespace-pre-wrap">
+            <p className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap">
               {remote.releaseNotes}
             </p>
           )}

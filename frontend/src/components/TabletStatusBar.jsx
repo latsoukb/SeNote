@@ -23,7 +23,7 @@ const BatteryIcon = ({ level, charging }) => {
       ? 'text-red-600 dark:text-red-400'
       : level <= 30
         ? 'text-amber-600 dark:text-amber-400'
-        : 'text-slate-600 dark:text-neutral-300';
+        : 'text-slate-600 dark:text-slate-300';
   return <Battery className={`w-4 h-4 shrink-0 ${tone}`} />;
 };
 
@@ -52,7 +52,7 @@ const TabletStatusBar = () => {
 
   return (
     <header
-      className="tablet-os-bar shrink-0 z-50 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:px-4 border-b border-slate-200/80 dark:border-chrome-800/80 bg-white/95 dark:bg-chrome-950/95 backdrop-blur-md text-xs sm:text-sm text-slate-700 dark:text-neutral-200"
+      className="tablet-os-bar shrink-0 z-50 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:px-4 border-b border-slate-200/80 dark:border-chrome-800/80 bg-white/95 dark:bg-chrome-950/95 backdrop-blur-md text-xs sm:text-sm text-slate-700 dark:text-slate-200"
       role="banner"
       aria-label="Barre système"
     >
@@ -74,7 +74,7 @@ const TabletStatusBar = () => {
         <time dateTime={clock.toISOString()} className="font-medium tabular-nums">
           {formatClock(clock)}
         </time>
-        <span className="text-[10px] text-slate-500 dark:text-neutral-400 capitalize hidden sm:inline">
+        <span className="text-[10px] text-slate-500 dark:text-slate-400 capitalize hidden sm:inline">
           {formatDate(clock)}
         </span>
       </div>

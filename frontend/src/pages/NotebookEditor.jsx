@@ -428,7 +428,7 @@ const NotebookEditor = () => {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="hidden sm:flex items-center gap-1 text-xs text-slate-500 dark:text-neutral-400">
+          <span className="hidden sm:flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
             {settings.scrollDirection === 'vertical' ? (
               <ArrowDown className="w-3 h-3" />
             ) : (
@@ -483,7 +483,7 @@ const NotebookEditor = () => {
               </div>
             </PopoverContent>
           </Popover>
-          <span className="text-xs text-slate-500 dark:text-neutral-400">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             {currentPageIdx + 1} / {pages.length}
           </span>
           <SettingsTrigger />
@@ -577,7 +577,7 @@ const NotebookEditor = () => {
                 <div key={p.id} className="group relative">
                   <button
                     onClick={() => handleSidebarPage(idx)}
-                    className={`w-full aspect-[3/4] rounded-md bg-white dark:bg-neutral-100 border-2 transition-all overflow-hidden ${
+                    className={`w-full aspect-[3/4] rounded-md bg-white dark:bg-slate-100 border-2 transition-all overflow-hidden ${
                       idx === currentPageIdx
                         ? 'border-brand-600 shadow-md'
                         : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'

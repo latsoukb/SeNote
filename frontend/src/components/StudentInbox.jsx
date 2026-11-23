@@ -60,7 +60,7 @@ const StudentInbox = () => {
             <Inbox className="w-5 h-5 text-brand-600" />
             Réception
             {newCount > 0 && (
-              <span className="text-xs text-slate-600 dark:text-neutral-300 font-medium">
+              <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                 <span className="bg-red-600 text-white px-2 py-0.5 rounded-full font-bold mr-1">
                   {newCount}
                 </span>
@@ -162,7 +162,7 @@ const StudentInbox = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-medium truncate">{comm.title || meta.label}</p>
                       {fileCount > 1 && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-chrome-800 text-slate-600 dark:text-neutral-300 shrink-0">
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-chrome-800 text-slate-600 dark:text-slate-300 shrink-0">
                           {fileCount} fichiers
                         </span>
                       )}
