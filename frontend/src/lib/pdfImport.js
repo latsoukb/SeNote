@@ -1,8 +1,15 @@
 import * as pdfjsLib from 'pdfjs-dist/webpack.mjs';
 import { PAGE_W, PAGE_H } from './pageDimensions';
+import { wouldExceedWorkspaceLimit } from './dataStore';
 
 const MAX_PAGES = 80;
 const JPEG_QUALITY = 0.82;
+
+/** Vrai si l'import de ces pages rentre dans le plafond de stockage local. */
+export const checkPdfImportFits = (backgrounds) => {
+  const added = (backgrounds || []).reduce((n, bg) => n + (bg?.length || 0), 0);
+  return !wouldExceedWorkspaceLimit(added);
+};
 
 const renderPdfPageToDataUrl = async (pdfPage) => {
   const baseVp = pdfPage.getViewport({ scale: 1 });

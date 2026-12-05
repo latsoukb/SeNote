@@ -69,7 +69,7 @@ import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import { useStudentClass } from '../context/StudentClassContext';
 import { toast } from 'sonner';
-import { parsePdfFile } from '../lib/pdfImport';
+import { parsePdfFile, checkPdfImportFits } from '../lib/pdfImport';
 import { countNotebookPages } from '../lib/notebookSections';
 
 const formatDate = (ts) => {
@@ -410,6 +410,13 @@ const Library = () => {
     const toastId = toast.loading('Import du PDF…', { description: file.name });
     try {
       const { title, backgrounds } = await parsePdfFile(file);
+      if (!checkPdfImportFits(backgrounds)) {
+        toast.error('PDF trop lourd pour le stockage local', {
+          id: toastId,
+          description: 'Supprimez des PDF ou des cahiers avant d’importer celui-ci.',
+        });
+        return;
+      }
       const folderId =
         selectedFolder !== 'all' && selectedFolder !== 'pinned' && selectedFolder !== 'trash'
           ? selectedFolder

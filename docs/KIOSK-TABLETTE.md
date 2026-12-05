@@ -25,8 +25,13 @@ Tout se fait **sans quitter SeNote**.
 
 ## Techniciens → **7× logo « SeNote. »** → mot de passe IT
 
-Mot de passe par défaut (développement / émulateur) : **`482916`**
-(surcharge possible via `REACT_APP_IT_ADMIN_PIN` au build).
+Mot de passe usine : défini au build via le secret GitHub **`REACT_APP_IT_ADMIN_PIN`**
+(réglages du repo → Secrets → Actions). Il n'y a **aucun mot de passe par défaut** :
+sans secret configuré, le premier accès IT demande de créer un mot de passe
+personnalisé sur la tablette (6 caractères minimum, stocké chiffré sur l'appareil).
+
+L'ancien mot de passe par défaut a été publié dans ce repo : il ne fonctionne
+plus et doit être considéré comme compromis — ne plus l'utiliser nulle part.
 
 | Action | Usage |
 |--------|--------|

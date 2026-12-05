@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
 import {
   newNotebook as createNotebook,
   newPage as createPage,
@@ -8,9 +9,9 @@ import {
 } from '../mock/mock';
 import { ensureNotebookSections, notebookHasContent } from '../lib/notebookSections';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
-import { loadWorkspace, saveWorkspace, getStorageLabel } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT } from '../lib/dataStore';
 import {
-  syncNotebookPdfsToDrive,
+  syncToGoogleDrive,
   mergeWithGoogleDrive,
   getDriveStatus,
 } from '../lib/googleDriveSync';
@@ -141,7 +142,7 @@ export const NotesProvider = ({ children }) => {
     setDriveSyncing(true);
     try {
       await saveWorkspace(workspaceRef.current);
-      const result = await syncNotebookPdfsToDrive(workspaceRef.current);
+      const result = await syncToGoogleDrive(workspaceRef.current);
       setLastDriveSync(Date.now());
       if (!result.count) {
         return {
@@ -190,7 +191,7 @@ export const NotesProvider = ({ children }) => {
         if (status.connected) {
           setDriveSyncing(true);
           try {
-            await syncNotebookPdfsToDrive(payload);
+            await syncToGoogleDrive(payload);
             setLastDriveSync(Date.now());
           } catch (e) {
             console.warn('Sync Google Drive échouée', e);
@@ -203,6 +204,21 @@ export const NotesProvider = ({ children }) => {
     },
     []
   );
+
+  // Alerte quand le stockage local est plein (quota ou workspace trop gros).
+  useEffect(() => {
+    const onStorageFull = (e) => {
+      const detail = e?.detail || {};
+      toast.error(
+        detail.reason === 'too-large'
+          ? 'Cahiers trop lourds pour le stockage local : supprimez des PDF ou des cahiers.'
+          : 'Stockage local plein : vos notes ne sont plus sauvegardées. Supprimez des PDF ou des cahiers.',
+        { id: 'senote-storage-full', duration: 10000 }
+      );
+    };
+    window.addEventListener(STORAGE_FULL_EVENT, onStorageFull);
+    return () => window.removeEventListener(STORAGE_FULL_EVENT, onStorageFull);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;

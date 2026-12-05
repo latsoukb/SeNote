@@ -1,5 +1,6 @@
 import { isNativeApp } from './platform';
 import { shouldSyncNotebookToDrive } from './notebookSections';
+import { unwrapWorkspace, wrapWorkspace } from './dataStore';
 import {
   ensureAppConfig,
   getGoogleAuthClientId,
@@ -16,6 +17,7 @@ const PREFS = {
   REFRESH_TOKEN: 'senote_drive_refresh_token',
   PDF_MAP: 'senote_drive_pdf_map',
   APP_FOLDER_MAP: 'senote_drive_app_folder_map',
+  WORKSPACE_FILE_ID: 'senote_drive_workspace_file_id',
 };
 
 const FOLDER_NAME = 'SeNote';
@@ -677,22 +679,6 @@ export const openDriveFolder = async () => {
   return url;
 };
 
-/** Supprime l'ancien JSON visible dans le dossier SeNote (migration). */
-const removeLegacyWorkspaceFromFolder = async (token, folderId) => {
-  const legacyId = await findFileInFolder(
-    token,
-    folderId,
-    WORKSPACE_NAME,
-    'application/json'
-  );
-  if (!legacyId) return;
-  try {
-    await driveFetch(`/files/${legacyId}`, token, { method: 'DELETE' });
-  } catch {
-    /* déjà supprimé */
-  }
-};
-
 export const getDriveStatus = async () => {
   await ensureAppConfig();
   const email = await prefGet(PREFS.EMAIL);
@@ -834,9 +820,8 @@ const moveDriveFile = async (token, fileId, newParentId, oldParentId) => {
 
 const pdfBytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
 
-/** Upload PDF via session resumable (binaire correct sur Android). */
-const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) => {
-  const bytes = await pdfBytes(blob);
+/** Upload via session resumable (binaire correct sur Android). */
+const uploadFileResumable = async (token, bytes, { fileId, fileName, folderId, mimeType }) => {
   const authHeaders = { Authorization: `Bearer ${token}` };
 
   const initRes = fileId
@@ -844,7 +829,7 @@ const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) =
         method: 'PATCH',
         headers: {
           ...authHeaders,
-          'X-Upload-Content-Type': 'application/pdf',
+          'X-Upload-Content-Type': mimeType,
           'X-Upload-Content-Length': String(bytes.length),
         },
       })
@@ -855,13 +840,13 @@ const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) =
         headers: {
           ...authHeaders,
           'Content-Type': 'application/json',
-          'X-Upload-Content-Type': 'application/pdf',
+          'X-Upload-Content-Type': mimeType,
           'X-Upload-Content-Length': String(bytes.length),
         },
         body: JSON.stringify({
           name: fileName,
           parents: [folderId],
-          mimeType: 'application/pdf',
+          mimeType,
           appProperties: { [FOLDER_APP_PROP]: '1' },
         }),
       });
@@ -873,7 +858,7 @@ const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) =
   const uploadUrl = getResponseHeader(initRes, 'Location');
   if (!uploadUrl) throw new Error('Upload Drive : URL resumable manquante');
 
-  const putRes = await driveBinaryPut(uploadUrl, bytes);
+  const putRes = await driveBinaryPut(uploadUrl, bytes, mimeType);
 
   if (!putRes.ok) {
     throw new Error(`Drive upload ${putRes.status}: ${await putRes.text()}`);
@@ -888,13 +873,24 @@ const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) =
       /* réponse vide sur Android */
     }
     if (!id) {
-      id = await findFileInFolder(token, folderId, fileName, 'application/pdf');
+      id = await findFileInFolder(token, folderId, fileName, mimeType);
     }
   }
   if (!id) throw new Error(`Upload Drive : identifiant fichier manquant (${fileName})`);
 
   const placed = await ensureFileInFolder(token, id, folderId);
   return placed || id;
+};
+
+/** Upload PDF via session resumable (binaire correct sur Android). */
+const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) => {
+  const bytes = await pdfBytes(blob);
+  return uploadFileResumable(token, bytes, {
+    fileId,
+    fileName,
+    folderId,
+    mimeType: 'application/pdf',
+  });
 };
 
 const createPdfOnDrive = async (token, folderId, fileName, blob) =>
@@ -933,7 +929,6 @@ export const syncNotebookPdfsToDrive = async (workspaceData) => {
   if (!token) throw new Error('Non connecté à Google Drive');
 
   const rootFolderId = await findOrCreateFolder(token);
-  await removeLegacyWorkspaceFromFolder(token, rootFolderId);
   const appFolders = workspaceData?.folders || [];
   const folderMap = await syncAppFoldersToDrive(token, rootFolderId, appFolders);
   const map = await getPdfMap();
@@ -1009,8 +1004,97 @@ export const syncNotebookPdfsToDrive = async (workspaceData) => {
   };
 };
 
-/** Sync Drive = PDF uniquement (pas de JSON visible). */
-export const syncToGoogleDrive = syncNotebookPdfsToDrive;
+/* ── Sauvegarde du workspace complet (JSON restaurable) ── */
 
-/** Au démarrage : données locales conservées (restauration via PDF non supportée). */
-export const mergeWithGoogleDrive = async (localData) => localData;
+/** Upload du JSON complet du workspace dans le dossier SeNote. */
+const uploadWorkspaceJson = async (token, folderId, workspaceData) => {
+  const payload = wrapWorkspace(workspaceData);
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const fileId = await prefGet(PREFS.WORKSPACE_FILE_ID);
+  const id = await uploadFileResumable(token, bytes, {
+    fileId: fileId || null,
+    fileName: WORKSPACE_NAME,
+    folderId,
+    mimeType: 'application/json',
+  });
+  await prefSet(PREFS.WORKSPACE_FILE_ID, id);
+  return id;
+};
+
+/** Envoie le JSON complet du workspace sur Drive (sauvegarde restaurable). */
+export const syncWorkspaceToDrive = async (workspaceData) => {
+  await ensureAppConfig();
+  const token = await getAccessToken();
+  if (!token) throw new Error('Non connecté à Google Drive');
+  const rootFolderId = await findOrCreateFolder(token);
+  await uploadWorkspaceJson(token, rootFolderId, workspaceData);
+  await prefSet(PREFS.LAST_SYNC, String(Date.now()));
+  return { ok: true };
+};
+
+/** Télécharge le JSON du workspace depuis Drive (null si absent / illisible). */
+const downloadWorkspaceFromDrive = async (token, folderId) => {
+  let fileId = await prefGet(PREFS.WORKSPACE_FILE_ID);
+  if (!fileId) {
+    fileId = await findFileInFolder(token, folderId, WORKSPACE_NAME, 'application/json');
+  }
+  if (!fileId) return null;
+  let res;
+  try {
+    res = await driveFetch(`/files/${fileId}?alt=media`, token);
+  } catch (e) {
+    if (isDriveNotFound(e)) {
+      await prefRemove(PREFS.WORKSPACE_FILE_ID);
+      return null;
+    }
+    throw e;
+  }
+  const text = await res.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const data = unwrapWorkspace(parsed);
+  if (!data) return null;
+  await prefSet(PREFS.WORKSPACE_FILE_ID, fileId);
+  return data;
+};
+
+/** Sync Drive complete : PDF par cahier + JSON du workspace. */
+export const syncToGoogleDrive = async (workspaceData) => {
+  const pdfResult = await syncNotebookPdfsToDrive(workspaceData);
+  try {
+    await syncWorkspaceToDrive(workspaceData);
+  } catch (e) {
+    // Les PDF sont deja en ligne : la sauvegarde JSON retentera au prochain cycle.
+    console.warn('Sauvegarde JSON Drive echouee', e);
+  }
+  return pdfResult;
+};
+
+/**
+ * Au démarrage : fusion local / Drive par savedAt.
+ * - Drive plus récent -> on prend Drive.
+ * - Local vide + Drive avec des cahiers -> on prend Drive (nouvelle tablette).
+ * - Sinon on garde le local. Jamais d'écrasement par un état vide.
+ */
+export const mergeWithGoogleDrive = async (localData) => {
+  try {
+    const token = await getAccessToken();
+    if (!token) return localData;
+    const rootFolderId = await findOrCreateFolder(token);
+    const remote = await downloadWorkspaceFromDrive(token, rootFolderId);
+    if (!remote) return localData;
+    const localEmpty =
+      !(localData?.notebooks?.length || localData?.folders?.length);
+    const remoteEmpty = !(remote.notebooks?.length || remote.folders?.length);
+    if (localEmpty && !remoteEmpty) return remote;
+    if ((remote.savedAt || 0) > (localData?.savedAt || 0)) return remote;
+    return localData;
+  } catch (e) {
+    console.warn('Restauration Drive ignoree', e);
+    return localData;
+  }
+};

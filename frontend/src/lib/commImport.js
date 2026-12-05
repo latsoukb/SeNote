@@ -1,5 +1,5 @@
 import { COMM_TYPES } from './classSync';
-import { parsePdfDataUrl } from './pdfImport';
+import { parsePdfDataUrl, checkPdfImportFits } from './pdfImport';
 import { getCommAttachments } from './commAttachments';
 
 /** Extrait les fonds de page importables depuis un envoi prof (tous les fichiers). */
@@ -23,7 +23,12 @@ export const getCommBackgrounds = async (comm) => {
     }
   }
 
-  return backgrounds.length ? backgrounds : null;
+  if (!backgrounds.length) return null;
+  if (!checkPdfImportFits(backgrounds)) {
+    throw new Error('Document trop lourd pour le stockage local : supprimez des PDF ou des cahiers avant.');
+  }
+
+  return backgrounds;
 };
 
 export { canImportComm } from './commAttachments';

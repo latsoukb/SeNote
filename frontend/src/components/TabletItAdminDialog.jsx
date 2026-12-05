@@ -16,7 +16,7 @@ import {
   enterMaintenanceMode,
   exitMaintenanceMode,
 } from '../lib/kioskLock';
-import { verifyItPin } from '../lib/itAdminPin';
+import { verifyItPin, setItPin, hasCustomItPin, hasFactoryItPin } from '../lib/itAdminPin';
 
 /** 7× logo SeNote → mot de passe IT → activer / désactiver le verrou uniquement. */
 const TabletItAdminDialog = ({ open, onOpenChange }) => {
@@ -25,6 +25,10 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
   const [locked, setLocked] = useState(true);
   const [deviceOwner, setDeviceOwner] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Premier acces : aucun PIN defini (ni personnalise, ni usine au build).
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
 
   const refresh = useCallback(async () => {
     const status = await getKioskStatus();
@@ -35,12 +39,20 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
   const resetForm = useCallback(() => {
     setPassword('');
     setAuthenticated(false);
+    setNeedsSetup(false);
+    setNewPin('');
+    setConfirmPin('');
   }, []);
 
   useEffect(() => {
     if (!open || !isNativeApp()) return;
     refresh();
     resetForm();
+    // Sans aucun PIN, l'IT doit en creer un avant tout acces.
+    (async () => {
+      const custom = await hasCustomItPin();
+      setNeedsSetup(!custom && !hasFactoryItPin());
+    })();
   }, [open, refresh, resetForm]);
 
   if (!isNativeApp()) return null;
@@ -56,6 +68,30 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
       }
       setAuthenticated(true);
       await refresh();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSetupPin = async (event) => {
+    event.preventDefault();
+    if (newPin.length < 6) {
+      toast.error('Mot de passe IT : minimum 6 caractères.');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      toast.error('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await setItPin(newPin);
+      toast.success('Mot de passe IT défini.');
+      setNeedsSetup(false);
+      setAuthenticated(true);
+      await refresh();
+    } catch (e) {
+      toast.error(e.message || 'Création impossible');
     } finally {
       setLoading(false);
     }
@@ -96,26 +132,61 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
         </DialogHeader>
 
         {!authenticated ? (
-          <form onSubmit={handleLogin} className="space-y-4 pt-2">
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              Accès technicien uniquement. Les élèves utilisent Paramètres pour le Wi‑Fi et le
-              verrouillage écran.
-            </p>
-            <div className="space-y-2">
-              <Label htmlFor="it-password">Mot de passe</Label>
-              <Input
-                id="it-password"
-                type="password"
-                autoComplete="off"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••"
-              />
-            </div>
-            <Button type="submit" className="w-full" disabled={loading}>
-              Valider
-            </Button>
-          </form>
+          needsSetup ? (
+            <form onSubmit={handleSetupPin} className="space-y-4 pt-2">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Aucun mot de passe IT défini sur cette tablette. Créez-en un
+                maintenant (6 caractères minimum) — seul l’IT pourra ensuite
+                désactiver le verrou.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="it-new-password">Nouveau mot de passe IT</Label>
+                <Input
+                  id="it-new-password"
+                  type="password"
+                  autoComplete="off"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder="••••••"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="it-confirm-password">Confirmer le mot de passe</Label>
+                <Input
+                  id="it-confirm-password"
+                  type="password"
+                  autoComplete="off"
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value)}
+                  placeholder="••••••"
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                Définir le mot de passe
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4 pt-2">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Accès technicien uniquement. Les élèves utilisent Paramètres pour le Wi‑Fi et le
+                verrouillage écran.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="it-password">Mot de passe</Label>
+                <Input
+                  id="it-password"
+                  type="password"
+                  autoComplete="off"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••"
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                Valider
+              </Button>
+            </form>
+          )
         ) : (
           <div className="space-y-4 pt-2">
             <div className="rounded-lg border border-slate-200 dark:border-chrome-700 p-3 space-y-2 text-sm">

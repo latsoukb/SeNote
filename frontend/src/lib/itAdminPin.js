@@ -4,9 +4,14 @@ const PIN_HASH_KEY = 'senote-it-pin-hash';
 const PIN_SALT_KEY = 'senote-it-pin-salt';
 const MIN_PIN_LENGTH = 6;
 
-/** Mot de passe usine IT — surcharge via REACT_APP_IT_ADMIN_PIN au build (GitHub Secret). */
-export const getFactoryItPin = () =>
-  (process.env.REACT_APP_IT_ADMIN_PIN || '482916').trim();
+/** PIN usine IT — uniquement via REACT_APP_IT_ADMIN_PIN au build (secret GitHub).
+ *  Aucun repli en dur : sans secret, seul un PIN personnalise defini par l'IT deverrouille. */
+export const getFactoryItPin = () => {
+  const pin = (process.env.REACT_APP_IT_ADMIN_PIN || '').trim();
+  return pin || null;
+};
+
+export const hasFactoryItPin = () => Boolean(getFactoryItPin());
 
 const bytesToBase64 = (bytes) => {
   let binary = '';
@@ -84,5 +89,8 @@ export const verifyItPin = async (pin) => {
     return candidate === hash;
   }
 
-  return pin === getFactoryItPin();
+  // Sans PIN personnalise : seul le PIN usine du build deverrouille.
+  // Sans secret configure au build, rien ne deverrouille (pas de PIN par defaut).
+  const factoryPin = getFactoryItPin();
+  return Boolean(factoryPin) && pin === factoryPin;
 };

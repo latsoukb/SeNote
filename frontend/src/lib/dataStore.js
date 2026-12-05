@@ -1,26 +1,86 @@
+// Stockage local : double cle alternee + copie de secours.
+// Regle : jamais ecraser des donnees valides par un etat vide,
+// et jamais perdre les donnees a cause d'un JSON corrompu ou du quota.
 export const STORAGE_KEY = 'senote-data-v3';
+export const BACKUP_KEY = 'senote-data-v3.bak';
 const LEGACY_KEYS = ['senote-data-v2', 'senote-data-v1'];
 
-const readWebStorage = () => {
-  if (typeof window === 'undefined') return null;
-  let raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    for (const key of LEGACY_KEYS) {
-      raw = localStorage.getItem(key);
-      if (raw) break;
-    }
-  }
-  if (!raw) return null;
+// Plafond du JSON workspace : localStorage ~5 Mo, et on garde 2 copies
+// (primaire + secours), donc on plafonne le workspace a 2 Mo.
+export const WORKSPACE_SIZE_LIMIT = 2_000_000;
+export const STORAGE_FULL_EVENT = 'senote:storage-full';
+
+let lastStorageFullNotifiedAt = 0;
+// Vrai des qu'un workspace valide a ete lu ou ecrit dans cette session.
+// Sert a ne pas ecraser des donnees valides par un etat vide au demarrage.
+let bootLoadedValid = false;
+
+const isQuotaError = (err) =>
+  Boolean(
+    err &&
+      (err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 22)
+  );
+
+const notifyStorageFull = (detail) => {
+  const now = Date.now();
+  if (now - lastStorageFullNotifiedAt < 60_000) return; // alerte max 1x/min
+  lastStorageFullNotifiedAt = now;
   try {
-    return JSON.parse(raw);
+    window.dispatchEvent(new CustomEvent(STORAGE_FULL_EVENT, { detail }));
+  } catch {
+    /* ignore */
+  }
+};
+
+const readRaw = (key) => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
 
-const writeWebStorage = (payload) => {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+const writeRaw = (key, raw) => {
+  if (typeof window === 'undefined') return false;
+  try {
+    localStorage.setItem(key, raw);
+    return true;
+  } catch (err) {
+    if (isQuotaError(err)) {
+      notifyStorageFull({ reason: 'quota', key });
+    } else {
+      console.warn('Ecriture stockage impossible', err);
+    }
+    return false;
+  }
+};
+
+const parseWorkspace = (raw) => {
+  if (!raw) return null;
+  try {
+    return unwrapWorkspace(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
+const isEmptyWorkspace = (data) =>
+  !data ||
+  ((data.folders?.length || 0) === 0 &&
+    (data.notebooks?.length || 0) === 0 &&
+    (data.trash?.notebooks?.length || 0) === 0 &&
+    (data.trash?.pages?.length || 0) === 0);
+
+// Vrai si une copie stockee contient des cahiers / dossiers.
+const storedHasContent = () => {
+  for (const key of [STORAGE_KEY, BACKUP_KEY]) {
+    const data = parseWorkspace(readRaw(key));
+    if (data && !isEmptyWorkspace(data)) return true;
+  }
+  return false;
 };
 
 /** Enveloppe avec horodatage pour sync Drive */
@@ -45,12 +105,74 @@ export const unwrapWorkspace = (payload) => {
   return null;
 };
 
-export const loadWorkspace = async () => unwrapWorkspace(readWebStorage());
+// Lecture : primaire, sinon secours (avec reparation), sinon anciennes cles.
+// Un JSON corrompu ne donne jamais une bibliotheque vide.
+export const loadWorkspace = async () => {
+  const primary = parseWorkspace(readRaw(STORAGE_KEY));
+  if (primary) {
+    bootLoadedValid = true;
+    return primary;
+  }
+  const backupRaw = readRaw(BACKUP_KEY);
+  const backup = parseWorkspace(backupRaw);
+  if (backup) {
+    bootLoadedValid = true;
+    // Reparation : on remet la copie de secours comme copie primaire.
+    if (backupRaw) writeRaw(STORAGE_KEY, backupRaw);
+    return backup;
+  }
+  for (const key of LEGACY_KEYS) {
+    const legacy = parseWorkspace(readRaw(key));
+    if (legacy) {
+      bootLoadedValid = true;
+      return legacy;
+    }
+  }
+  return null;
+};
 
+// Ecriture : try/catch quota + copie de secours de l'etat precedent.
+// Renvoie null si la sauvegarde a ete refusee (vide suspecte, trop gros, quota).
 export const saveWorkspace = async (data) => {
   const payload = wrapWorkspace(data);
-  writeWebStorage(payload);
+  const raw = JSON.stringify(payload);
+
+  if (raw.length > WORKSPACE_SIZE_LIMIT) {
+    notifyStorageFull({
+      reason: 'too-large',
+      size: raw.length,
+      limit: WORKSPACE_SIZE_LIMIT,
+    });
+    return null;
+  }
+
+  // Garde-fou : si le demarrage n'a jamais lu de donnees valides et qu'une
+  // copie stockee contient des cahiers, on n'ecrase pas avec un etat vide.
+  if (isEmptyWorkspace(payload) && !bootLoadedValid && storedHasContent()) {
+    console.warn(
+      'Sauvegarde vide refusee : donnees locales presentes mais illisibles au demarrage.'
+    );
+    return null;
+  }
+
+  const previousRaw = readRaw(STORAGE_KEY);
+  if (!writeRaw(STORAGE_KEY, raw)) return null;
+  // Copie de secours = etat precedent (celui d'avant cette ecriture).
+  // S'il n'y a pas encore de secours, on y met l'etat courant.
+  if (previousRaw && previousRaw !== raw) writeRaw(BACKUP_KEY, previousRaw);
+  else if (!readRaw(BACKUP_KEY)) writeRaw(BACKUP_KEY, raw);
+  bootLoadedValid = true;
   return payload;
 };
+
+/** Taille estimee du JSON workspace (octets). */
+export const estimateWorkspaceBytes = (data) => JSON.stringify(wrapWorkspace(data)).length;
+
+/** Taille actuelle de la copie primaire stockee (octets). */
+export const getStoredWorkspaceBytes = () => readRaw(STORAGE_KEY)?.length || 0;
+
+/** Vrai si ajouter `additionalBytes` depasserait le plafond local. */
+export const wouldExceedWorkspaceLimit = (additionalBytes) =>
+  getStoredWorkspaceBytes() + additionalBytes > WORKSPACE_SIZE_LIMIT;
 
 export const getStorageLabel = () => 'Navigateur (local)';
