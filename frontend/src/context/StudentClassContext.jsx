@@ -247,12 +247,11 @@ export const StudentClassProvider = ({ children }) => {
     });
   }, []);
 
-  const session = displayName
-    ? { deviceId, displayName, deviceCode: getDeviceCode(deviceId), enrolled, classIds }
-    : null;
-
-  const value = useMemo(
-    () => ({
+  const value = useMemo(() => {
+    const session = displayName
+      ? { deviceId, displayName, deviceCode: getDeviceCode(deviceId), enrolled, classIds }
+      : null;
+    return {
       session,
       currentStudent: session,
       deviceId,
@@ -274,27 +273,27 @@ export const StudentClassProvider = ({ children }) => {
       getCommunicationById,
       upsertCommunication,
       COMM_TYPES,
-    }),
-    [
-      session,
-      deviceId,
-      communications,
-      newCount,
-      enrolled,
-      syncing,
-      lastSyncAt,
-      syncError,
-      setupStudent,
-      logoutStudent,
-      syncNow,
-      markSeen,
-      isCommUnread,
-      isCommunicationDone,
-      toggleCommunicationDone,
-      getCommunicationById,
-      upsertCommunication,
-    ],
-  );
+    };
+  }, [
+    displayName,
+    deviceId,
+    enrolled,
+    classIds,
+    communications,
+    newCount,
+    syncing,
+    lastSyncAt,
+    syncError,
+    setupStudent,
+    logoutStudent,
+    syncNow,
+    markSeen,
+    isCommUnread,
+    isCommunicationDone,
+    toggleCommunicationDone,
+    getCommunicationById,
+    upsertCommunication,
+  ]);
 
   return (
     <StudentClassContext.Provider value={value}>{children}</StudentClassContext.Provider>

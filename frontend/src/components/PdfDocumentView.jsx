@@ -206,7 +206,7 @@ const PdfDocumentView = ({
     };
   }, [
     autoAddPage,
-    pages.length,
+    pages,
     notebook.pageTemplate,
     onAutoAddPage,
     isVertical,

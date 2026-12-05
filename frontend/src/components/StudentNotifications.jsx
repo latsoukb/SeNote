@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,9 +12,9 @@ const StudentNotifications = () => {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const prevNewCountRef = useRef(newCount);
 
-  const openReception = () => {
+  const openReception = useCallback(() => {
     navigate('/?view=reception');
-  };
+  }, [navigate]);
 
   useEffect(() => {
     if (newCount > prevNewCountRef.current) setBannerDismissed(false);
@@ -45,7 +45,7 @@ const StudentNotifications = () => {
     };
     window.addEventListener('senote:new-communications', onNew);
     return () => window.removeEventListener('senote:new-communications', onNew);
-  }, []);
+  }, [openReception]);
 
   if (!session?.displayName || !enrolled) return null;
 
