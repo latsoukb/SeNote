@@ -1,22 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookPlus, FolderInput, Loader2 } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from './ui/dialog';
-import { Button } from './ui/button';
-import { Label } from './ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from './ui/select';
+import { BookPlus, Check, FolderInput } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import BottomSheet from './ui/bottom-sheet';
+import ActionButton from './ui/action-button';
+import Icon from './ui/icon';
+import { NotebookCover, coverColor } from './library/Covers';
 import { useNotes } from '../context/NotesContext';
 import { getNotebookSections } from '../lib/notebookSections';
 import { fetchCommunicationDetail } from '../lib/classSync';
@@ -24,6 +13,10 @@ import { getCommBackgrounds } from '../lib/commImport';
 import { commNeedsDetailFetch } from '../lib/commAttachments';
 import { toast } from 'sonner';
 
+/**
+ * Importer une communication (PDF, images) dans un nouveau cahier ou à la
+ * suite d'un cahier existant. Feuille qui monte du bas (règles de la refonte).
+ */
 const CommImportDialog = ({ comm, open, onOpenChange }) => {
   const navigate = useNavigate();
   const { notebooks, importPdfNotebook, appendPdfPagesToNotebook } = useNotes();
@@ -73,78 +66,78 @@ const CommImportDialog = ({ comm, open, onOpenChange }) => {
 
   if (!comm) return null;
 
+  const sorted = [...notebooks].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const canImport = !loading && (mode === 'new' || (notebookId && notebooks.length > 0));
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Importer dans un cahier</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-slate-500 truncate">{comm.title}</p>
-
-        <div className="grid grid-cols-2 gap-2 py-2">
-          <button
-            type="button"
-            onClick={() => setMode('new')}
-            className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-colors ${
-              mode === 'new'
-                ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                : 'border-slate-200 dark:border-chrome-700'
-            }`}
-          >
-            <BookPlus className="w-6 h-6" />
-            <span className="text-sm font-medium">Nouveau cahier</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('append')}
-            className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-colors ${
-              mode === 'append'
-                ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                : 'border-slate-200 dark:border-chrome-700'
-            }`}
-          >
-            <FolderInput className="w-6 h-6" />
-            <span className="text-sm font-medium">Cahier existant</span>
-          </button>
-        </div>
-
-        {mode === 'append' && (
-          <div className="space-y-2">
-            <Label>Cahier</Label>
-            {notebooks.length === 0 ? (
-              <p className="text-sm text-slate-500">Aucun cahier — créez-en un nouveau.</p>
-            ) : (
-              <Select value={notebookId} onValueChange={setNotebookId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choisir un cahier" />
-                </SelectTrigger>
-                <SelectContent>
-                  {notebooks.map((nb) => (
-                    <SelectItem key={nb.id} value={nb.id}>
-                      {nb.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={loading}>
+    <BottomSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Importer dans un cahier"
+      description={comm.title}
+      footer={
+        <>
+          <ActionButton onClick={() => onOpenChange(false)} disabled={loading}>
             Annuler
-          </Button>
-          <Button
-            onClick={runImport}
-            disabled={loading || (mode === 'append' && (!notebookId || notebooks.length === 0))}
-            className="bg-brand-600 hover:bg-brand-700 gap-2"
+          </ActionButton>
+          <ActionButton variant="primary" onClick={runImport} disabled={!canImport}>
+            {loading ? 'Import…' : 'Importer'}
+          </ActionButton>
+        </>
+      }
+    >
+      <div role="radiogroup" aria-label="Destination" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl bg-ui-fill/15 p-1">
+        {[
+          { id: 'new', label: 'Nouveau cahier', icon: BookPlus },
+          { id: 'append', label: 'Cahier existant', icon: FolderInput },
+        ].map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === o.id}
+            onClick={() => setMode(o.id)}
+            className={cn(
+              'flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+              mode === o.id ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
+            )}
           >
-            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            Importer
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <Icon icon={o.icon} size="bar" />
+            {o.label}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'new' ? (
+        <p className="type-callout text-ui-label-2">
+          Un cahier « {comm.title || 'Document'} » est créé avec les pages de l’envoi, prêtes à être annotées.
+        </p>
+      ) : sorted.length === 0 ? (
+        <p className="type-callout text-ui-label-2">Aucun cahier pour l’instant : choisis « Nouveau cahier ».</p>
+      ) : (
+        <ul role="radiogroup" aria-label="Cahier" className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+          {sorted.map((nb) => (
+            <li key={nb.id} className="border-b border-ui-separator/60 last:border-b-0">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={notebookId === nb.id}
+                onClick={() => setNotebookId(nb.id)}
+                className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+              >
+                <span className="w-7 shrink-0">
+                  <NotebookCover color={coverColor(nb.cover)} />
+                </span>
+                <span className="min-w-0 flex-1 truncate type-body text-ui-label">{nb.title}</span>
+                {notebookId === nb.id ? (
+                  <Icon icon={Check} size="bar" className="text-brand-600 dark:text-brand-400" />
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </BottomSheet>
   );
 };
 

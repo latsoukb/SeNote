@@ -1,6 +1,6 @@
 # Lot 7 : Écrans secondaires
 
-Status: ready-for-agent
+Status: in-review
 Blocked by: 01, 02
 Spec : `../spec.md`, section 7
 

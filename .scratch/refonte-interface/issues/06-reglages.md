@@ -1,6 +1,6 @@
 # Lot 6 : Réglages
 
-Status: in-review
+Status: done
 Blocked by: 01
 Spec : `../spec.md`, section 6
 

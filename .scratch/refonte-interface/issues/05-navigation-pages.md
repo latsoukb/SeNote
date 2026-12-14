@@ -1,6 +1,6 @@
 # Lot 5 : Navigation entre les pages
 
-Status: in-review
+Status: done
 Blocked by: 03
 Spec : `../spec.md`, section 5. ADR : `docs/adr/0001-tablette-une-page-a-la-fois.md`
 

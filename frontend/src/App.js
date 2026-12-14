@@ -20,12 +20,6 @@ import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
 
-// Page de démonstration des fondations de la refonte (lot 1), en développement seulement.
-const FoundationsDemo =
-  process.env.NODE_ENV !== 'production' ? React.lazy(() => import('./pages/FoundationsDemo')) : null;
-// Prototype jetable du geste pour tourner la page (lot 5), en développement seulement.
-const PageTurnPrototype =
-  process.env.NODE_ENV !== 'production' ? React.lazy(() => import('./pages/PageTurnPrototype')) : null;
 
 function App() {
   React.useEffect(() => {
@@ -48,26 +42,6 @@ function App() {
         <Route path="/view/:id" element={<CommViewer />} />
         <Route path="/notebook/:id" element={<NotebookEditor />} />
         <Route path="/notebook/:id/page/:pageId" element={<NotebookEditor />} />
-        {PageTurnPrototype && (
-          <Route
-            path="/prototype-tourner-page"
-            element={
-              <React.Suspense fallback={null}>
-                <PageTurnPrototype />
-              </React.Suspense>
-            }
-          />
-        )}
-        {FoundationsDemo && (
-          <Route
-            path="/fondations"
-            element={
-              <React.Suspense fallback={null}>
-                <FoundationsDemo />
-              </React.Suspense>
-            }
-          />
-        )}
       </Routes>
     </Router>
   );

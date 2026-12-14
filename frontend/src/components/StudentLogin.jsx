@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Send } from 'lucide-react';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
+import { Send, WifiOff } from 'lucide-react';
 import Logo from './Logo';
+import ActionButton from './ui/action-button';
+import Icon from './ui/icon';
 import { useStudentClass } from '../context/StudentClassContext';
 
+/** Première étape de « Ma classe » : l'élève donne son prénom pour demander son inscription. */
 const StudentLogin = () => {
   const { setupStudent, syncNow, syncConfigured } = useStudentClass();
   const [name, setName] = useState('');
@@ -21,37 +21,42 @@ const StudentLogin = () => {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center flex-1 py-16 px-4">
+    <div className="flex flex-1 flex-col items-center justify-center px-4 py-12 text-ui-label">
       <Logo size="lg" className="mb-8" />
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="stu-name">Ton prénom</Label>
-          <Input
+        <div>
+          <label htmlFor="stu-name" className="mb-1.5 block type-footnote font-semibold text-ui-label-2">
+            Ton prénom
+          </label>
+          <input
             id="stu-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Amadou"
             required
             autoFocus
+            autoComplete="given-name"
+            className="h-12 w-full rounded-xl bg-ui-surface px-3 type-body text-ui-label shadow-[0_0_0_0.5px_hsl(var(--ui-separator))] outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
           />
-          <p className="text-xs text-slate-500">
-            Ton code appareil s&apos;affichera après avoir envoyé ta demande — à montrer au prof sur
-            cette tablette uniquement.
+          <p className="mt-2 type-footnote text-ui-label-2">
+            Ensuite, ton code de tablette s’affiche : montre-le à ton professeur, sur cette tablette.
           </p>
         </div>
-        {!syncConfigured && (
-          <p className="text-xs text-amber-600 dark:text-amber-400 rounded-lg border border-amber-200 dark:border-amber-900 p-3">
-            Serveur de sync non configuré.
+        {!syncConfigured ? (
+          <p className="flex items-start gap-2 rounded-2xl bg-amber-500/10 px-4 py-3 type-footnote text-amber-800 dark:text-amber-200">
+            <Icon icon={WifiOff} size="menu" className="mt-0.5" />
+            Le serveur de synchronisation n’est pas configuré sur cette installation.
           </p>
-        )}
-        <Button
+        ) : null}
+        <ActionButton
           type="submit"
-          className="w-full bg-brand-600 hover:bg-brand-700 gap-2"
+          variant="primary"
+          icon={Send}
+          className="w-full"
           disabled={submitting || !name.trim()}
         >
-          <Send className="w-4 h-4" />
           {submitting ? 'Envoi…' : 'Demander mon inscription'}
-        </Button>
+        </ActionButton>
       </form>
     </div>
   );

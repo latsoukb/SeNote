@@ -268,6 +268,16 @@ const Library = () => {
       ? `${plural(folders.length, 'dossier', 'dossiers')} · ${plural(gridNotebooks.length, 'cahier', 'cahiers')}`
       : view === 'trash'
         ? plural(trashCount, 'élément', 'éléments')
+        : view === 'inbox'
+          ? newCount > 0
+            ? `${plural(newCount, 'envoi non lu', 'envois non lus')}`
+            : currentStudent && enrolled
+              ? 'Tout est lu'
+              : null
+          : view === 'deadlines'
+            ? deadlinePendingCount > 0
+              ? `${plural(deadlinePendingCount, 'travail en cours', 'travaux en cours')}`
+              : null
         : view === 'pinned' || currentFolder
           ? plural(gridNotebooks.length, 'cahier', 'cahiers')
           : null;
@@ -515,7 +525,6 @@ const Library = () => {
       return (
         <TrashView
           trash={trash}
-          trashCount={trashCount}
           restoreNotebookFromTrash={restoreNotebookFromTrash}
           permanentlyDeleteNotebook={permanentlyDeleteNotebook}
           restorePageFromTrash={restorePageFromTrash}
@@ -527,9 +536,7 @@ const Library = () => {
       if (!currentStudent) return <StudentLogin />;
       if (!enrolled) return <StudentWaiting />;
       return (
-        <div className="-mx-4 flex min-h-0 flex-1 flex-col sm:-mx-6">
-          <StudentInbox />
-        </div>
+        <StudentInbox />
       );
     }
     if (view === 'deadlines') return enrolled ? <DeadlineView /> : <StudentWaiting />;
@@ -654,12 +661,10 @@ const Library = () => {
           </header>
 
           <main className="flex min-h-0 flex-col px-4 pb-32 pt-2 sm:px-6">
-            {view === 'inbox' && !searching ? null : (
-              <div ref={largeTitleRef} className="mb-6 mt-2">
-                <h1 className="type-large-title text-balance">{viewTitle}</h1>
-                {viewSubtitle ? <p className="mt-1 type-callout text-ui-label-2">{viewSubtitle}</p> : null}
-              </div>
-            )}
+            <div ref={largeTitleRef} className="mb-6 mt-2">
+              <h1 className="type-large-title text-balance">{viewTitle}</h1>
+              {viewSubtitle ? <p className="mt-1 type-callout text-ui-label-2">{viewSubtitle}</p> : null}
+            </div>
             {renderContent()}
           </main>
         </div>

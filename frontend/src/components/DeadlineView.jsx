@@ -1,130 +1,76 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock, ChevronRight } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { useStudentClass } from '../context/StudentClassContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import DeadlineDoneButton from './DeadlineDoneButton';
-import {
-  DEADLINE_STYLES,
-  formatDeadline,
-  formatDeadlineStatus,
-} from '../lib/deadline';
+import EmptyState from './ui/empty-state';
+import Icon from './ui/icon';
+import { DEADLINE_STYLES, formatDeadline, formatDeadlineStatus } from '../lib/deadline';
 
-const BLOCK_STYLES = {
-  red: 'bg-red-600 border-red-700 text-white shadow-red-900/20',
-  yellow: 'bg-amber-500 border-amber-600 text-white shadow-amber-900/20',
-  green: 'bg-emerald-600 border-emerald-700 text-white shadow-emerald-900/20',
-  done: 'bg-emerald-600 border-emerald-700 text-white shadow-emerald-900/20 opacity-90',
+/** Couleur d'urgence (sémantique, indépendante de l'accent) : liseré et étiquette. */
+const URGENCY_ACCENT = {
+  red: { stripe: 'bg-red-500', text: 'text-red-600 dark:text-red-400' },
+  yellow: { stripe: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
+  green: { stripe: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
+  done: { stripe: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
 };
 
-export const DeadlineSidebarLink = ({ mainView, setMainView, onNavigate }) => {
-  const { items, pendingCount, enrolled } = useDeadlineItems();
-
-  if (!enrolled || items.length === 0) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        setMainView('deadlines');
-        onNavigate?.();
-      }}
-      className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm transition-colors justify-between ${
-        mainView === 'deadlines'
-          ? 'bg-brand-100 dark:bg-chrome-950 text-brand-700 dark:text-brand-300 font-medium'
-          : 'hover:bg-slate-100 dark:hover:bg-chrome-800'
-      }`}
-    >
-      <span className="flex items-center gap-2 min-w-0">
-        <CalendarClock className="w-4 h-4 shrink-0" />
-        <span className="truncate">Échéances</span>
-        {pendingCount > 0 && (
-          <span
-            className="w-2 h-2 rounded-full bg-red-500 shrink-0"
-            title={`${pendingCount} travail${pendingCount > 1 ? 'x' : ''} en cours`}
-            aria-hidden
-          />
-        )}
-      </span>
-      {pendingCount > 0 && (
-        <span className="text-xs bg-red-600 text-white px-1.5 py-0.5 rounded-full font-bold shrink-0">
-          {pendingCount}
-        </span>
-      )}
-    </button>
-  );
-};
-
+/**
+ * Échéances (spec section 7) : les communications à rendre, de la plus urgente
+ * à la plus lointaine. Le grand titre est affiché par la bibliothèque.
+ */
 const DeadlineView = () => {
   const { markCommunicationSeen } = useStudentClass();
-  const { items, pendingCount } = useDeadlineItems();
+  const { items } = useDeadlineItems();
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 text-center">
-        <CalendarClock className="w-12 h-12 text-slate-300 mb-4" />
-        <h3 className="font-medium text-lg">Aucune échéance en cours</h3>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">
-          Les travaux terminés (bouton « Fait ») disparaissent ici.
-        </p>
-      </div>
+      <EmptyState icon={CalendarClock} title="Aucune échéance en cours">
+        Quand tu marques un travail comme fait, il disparaît de cette liste.
+      </EmptyState>
     );
   }
 
   return (
-    <>
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight flex items-center gap-2">
-          <CalendarClock className="w-8 h-8 text-brand-600" />
-          Échéances
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">
-          {pendingCount > 0
-            ? `${pendingCount} travail${pendingCount > 1 ? 'x' : ''} en cours`
-            : 'Les travaux terminés disparaissent de cette liste.'}
-        </p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {items.map(({ comm, urgency, done }) => {
-          const style = DEADLINE_STYLES[urgency];
-          const block = BLOCK_STYLES[urgency];
-          return (
-            <div
-              key={comm.id}
-              className={`relative rounded-xl border-2 shadow-md transition-transform hover:scale-[1.02] ${block}`}
-            >
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {items.map(({ comm, urgency, done }) => {
+        const style = DEADLINE_STYLES[urgency];
+        const accent = URGENCY_ACCENT[urgency] || URGENCY_ACCENT.green;
+        return (
+          <div
+            key={comm.id}
+            className="relative flex overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]"
+          >
+            <span className={cn('w-1.5 shrink-0', accent.stripe)} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
               <Link
                 to={`/view/${comm.id}`}
                 onClick={() => markCommunicationSeen(comm)}
-                className="block px-4 py-3 active:scale-[0.99]"
+                className="flex items-start gap-2 px-4 pb-2 pt-3 outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
               >
-                <div className="flex items-start justify-between gap-2 pr-16">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wider opacity-90">
-                      {style.label}
-                    </p>
-                    <p className="font-semibold truncate mt-0.5">{comm.title || 'Travail'}</p>
-                    <p className="text-xs opacity-90 truncate">{comm.teacherName}</p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 shrink-0 opacity-80 mt-1" />
-                </div>
-                <div className="mt-3 pt-2 border-t border-white/25">
-                  <p className="text-lg font-bold tabular-nums leading-tight">
+                <span className="min-w-0 flex-1">
+                  <span className={cn('block type-caption font-semibold uppercase tracking-wide', accent.text)}>
+                    {style.label}
+                  </span>
+                  <span className="mt-0.5 block truncate type-headline text-ui-label">{comm.title || 'Travail'}</span>
+                  <span className="block truncate type-footnote text-ui-label-2">{comm.teacherName}</span>
+                  <span className="mt-2 block type-title tabular-nums text-ui-label">
                     {formatDeadlineStatus(comm.deadlineAt, done)}
-                  </p>
-                  <p className="text-[11px] opacity-90 mt-0.5">
-                    Pour le {formatDeadline(comm.deadlineAt)}
-                  </p>
-                </div>
+                  </span>
+                  <span className="block type-footnote text-ui-label-2">Pour le {formatDeadline(comm.deadlineAt)}</span>
+                </span>
+                <Icon icon={ChevronRight} size="menu" className="mt-1 text-ui-label-3" />
               </Link>
-              <div className="absolute top-3 right-3 z-10">
-                <DeadlineDoneButton commId={comm.id} variant="block" />
+              <div className="flex justify-end px-3 pb-3">
+                <DeadlineDoneButton commId={comm.id} />
               </div>
             </div>
-          );
-        })}
-      </div>
-    </>
+          </div>
+        );
+      })}
+    </div>
   );
 };
 
