@@ -1,6 +1,7 @@
 import React from 'react';
 import './App.css';
 import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
@@ -18,6 +19,7 @@ import GoogleDriveOAuthHandler from './components/GoogleDriveOAuthHandler';
 import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
+
 
 function App() {
   React.useEffect(() => {
@@ -46,6 +48,7 @@ function App() {
 
   return (
     <ErrorBoundary>
+    <MotionConfig reducedMotion="user">
     <AccessGate>
       <ThemeProvider>
         <SettingsProvider>
@@ -55,7 +58,7 @@ function App() {
             <StudentClassProvider>
               <div className="App bg-slate-50 dark:bg-chrome-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
                 {native ? <TabletShell>{routes}</TabletShell> : routes}
-                <Toaster richColors position="bottom-right" />
+                <Toaster />
               </div>
             </StudentClassProvider>
             </OpenNotebooksProvider>
@@ -63,6 +66,7 @@ function App() {
         </SettingsProvider>
       </ThemeProvider>
     </AccessGate>
+    </MotionConfig>
     </ErrorBoundary>
   );
 }

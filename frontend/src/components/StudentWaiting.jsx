@@ -1,45 +1,55 @@
 import React from 'react';
-import { Clock, RefreshCw } from 'lucide-react';
-import { Button } from './ui/button';
+import { Clock, RefreshCw, WifiOff } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import Logo from './Logo';
+import ActionButton from './ui/action-button';
+import Icon from './ui/icon';
 import { useStudentClass } from '../context/StudentClassContext';
 
+/**
+ * Attente d'inscription : l'élève montre son code de tablette au professeur.
+ * C'est l'un des rares endroits où le code apparaît (avec le bloc élève de la
+ * bibliothèque et Réglages › À propos), parce que c'est sa raison d'être.
+ */
 const StudentWaiting = () => {
   const { session, deviceCode, syncing, syncNow, syncError, lastSyncAt } = useStudentClass();
 
   return (
-    <div className="flex flex-col items-center justify-center flex-1 py-16 px-4 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center px-4 py-12 text-center text-ui-label">
       <Logo size="lg" className="mb-6" />
-      <Clock className="w-12 h-12 text-slate-400 mb-4" />
-      <h2 className="text-lg font-semibold mb-2">Demande envoyée</h2>
-      <p className="text-sm text-slate-500 max-w-sm mb-6">
-        Bonjour {session?.displayName} — montre ce code à ton professeur pour qu&apos;il
-        t&apos;inscrive sur JokkoNote.
+      <Icon icon={Clock} size="empty" className="mb-4 text-ui-label-3" />
+      <h2 className="type-title">Demande envoyée</h2>
+      <p className="mb-6 mt-2 max-w-sm type-callout text-ui-label-2">
+        Bonjour {session?.displayName}. Montre ce code à ton professeur pour qu’il t’inscrive dans sa classe.
       </p>
-      <div className="rounded-xl border-2 border-dashed border-brand-300 dark:border-chrome-700 bg-brand-50 dark:bg-chrome-900/50 px-8 py-4 mb-6">
-        <p className="text-xs text-slate-500 mb-1">Ton code appareil (8 caractères)</p>
-        <p className="text-3xl font-bold tracking-widest text-brand-600">{deviceCode}</p>
-        <p className="text-[11px] text-slate-400 mt-2">Valable uniquement sur cet appareil</p>
+      <div className="mb-6 rounded-3xl bg-ui-surface px-10 py-5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+        <p className="type-footnote text-ui-label-2">Code de cette tablette</p>
+        <p className="my-1 font-mono text-4xl font-semibold tracking-[0.2em] text-ui-label">{deviceCode}</p>
+        <p className="type-caption text-ui-label-3">Valable uniquement sur cette tablette</p>
       </div>
-      {syncError && (
-        <p className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 mb-4 max-w-sm">
-          Connexion au serveur impossible ({syncError}). Vérifie la 4G / le partage de connexion, puis
-          réessaie.
+      {syncError ? (
+        <p className="mb-4 flex max-w-sm items-start gap-2 rounded-2xl bg-amber-500/10 px-4 py-3 text-left type-footnote text-amber-800 dark:text-amber-200">
+          <Icon icon={WifiOff} size="menu" className="mt-0.5" />
+          Connexion au serveur impossible ({syncError}). Vérifie la 4G ou le partage de connexion, puis réessaie.
         </p>
-      )}
-      {lastSyncAt && !syncError && (
-        <p className="text-xs text-slate-400 mb-3">
-          Dernière vérification :{' '}
+      ) : null}
+      {lastSyncAt && !syncError ? (
+        <p className="mb-3 type-footnote text-ui-label-2">
+          Dernière vérification à{' '}
           {new Date(lastSyncAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
         </p>
-      )}
-      <Button variant="outline" onClick={syncNow} disabled={syncing} className="gap-2">
-        <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+      ) : null}
+      <ActionButton
+        variant="secondary"
+        icon={RefreshCw}
+        onClick={syncNow}
+        disabled={syncing}
+        className={cn(syncing && '[&_svg]:animate-spin')}
+      >
         Vérifier à nouveau
-      </Button>
-      <p className="text-xs text-slate-400 mt-6 max-w-xs">
-        Le prof doit inscrire <strong>ce code exact</strong> depuis la tablette affichée ici — pas un
-        autre appareil.
+      </ActionButton>
+      <p className="mt-6 max-w-xs type-footnote text-ui-label-3">
+        Le professeur doit inscrire ce code exact, celui de la tablette affichée ici.
       </p>
     </div>
   );

@@ -1,65 +1,43 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import React, { useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { toast } from 'sonner';
-import { useStudentClass } from '../context/StudentClassContext';
-import NewCommBanner from './NewCommBanner';
 
+/**
+ * Prévient l'élève qu'un envoi du professeur est arrivé : une notification
+ * (centrée en bas) avec « Voir », qui ouvre la Réception. La Réception garde
+ * ensuite son badge dans la barre latérale tant que l'envoi n'est pas lu.
+ * L'ancienne bannière pleine largeur, posée en haut, a été retirée à la refonte :
+ * elle recouvrait les barres et répétait la notification et le badge.
+ */
 const StudentNotifications = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const { session, enrolled, newCount } = useStudentClass();
-  const [bannerDismissed, setBannerDismissed] = useState(false);
-  const prevNewCountRef = useRef(newCount);
 
   const openReception = useCallback(() => {
     navigate('/?view=reception');
   }, [navigate]);
 
   useEffect(() => {
-    if (newCount > prevNewCountRef.current) setBannerDismissed(false);
-    prevNewCountRef.current = newCount;
-  }, [newCount]);
-
-  useEffect(() => {
-    const onReception =
-      location.pathname === '/' && location.search.includes('view=reception');
-    if (onReception || newCount === 0) setBannerDismissed(true);
-  }, [location, newCount]);
-
-  useEffect(() => {
     const onNew = (e) => {
       const items = e.detail?.items || [];
       if (!items.length) return;
-      setBannerDismissed(false);
       const first = items[0];
-      toast('Nouveau message de votre professeur', {
-        description: `${first.teacherName} — ${first.title || first.body?.slice(0, 40)}`,
-        duration: 10000,
-        icon: <Bell className="w-4 h-4 text-brand-600" />,
-        action: {
-          label: 'Voir',
-          onClick: openReception,
-        },
-      });
+      toast(
+        items.length > 1 ? `${items.length} nouveaux messages de ton professeur` : 'Nouveau message de ton professeur',
+        {
+          id: 'new-communications',
+          description: `${first.teacherName} · ${first.title || first.body?.slice(0, 40)}`,
+          duration: 10000,
+          icon: <Bell size={16} aria-hidden="true" className="text-brand-600" />,
+          action: { label: 'Voir', onClick: openReception },
+        }
+      );
     };
     window.addEventListener('senote:new-communications', onNew);
     return () => window.removeEventListener('senote:new-communications', onNew);
   }, [openReception]);
 
-  if (!session?.displayName || !enrolled) return null;
-
-  return (
-    <div className="fixed top-0 left-0 right-0 z-[100]">
-      {!bannerDismissed && newCount > 0 && (
-        <NewCommBanner
-          count={newCount}
-          onOpen={openReception}
-          onDismiss={() => setBannerDismissed(true)}
-        />
-      )}
-    </div>
-  );
+  return null;
 };
 
 export default StudentNotifications;

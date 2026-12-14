@@ -989,11 +989,6 @@ const PageSheet = ({
           {pageContent}
         </div>
       </div>
-      {isActive && effectiveZoom !== 1 && (
-        <div className="absolute top-2 right-2 bg-brand-600 text-white text-[10px] px-2 py-0.5 rounded-full font-medium z-30 pointer-events-none">
-          {Math.round(effectiveZoom * 100)}%
-        </div>
-      )}
     </div>
   );
 };

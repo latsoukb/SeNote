@@ -1,12 +1,18 @@
 import React from 'react';
 import { Check, Clock } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import {
   DEADLINE_STYLES,
   formatDeadline,
   formatDeadlineStatus,
   getDeadlineDisplayUrgency,
 } from '../lib/deadline';
+import Icon from './ui/icon';
 
+/**
+ * Échéance d'une communication. Les couleurs d'urgence (rouge, ambre, vert)
+ * sont sémantiques : elles ne dépendent pas de la couleur d'accent.
+ */
 const DeadlineBadge = ({ deadlineAt, done = false, variant = 'badge' }) => {
   if (!deadlineAt) return null;
   const urgency = getDeadlineDisplayUrgency(deadlineAt, done);
@@ -15,22 +21,20 @@ const DeadlineBadge = ({ deadlineAt, done = false, variant = 'badge' }) => {
 
   if (variant === 'banner') {
     return (
-      <div className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium ${style.banner}`}>
-        {done ? <Check className="w-4 h-4 shrink-0" /> : <Clock className="w-4 h-4 shrink-0" />}
+      <div className={cn('flex items-center gap-2 rounded-2xl px-4 py-3 type-callout font-medium', style.banner)}>
+        <Icon icon={done ? Check : Clock} size="bar" />
         <span>
           {done
-            ? `Travail terminé — échéance le ${formatDeadline(deadlineAt)}`
-            : `Échéance : ${formatDeadline(deadlineAt)} — ${formatDeadlineStatus(deadlineAt, false)}`}
+            ? `Travail terminé, échéance le ${formatDeadline(deadlineAt)}`
+            : `Échéance le ${formatDeadline(deadlineAt)} · ${formatDeadlineStatus(deadlineAt, false)}`}
         </span>
       </div>
     );
   }
 
   return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${style.badge}`}
-    >
-      {done ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+    <span className={cn('inline-flex h-6 items-center gap-1 rounded-full px-2 type-caption font-semibold', style.badge)}>
+      <Icon icon={done ? Check : Clock} size="menu" />
       {formatDeadlineStatus(deadlineAt, done)}
     </span>
   );

@@ -1,0 +1,158 @@
+import React, { useState } from 'react';
+import {
+  Download,
+  FileStack,
+  Hash,
+  Library as LibraryIcon,
+  MoreHorizontal,
+  PanelLeft,
+  Plus,
+  Redo2,
+  Settings,
+  Share,
+  Undo2,
+} from 'lucide-react';
+import { useLongPress } from '../../hooks/useLongPress';
+import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
+import IconButton from '../ui/icon-button';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
+
+/** Titre du cahier : un tap le rend modifiable sur place. */
+const NotebookTitle = ({ title, onRename }) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+
+  const save = () => {
+    onRename(draft.trim() || 'Sans titre');
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') save();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+        autoFocus
+        aria-label="Titre du cahier"
+        className="h-9 w-48 min-w-0 rounded-lg bg-ui-fill/15 px-2 type-headline text-ui-label outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setDraft(title);
+        setEditing(true);
+      }}
+      className="min-h-11 min-w-0 truncate rounded-lg px-2 text-left type-headline text-ui-label outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500"
+      title="Renommer le cahier"
+    >
+      {title}
+    </button>
+  );
+};
+
+/**
+ * Barres de l'écran d'écriture (spec section 3) :
+ * - paysage (≥ 1024 px) : une seule barre, navigation | outils | actions ;
+ * - portrait : navigation et actions en haut, outils centrés en dessous.
+ * Elles sont translucides et posées par-dessus la page, qui défile dessous.
+ */
+const EditorBars = ({
+  title,
+  onRename,
+  onBack,
+  pagesOpen,
+  onTogglePages,
+  tools,
+  onUndo,
+  onRedo,
+  onAddPage,
+  onAddPageOptions,
+  onExport,
+  onNotebookStyle,
+  onGoToPage,
+  onOpenSettings,
+}) => {
+  const addPageLongPress = useLongPress(onAddPageOptions);
+  const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
+
+  const nav = (
+    <div className="flex min-w-0 shrink items-center gap-0.5">
+      <IconButton icon={LibraryIcon} label="Bibliothèque" onClick={onBack} />
+      <IconButton icon={PanelLeft} label="Pages" active={pagesOpen} onClick={onTogglePages} />
+      <NotebookTitle key={title} title={title} onRename={onRename} />
+    </div>
+  );
+
+  const actions = (
+    <div className="flex shrink-0 items-center gap-0.5">
+      <IconButton icon={Undo2} label="Annuler" onClick={onUndo} />
+      <IconButton icon={Redo2} label="Rétablir" onClick={onRedo} />
+      <IconButton
+        icon={Plus}
+        label="Ajouter une page (appui long : choisir la position et le modèle)"
+        onClick={onAddPage}
+        {...addPageLongPress}
+      />
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton icon={Share} label="Partager" />
+        </MenuTrigger>
+        <MenuContent align="end" className="w-[15rem]">
+          <MenuItem icon={Download} onSelect={onExport}>
+            Exporter en PDF
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton icon={MoreHorizontal} label="Plus d’options" />
+        </MenuTrigger>
+        <MenuContent align="end" className="w-[16rem]">
+          <MenuItem icon={FileStack} onSelect={onNotebookStyle}>
+            Style de page du cahier
+          </MenuItem>
+          <MenuItem icon={Hash} onSelect={onGoToPage}>
+            Aller à la page…
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem icon={Settings} onSelect={onOpenSettings}>
+            Réglages
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+    </div>
+  );
+
+  return (
+    <div className="material-bar shadow-[0_0.5px_0_hsl(var(--ui-separator))]">
+      {wide ? (
+        // Paysage : une seule rangée
+        <div className="flex h-14 items-center gap-2 px-1.5">
+          <div className="flex min-w-0 flex-1 basis-0 justify-start">{nav}</div>
+          <div className="flex min-w-0 max-w-[48%] shrink justify-center">{tools}</div>
+          <div className="flex flex-1 basis-0 justify-end">{actions}</div>
+        </div>
+      ) : (
+        // Portrait : deux rangées
+        <>
+          <div className="flex h-14 items-center justify-between gap-2 px-1.5">
+            {nav}
+            {actions}
+          </div>
+          <div className="flex h-12 items-center justify-center px-2 pb-1">{tools}</div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default EditorBars;

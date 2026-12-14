@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Inbox,
+  BookPlus,
   FileText,
   Image as ImageIcon,
+  Inbox,
   MessageSquare,
   RefreshCw,
-  BookPlus,
+  WifiOff,
 } from 'lucide-react';
-import { Button } from './ui/button';
+import { cn } from '@/lib/utils';
 import { useStudentClass } from '../context/StudentClassContext';
 import { COMM_TYPES } from '../lib/classSync';
 import { canImportComm } from '../lib/commImport';
@@ -16,20 +17,30 @@ import { commAttachmentCount } from '../lib/commAttachments';
 import CommImportDialog from './CommImportDialog';
 import DeadlineBadge from './DeadlineBadge';
 import DeadlineDoneButton from './DeadlineDoneButton';
-import { DEADLINE_STYLES, getDeadlineDisplayUrgency } from '../lib/deadline';
-import StudentDeviceCode from './StudentDeviceCode';
+import ActionButton from './ui/action-button';
+import EmptyState from './ui/empty-state';
+import Icon from './ui/icon';
 
 const TYPE_META = {
-  [COMM_TYPES.MESSAGE]: { label: 'Message', icon: MessageSquare },
-  [COMM_TYPES.PDF]: { label: 'PDF', icon: FileText },
-  [COMM_TYPES.IMAGE]: { label: 'Image', icon: ImageIcon },
+  [COMM_TYPES.MESSAGE]: { label: 'Message', plural: 'Messages', icon: MessageSquare },
+  [COMM_TYPES.PDF]: { label: 'PDF', plural: 'PDF', icon: FileText },
+  [COMM_TYPES.IMAGE]: { label: 'Image', plural: 'Images', icon: ImageIcon },
 };
 
+const FILTERS = ['all', COMM_TYPES.MESSAGE, COMM_TYPES.PDF, COMM_TYPES.IMAGE];
+
+const formatWhen = (ts) =>
+  new Date(ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Réception (spec section 7) : les communications du professeur. La
+ * structure est conservée ; elle suit les règles communes de la refonte.
+ * Le grand titre « Réception » est affiché par la bibliothèque.
+ */
 const StudentInbox = () => {
   const {
     session,
     communications,
-    newCount,
     syncing,
     lastSyncAt,
     syncNow,
@@ -43,159 +54,130 @@ const StudentInbox = () => {
   const [importComm, setImportComm] = useState(null);
 
   const filtered = communications.filter((c) => filter === 'all' || c.type === filter);
-
-  const formatWhen = (ts) =>
-    new Date(ts).toLocaleString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const classCount = session?.classIds?.length || 0;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-chrome-800">
-        <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <Inbox className="w-5 h-5 text-brand-600" />
-            Réception
-            {newCount > 0 && (
-              <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                <span className="bg-red-600 text-white px-2 py-0.5 rounded-full font-bold mr-1">
-                  {newCount}
-                </span>
-                message{newCount > 1 ? 's' : ''} non lu{newCount > 1 ? 's' : ''}
-              </span>
-            )}
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {session?.classIds?.length
-              ? `${session.classIds.length} classe${session.classIds.length > 1 ? 's' : ''}`
-              : 'Réception'}
-            {lastSyncAt && ` · sync ${formatWhen(lastSyncAt)}`}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="radiogroup"
+          aria-label="Type d’envoi"
+          className="flex gap-1 rounded-2xl bg-ui-fill/15 p-1"
+        >
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={filter === f}
+              onClick={() => setFilter(f)}
+              className={cn(
+                'min-h-10 rounded-xl px-4 type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+                filter === f ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
+              )}
+            >
+              {f === 'all' ? 'Tout' : TYPE_META[f]?.plural || f}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="type-footnote text-ui-label-2">
+            {classCount ? `${classCount} classe${classCount > 1 ? 's' : ''}` : null}
+            {classCount && lastSyncAt ? ' · ' : null}
+            {lastSyncAt ? `synchro ${formatWhen(lastSyncAt)}` : null}
+          </span>
+          <ActionButton
+            variant="plain"
+            icon={RefreshCw}
+            onClick={syncNow}
+            disabled={syncing || !syncConfigured}
+            className={cn('px-3', syncing && '[&_svg]:animate-spin')}
+          >
+            Actualiser
+          </ActionButton>
+        </div>
+      </div>
+
+      {syncConfigured && syncError ? (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl bg-amber-500/10 px-4 py-3 text-amber-800 dark:text-amber-200">
+          <Icon icon={WifiOff} size="bar" className="mt-0.5" />
+          <p className="type-callout">
+            Connexion au serveur difficile : nouvel essai automatique. <span className="text-ui-label-2">({syncError})</span>
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={syncNow}
-          disabled={syncing || !syncConfigured}
-          className="gap-2"
-        >
-          <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
-      </div>
+      ) : null}
 
-      <div className="px-4 sm:px-6 pb-3">
-        <StudentDeviceCode />
-      </div>
+      {!syncConfigured ? (
+        <EmptyState icon={WifiOff} title="Réception indisponible">
+          Le serveur de synchronisation n’est pas configuré sur cette installation.
+        </EmptyState>
+      ) : filtered.length === 0 ? (
+        <EmptyState icon={Inbox} title={filter === 'all' ? 'Aucun envoi pour l’instant' : 'Aucun envoi de ce type'}>
+          Les messages, PDF et images de ton professeur arrivent ici.
+        </EmptyState>
+      ) : (
+        <ul className="space-y-3">
+          {filtered.map((comm) => {
+            const meta = TYPE_META[comm.type] || TYPE_META[COMM_TYPES.MESSAGE];
+            const unread = isCommUnread(comm.id);
+            const importable = canImportComm(comm);
+            const fileCount = commAttachmentCount(comm);
+            const done = isCommunicationDone(comm.id);
 
-      <div className="flex gap-2 px-4 sm:px-6 py-3 overflow-x-auto thin-scroll">
-        {['all', COMM_TYPES.MESSAGE, COMM_TYPES.PDF, COMM_TYPES.IMAGE].map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-              filter === f
-                ? 'bg-brand-600 text-white border-brand-600'
-                : 'border-slate-200 dark:border-chrome-700'
-            }`}
-          >
-            {f === 'all' ? 'Tout' : TYPE_META[f]?.label || f}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-6 space-y-3">
-        {!syncConfigured && (
-          <p className="text-sm text-slate-500 text-center py-8">
-            Configurez le serveur de sync pour recevoir les envois du prof.
-          </p>
-        )}
-        {syncConfigured && syncError && (
-          <p className="text-sm text-amber-600 dark:text-amber-400 text-center py-4 px-4 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40">
-            Connexion au serveur difficile — nouvel essai automatique… ({syncError})
-          </p>
-        )}
-        {syncConfigured && filtered.length === 0 && (
-          <p className="text-sm text-slate-500 text-center py-12">
-            Aucun envoi pour l&apos;instant.
-          </p>
-        )}
-        {filtered.map((comm) => {
-          const meta = TYPE_META[comm.type] || TYPE_META[COMM_TYPES.MESSAGE];
-          const Icon = meta.icon;
-          const unread = isCommUnread(comm.id);
-          const importable = canImportComm(comm);
-          const fileCount = commAttachmentCount(comm);
-          const done = isCommunicationDone(comm.id);
-          const urgency = getDeadlineDisplayUrgency(comm.deadlineAt, done);
-          const deadlineStyle = urgency ? DEADLINE_STYLES[urgency] : null;
-
-          return (
-            <div
-              key={comm.id}
-              className={`rounded-xl border bg-white dark:bg-chrome-900 transition-colors ${
-                unread
-                  ? 'border-brand-400 dark:border-brand-600 shadow-sm shadow-brand-500/10'
-                  : deadlineStyle
-                    ? deadlineStyle.border
-                    : 'border-slate-200 dark:border-chrome-800'
-              }`}
-            >
-              {unread && <div className="h-1 bg-red-600 rounded-t-xl" />}
-              <div className="p-4">
+            return (
+              <li
+                key={comm.id}
+                className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]"
+              >
                 <Link
                   to={`/view/${comm.id}`}
                   onClick={() => markCommunicationSeen(comm)}
-                  className="flex items-start gap-3"
+                  className="flex items-start gap-3 p-4 outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 >
-                  <div className="relative w-10 h-10 rounded-lg bg-brand-100 dark:bg-chrome-800 flex items-center justify-center shrink-0">
-                    <Icon className="w-5 h-5 text-brand-600" />
-                    {unread && (
-                      <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-600 rounded-full border-2 border-white dark:border-brand-900" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-medium truncate">{comm.title || meta.label}</p>
-                      {fileCount > 1 && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-chrome-800 text-slate-600 dark:text-slate-300 shrink-0">
+                  <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ui-fill/15 text-ui-label-2">
+                    <Icon icon={meta.icon} size="bar" />
+                    {unread ? (
+                      <span
+                        className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-ui-destructive ring-2 ring-[hsl(var(--ui-surface))]"
+                        aria-label="Non lu"
+                      />
+                    ) : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className={cn('truncate type-body text-ui-label', unread && 'font-semibold')}>
+                        {comm.title || meta.label}
+                      </span>
+                      {fileCount > 1 ? (
+                        <span className="rounded-full bg-ui-fill/15 px-2 type-caption leading-6 text-ui-label-2">
                           {fileCount} fichiers
                         </span>
-                      )}
+                      ) : null}
                       <DeadlineBadge deadlineAt={comm.deadlineAt} done={done} />
-                    </div>
-                    <p className="text-xs text-brand-600 font-medium">{comm.teacherName}</p>
-                    {comm.body && (
-                      <p className="text-sm text-slate-500 mt-1 line-clamp-2">{comm.body}</p>
-                    )}
-                    <p className="text-xs text-slate-400 mt-2">{formatWhen(comm.createdAt)}</p>
-                  </div>
+                    </span>
+                    <span className="block type-footnote text-ui-label-2">
+                      {comm.teacherName} · {formatWhen(comm.createdAt)}
+                    </span>
+                    {comm.body ? (
+                      <span className="mt-1 line-clamp-2 block type-callout text-ui-label-2">{comm.body}</span>
+                    ) : null}
+                  </span>
                 </Link>
-                {comm.deadlineAt && (
-                  <div className="mt-3 flex justify-end">
-                    <DeadlineDoneButton commId={comm.id} variant="inline" />
+                {comm.deadlineAt || importable ? (
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-ui-separator/60 px-3 py-2">
+                    {importable ? (
+                      <ActionButton variant="plain" icon={BookPlus} onClick={() => setImportComm(comm)}>
+                        Importer dans un cahier
+                      </ActionButton>
+                    ) : null}
+                    {comm.deadlineAt ? <DeadlineDoneButton commId={comm.id} /> : null}
                   </div>
-                )}
-                {importable && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-3 w-full gap-2 text-brand-700 border-brand-200 hover:bg-brand-50 dark:hover:bg-brand-950"
-                    onClick={() => setImportComm(comm)}
-                  >
-                    <BookPlus className="w-4 h-4" />
-                    Importer dans un cahier
-                  </Button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <CommImportDialog
         comm={importComm}

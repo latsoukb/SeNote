@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import {
   Battery,
   BatteryCharging,
@@ -17,14 +17,11 @@ const formatDate = (date) =>
   date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 
 const BatteryIcon = ({ level, charging }) => {
-  if (charging) return <BatteryCharging className="w-4 h-4 shrink-0 text-green-600 dark:text-green-400" />;
+  // Couleurs sémantiques seulement quand il faut alerter (charge, batterie faible).
+  if (charging) return <BatteryCharging size={16} aria-hidden="true" className="shrink-0 text-emerald-600 dark:text-emerald-400" />;
   const tone =
-    level <= 15
-      ? 'text-red-600 dark:text-red-400'
-      : level <= 30
-        ? 'text-amber-600 dark:text-amber-400'
-        : 'text-slate-600 dark:text-slate-300';
-  return <Battery className={`w-4 h-4 shrink-0 ${tone}`} />;
+    level <= 15 ? 'text-red-600 dark:text-red-400' : level <= 30 ? 'text-amber-600 dark:text-amber-400' : '';
+  return <Battery size={16} aria-hidden="true" className={`shrink-0 ${tone}`} />;
 };
 
 /** Wi‑Fi à gauche · heure au centre · batterie à droite. */
@@ -52,29 +49,29 @@ const TabletStatusBar = () => {
 
   return (
     <header
-      className="tablet-os-bar shrink-0 z-50 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:px-4 border-b border-slate-200/80 dark:border-chrome-800/80 bg-white/95 dark:bg-chrome-950/95 backdrop-blur-md text-xs sm:text-sm text-slate-700 dark:text-slate-200"
+      className="tablet-os-bar material-bar shrink-0 z-50 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-2 sm:px-3 type-footnote text-ui-label shadow-[0_0.5px_0_hsl(var(--ui-separator))]"
       role="banner"
       aria-label="Barre système"
     >
       <button
         type="button"
         onClick={handleWifiTap}
-        className="flex items-center gap-1.5 min-w-0 justify-self-start px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-chrome-800 transition-colors"
+        className="flex h-full min-h-9 min-w-0 items-center gap-1.5 justify-self-start rounded-lg px-3 outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500"
         aria-label={`Wi‑Fi : ${wifiLabel}`}
       >
         {status.wifiConnected ? (
-          <Wifi className="w-4 h-4 shrink-0 text-green-600 dark:text-green-400" />
+          <Wifi size={16} aria-hidden="true" className="shrink-0" />
         ) : (
-          <WifiOff className="w-4 h-4 shrink-0 text-slate-400" />
+          <WifiOff size={16} aria-hidden="true" className="shrink-0 text-ui-label-3" />
         )}
         <span className="truncate max-w-[8rem] sm:max-w-[10rem]">{wifiLabel}</span>
       </button>
 
       <div className="flex flex-col items-center leading-tight justify-self-center px-1">
-        <time dateTime={clock.toISOString()} className="font-medium tabular-nums">
+        <time dateTime={clock.toISOString()} className="font-semibold tabular-nums">
           {formatClock(clock)}
         </time>
-        <span className="text-[10px] text-slate-500 dark:text-slate-400 capitalize hidden sm:inline">
+        <span className="type-caption capitalize text-ui-label-2 hidden sm:inline">
           {formatDate(clock)}
         </span>
       </div>

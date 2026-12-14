@@ -8,6 +8,15 @@ const DEFAULT_SETTINGS = {
   autoAddPage: true,
   stylusOnly: true, // stylet écrit, doigt déplace (GoodNotes)
   googleDriveAutoSync: true,
+  // null = automatique : activé, sauf sur un appareil avec peu de mémoire.
+  transparencyEffects: null,
+};
+
+/** Barres translucides sauf choix contraire ou appareil faible (≤ 2 Go). */
+export const resolveTransparencyEffects = (setting) => {
+  if (typeof setting === 'boolean') return setting;
+  const memory = typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined;
+  return !(typeof memory === 'number' && memory <= 2);
 };
 
 export const SettingsProvider = ({ children }) => {
@@ -30,12 +39,18 @@ export const SettingsProvider = ({ children }) => {
     }
   }, [settings]);
 
+  const transparencyOn = resolveTransparencyEffects(settings.transparencyEffects);
+
+  useEffect(() => {
+    document.documentElement.dataset.transparency = transparencyOn ? 'on' : 'off';
+  }, [transparencyOn]);
+
   const updateSettings = useCallback((patch) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
   return (
-    <SettingsContext.Provider value={{ settings, updateSettings }}>
+    <SettingsContext.Provider value={{ settings, updateSettings, transparencyOn }}>
       {children}
     </SettingsContext.Provider>
   );

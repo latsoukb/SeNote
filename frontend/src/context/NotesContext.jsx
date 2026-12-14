@@ -306,19 +306,23 @@ export const NotesProvider = ({ children }) => {
     );
   }, []);
 
+  /**
+   * Métadonnées sans effet sur la date de modification (couverture, Favori,
+   * dossier) : `updatedAt` ne change que si le contenu change ou qu'on renomme.
+   */
+  const updateNotebookMeta = useCallback((id, patch) => {
+    setNotebooks((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+  }, []);
+
   const moveNotebookToFolder = useCallback((notebookId, folderId) => {
     setNotebooks((prev) =>
-      prev.map((n) =>
-        n.id === notebookId ? { ...n, folderId, updatedAt: Date.now() } : n
-      )
+      prev.map((n) => (n.id === notebookId ? { ...n, folderId } : n))
     );
   }, []);
 
   const togglePinNotebook = useCallback((id) => {
     setNotebooks((prev) =>
-      prev.map((n) =>
-        n.id === id ? { ...n, pinned: !n.pinned, updatedAt: Date.now() } : n
-      )
+      prev.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n))
     );
   }, []);
 
@@ -330,6 +334,15 @@ export const NotesProvider = ({ children }) => {
 
   const updateFolder = useCallback((id, patch) => {
     setFolders((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  }, []);
+
+  /** Annulation d'une suppression de dossier : même dossier, mêmes cahiers. */
+  const restoreFolder = useCallback((folder, notebookIds) => {
+    setFolders((prev) => (prev.some((f) => f.id === folder.id) ? prev : [...prev, folder]));
+    const ids = new Set(notebookIds);
+    setNotebooks((prev) =>
+      prev.map((n) => (ids.has(n.id) ? { ...n, folderId: folder.id } : n))
+    );
   }, []);
 
   const deleteFolder = useCallback((id) => {
@@ -418,6 +431,8 @@ export const NotesProvider = ({ children }) => {
         notebookTitle: nb.title,
         sectionTitle: section.title,
         page: { ...page },
+        // Position d'origine : « Annuler » remet la page à sa place.
+        index: section.pages.findIndex((p) => p.id === pageId),
         deletedAt: Date.now(),
       };
       return prev.map((n) =>
@@ -454,10 +469,15 @@ export const NotesProvider = ({ children }) => {
               ? entry.sectionId
               : n.sections?.[0]?.id;
           if (!sectionId) return n;
-          return mapSection(n, sectionId, (s) => ({
-            ...s,
-            pages: [...s.pages, entry.page],
-          }));
+          return mapSection(n, sectionId, (s) => {
+            const pages = [...s.pages];
+            const at =
+              sectionId === entry.sectionId && Number.isInteger(entry.index)
+                ? Math.min(Math.max(entry.index, 0), pages.length)
+                : pages.length;
+            pages.splice(at, 0, entry.page);
+            return { ...s, pages };
+          });
         })
       );
     }
@@ -580,11 +600,13 @@ export const NotesProvider = ({ children }) => {
         restoreNotebookFromTrash,
         permanentlyDeleteNotebook,
         updateNotebook,
+        updateNotebookMeta,
         moveNotebookToFolder,
         togglePinNotebook,
         addFolder,
         updateFolder,
         deleteFolder,
+        restoreFolder,
         addPage,
         insertPageAt,
         importPdfNotebook,
