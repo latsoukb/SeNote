@@ -1,6 +1,6 @@
 # Lot 3 : Écran d'écriture, les barres
 
-Status: in-review
+Status: done
 Blocked by: 01
 Spec : `../spec.md`, section 3
 

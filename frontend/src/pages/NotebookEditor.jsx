@@ -24,11 +24,15 @@ import { clampPageIdx } from '../lib/notebookSession';
 import { createRuler, createSetSquare } from '../lib/instrumentSnap';
 import { clampPan, focalPan } from '../lib/inkEngine';
 import {
-  loadToolThickness,
-  saveToolThickness,
+  colorForTool,
+  loadColorFavorites,
+  loadThicknessFavorites,
+  saveColorFavorites,
+  saveThicknessFavorites,
   thicknessForTool,
-} from '../lib/toolThickness';
-import { loadToolColors, saveToolColors, colorForTool } from '../lib/toolColors';
+  withFavoriteValue,
+  withSelected,
+} from '../lib/toolFavorites';
 import { MIN_ZOOM, MAX_ZOOM, DEFAULT_WRITE_ZOOM } from '../components/NoteCanvas';
 import {
   Popover,
@@ -84,29 +88,28 @@ const NotebookEditor = () => {
   const { openSettings, settingsDialog } = useSettingsLauncher();
 
   const [tool, setTool] = useState('pen');
-  const [toolColors, setToolColors] = useState(loadToolColors);
-  const [toolThickness, setToolThickness] = useState(loadToolThickness);
+  const [colorFavorites, setColorFavorites] = useState(loadColorFavorites);
+  const [thicknessFavorites, setThicknessFavorites] = useState(loadThicknessFavorites);
 
-  const setColorForActiveTool = useCallback((value) => {
-    const key = tool === 'highlighter' ? 'highlighter' : tool === 'text' ? 'text' : 'pen';
-    setToolColors((prev) => {
-      const next = { ...prev, [key]: value };
-      saveToolColors(next);
+  /** Met à jour les favoris de couleur et les enregistre. */
+  const updateColors = useCallback((fn) => {
+    setColorFavorites((prev) => {
+      const next = fn(prev);
+      saveColorFavorites(next);
       return next;
     });
-  }, [tool]);
+  }, []);
 
-  const color = colorForTool(toolColors, tool);
-
-  const setThicknessForActiveTool = useCallback((value) => {
-    setToolThickness((prev) => {
-      const next = { ...prev, [tool]: value };
-      saveToolThickness(next);
+  const updateThickness = useCallback((fn) => {
+    setThicknessFavorites((prev) => {
+      const next = fn(prev);
+      saveThicknessFavorites(next);
       return next;
     });
-  }, [tool]);
+  }, []);
 
-  const thickness = thicknessForTool(toolThickness, tool);
+  const color = colorForTool(colorFavorites, tool);
+  const thickness = thicknessForTool(thicknessFavorites, tool);
   const [writeZoom, setWriteZoom] = useState(
     () => initialSession?.writeZoom ?? DEFAULT_WRITE_ZOOM
   );
@@ -419,10 +422,12 @@ const NotebookEditor = () => {
     <Toolbar
       tool={tool}
       setTool={setTool}
-      toolColors={toolColors}
-      setColorForActiveTool={setColorForActiveTool}
-      toolThickness={toolThickness}
-      setThicknessForActiveTool={setThicknessForActiveTool}
+      colorFavorites={colorFavorites}
+      thicknessFavorites={thicknessFavorites}
+      onSelectColor={(t, i) => updateColors((st) => withSelected(st, t, i))}
+      onReplaceColor={(t, i, value) => updateColors((st) => withFavoriteValue(st, t, i, value))}
+      onSelectThickness={(t, i) => updateThickness((st) => withSelected(st, t, i))}
+      onSetThickness={(t, i, value) => updateThickness((st) => withFavoriteValue(st, t, i, value))}
       onAddInstrument={handleAddInstrument}
       instrumentsActive={instrumentsActive}
     />

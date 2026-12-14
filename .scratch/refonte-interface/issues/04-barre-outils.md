@@ -1,6 +1,6 @@
 # Lot 4 : Barre d'outils
 
-Status: ready-for-agent
+Status: in-review
 Blocked by: 03
 Spec : `../spec.md`, section 4
 
