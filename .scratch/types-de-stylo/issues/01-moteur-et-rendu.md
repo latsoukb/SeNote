@@ -1,6 +1,6 @@
 # Moteur d'encre à épaisseur variable
 
-Status: in-review
+Status: done
 
 Voir `spec.md`, sections 2 et 3.
 

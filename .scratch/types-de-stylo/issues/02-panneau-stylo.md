@@ -1,6 +1,6 @@
 # Panneau Stylo (second tap)
 
-Status: in-review
+Status: done
 
 Voir `spec.md`, section 1.
 

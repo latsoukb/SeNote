@@ -1,6 +1,6 @@
 # Types de stylo : Plume, Bille, Pinceau
 
-Status: needs-triage
+Status: done
 Priorité : file de travail n° 3
 
 Trois rendus au choix dans l'outil Stylo, comme dans GoodNotes :
