@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react';
+
+/**
+ * Images de pages (PDF importés, documents de la Bibliothèque) stockées hors
+ * des données des cahiers, dans IndexedDB (ADR 0002). Une page garde
+ * `pdfBackground: "img:<id>"` ; l'ancien format `data:` reste lisible.
+ */
+const DB_NAME = 'senote-page-images';
+const STORE = 'images';
+const REF_PREFIX = 'img:';
+/** Place gardée libre sur l'appareil après un import (octets). */
+const SAFETY_MARGIN = 30 * 1024 * 1024;
+
+export const isPageImageRef = (src) => typeof src === 'string' && src.startsWith(REF_PREFIX);
+const refId = (ref) => ref.slice(REF_PREFIX.length);
+
+let dbPromise = null;
+const openDb = () => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB indisponible'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }).catch((e) => {
+    dbPromise = null;
+    throw e;
+  });
+  return dbPromise;
+};
+
+const tx = async (mode, fn) => {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const store = t.objectStore(STORE);
+    let result;
+    Promise.resolve(fn(store)).then((r) => {
+      result = r;
+    });
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Transaction annulée'));
+  });
+};
+
+const reqValue = (req) =>
+  new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+const dataUrlToBlob = async (dataUrl) => (await fetch(dataUrl)).blob();
+
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+/** Vrai si le magasin d'images est utilisable sur cet appareil. */
+export const pageImagesAvailable = async () => {
+  try {
+    await openDb();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Vrai s'il reste la place d'ajouter `bytes` en gardant une marge. */
+export const hasRoomForPageImages = async (bytes) => {
+  try {
+    const { quota, usage } = await navigator.storage.estimate();
+    if (!quota) return true;
+    return quota - (usage || 0) - bytes > SAFETY_MARGIN;
+  } catch {
+    return true;
+  }
+};
+
+/** Enregistre des images `data:` et renvoie leurs références, dans le même ordre. */
+export const storePageImages = async (dataUrls) => {
+  const blobs = await Promise.all(dataUrls.map(dataUrlToBlob));
+  const ids = blobs.map(() => makeId());
+  await tx('readwrite', (store) => {
+    blobs.forEach((b, i) => store.put(b, ids[i]));
+  });
+  return ids.map((id) => REF_PREFIX + id);
+};
+
+const urlCache = new Map();
+
+/** Source affichable : URL `blob:` pour une référence, valeur telle quelle sinon. */
+export const resolvePageImage = async (src) => {
+  if (!isPageImageRef(src)) return src;
+  const id = refId(src);
+  if (urlCache.has(id)) return urlCache.get(id);
+  const blob = await tx('readonly', (store) => reqValue(store.get(id)));
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  urlCache.set(id, url);
+  return url;
+};
+
+export const usePageImageSrc = (src) => {
+  const cached = isPageImageRef(src) ? urlCache.get(refId(src)) : src;
+  const [resolved, setResolved] = useState(cached || null);
+  useEffect(() => {
+    let alive = true;
+    if (!isPageImageRef(src)) {
+      setResolved(src);
+      return undefined;
+    }
+    const hit = urlCache.get(refId(src));
+    if (hit) {
+      setResolved(hit);
+      return undefined;
+    }
+    resolvePageImage(src)
+      .then((url) => alive && setResolved(url))
+      .catch(() => alive && setResolved(null));
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+  return resolved;
+};
+
+/* ── Parcours des données ── */
+
+const forEachPage = (data, fn) => {
+  const visitNotebook = (nb) =>
+    (nb?.sections || []).forEach((s) => (s.pages || []).forEach((p) => fn(p)));
+  (data?.notebooks || []).forEach(visitNotebook);
+  (data?.trash?.notebooks || []).forEach((entry) => visitNotebook(entry?.notebook || entry));
+  (data?.trash?.pages || []).forEach((entry) => fn(entry?.page || entry));
+};
+
+/** Références d'images utilisées par un espace de travail (corbeille comprise). */
+export const collectPageImageRefs = (data) => {
+  const refs = new Set();
+  forEachPage(data, (p) => {
+    if (isPageImageRef(p?.pdfBackground)) refs.add(p.pdfBackground);
+  });
+  return refs;
+};
+
+const mapPages = (data, fn) => {
+  const mapNotebook = (nb) =>
+    nb?.sections
+      ? { ...nb, sections: nb.sections.map((s) => ({ ...s, pages: (s.pages || []).map(fn) })) }
+      : nb;
+  const trash = data.trash || {};
+  return {
+    ...data,
+    notebooks: (data.notebooks || []).map(mapNotebook),
+    trash: {
+      ...trash,
+      notebooks: (trash.notebooks || []).map((e) =>
+        e?.notebook ? { ...e, notebook: mapNotebook(e.notebook) } : mapNotebook(e)
+      ),
+      pages: (trash.pages || []).map((e) => (e?.page ? { ...e, page: fn(e.page) } : fn(e))),
+    },
+  };
+};
+
+/**
+ * Migration : chaque image `data:` intégrée passe dans le magasin et devient
+ * une référence. Renvoie { data, migrated } ; sans IndexedDB, rien ne change.
+ */
+export const migrateInlinePageImages = async (data) => {
+  if (!data) return { data, migrated: 0 };
+  const inline = [];
+  forEachPage(data, (p) => {
+    if (typeof p?.pdfBackground === 'string' && p.pdfBackground.startsWith('data:')) {
+      inline.push(p.pdfBackground);
+    }
+  });
+  if (!inline.length || !(await pageImagesAvailable())) return { data, migrated: 0 };
+  const unique = [...new Set(inline)];
+  const refs = await storePageImages(unique); // lève une erreur si l'écriture échoue
+  const byData = new Map(unique.map((d, i) => [d, refs[i]]));
+  const next = mapPages(data, (p) =>
+    p?.pdfBackground && byData.has(p.pdfBackground) ? { ...p, pdfBackground: byData.get(p.pdfBackground) } : p
+  );
+  return { data: next, migrated: unique.length };
+};
+
+/** Supprime les images que plus rien ne référence. `keep` : ensemble de références. */
+export const cleanupPageImages = async (keep) => {
+  if (!(await pageImagesAvailable())) return 0;
+  const keepIds = new Set([...keep].map(refId));
+  const keys = await tx('readonly', (store) => reqValue(store.getAllKeys()));
+  const stale = (keys || []).filter((k) => !keepIds.has(k));
+  if (!stale.length) return 0;
+  await tx('readwrite', (store) => stale.forEach((k) => store.delete(k)));
+  return stale.length;
+};
+
+/** Images référencées, en `data:`, pour une sauvegarde (Google Drive). */
+export const exportPageImages = async (refs) => {
+  const out = {};
+  for (const ref of refs) {
+    const blob = await tx('readonly', (store) => reqValue(store.get(refId(ref))));
+    if (blob) out[refId(ref)] = await blobToDataUrl(blob);
+  }
+  return out;
+};
+
+/** Réécrit dans le magasin les images d'une sauvegarde (seulement celles qui manquent). */
+export const importPageImages = async (map) => {
+  const entries = Object.entries(map || {});
+  if (!entries.length || !(await pageImagesAvailable())) return 0;
+  const existing = new Set(await tx('readonly', (store) => reqValue(store.getAllKeys())));
+  const missing = entries.filter(([id]) => !existing.has(id));
+  if (!missing.length) return 0;
+  const blobs = await Promise.all(missing.map(([, d]) => dataUrlToBlob(d)));
+  await tx('readwrite', (store) => missing.forEach(([id], i) => store.put(blobs[i], id)));
+  return missing.length;
+};

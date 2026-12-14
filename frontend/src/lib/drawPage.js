@@ -1,5 +1,6 @@
 import { PAGE_W, PAGE_H, getTemplateImageUrl } from './pageDimensions';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
+import { isPageImageRef, resolvePageImage } from './pageImages';
 import { getPageBackground, drawTemplateOnCanvas } from './pageTemplates';
 import { isNativeApp } from './platform';
 
@@ -39,6 +40,11 @@ const loadBgImage = async (src) => {
   if (imageCache.has(src)) return imageCache.get(src);
 
   const p = (async () => {
+    // Image de page stockée hors des cahiers (ADR 0002).
+    if (isPageImageRef(src)) {
+      const url = await resolvePageImage(src).catch(() => null);
+      return url ? loadImageFromUrl(url) : null;
+    }
     if (isNativeApp()) {
       const nativeImg = await loadBgImageNative(src);
       if (nativeImg) return nativeImg;

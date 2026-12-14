@@ -6,6 +6,10 @@ Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablet
 
 ### Mes cahiers
 
+**Mes cahiers** :
+L'écran d'accueil où l'élève retrouve ses cahiers, ses dossiers, ses favoris et la corbeille. On y revient depuis l'écran d'écriture.
+_À éviter_ : Bibliothèque (c'est l'espace des documents), accueil
+
 **Cahier** :
 Un document manuscrit de l'élève, composé de pages, avec une couverture et un titre.
 _À éviter_ : Carnet, note, document
@@ -29,6 +33,28 @@ _À éviter_ : Fenêtre, cahier ouvert
 **Corbeille** :
 L'endroit où vont les cahiers et les pages supprimés, d'où l'élève peut les restaurer ou les supprimer définitivement.
 _À éviter_ : Archives, éléments supprimés
+
+### Bibliothèque
+
+**Bibliothèque** :
+L'espace où l'élève parcourt, par matière et par niveau, des documents prêts à l'emploi, et les télécharge dans ses cahiers pour les annoter. Elle contient des fascicules, des livres, des devoirs, des annales et des documents.
+_À éviter_ : Ressources, CDI, médiathèque ; ne désigne plus l'écran des cahiers (voir Mes cahiers)
+
+**Fascicule** :
+Un livret de cours ou d'exercices sur une partie du programme.
+
+**Livre** :
+Un manuel ou un ouvrage complet.
+
+**Devoir** :
+Un sujet d'interrogation ou de composition, avec ou sans corrigé.
+
+**Annale** :
+Un sujet d'examen officiel d'une session passée (BFEM, bac), avec ou sans corrigé.
+_À éviter_ : Épreuve, ancien sujet
+
+**Document** :
+Dans la Bibliothèque, tout autre support qui n'est ni un fascicule, ni un livre, ni un devoir, ni une annale (fiche, carte, texte…). Le cahier de l'élève n'est jamais appelé document.
 
 ### Ma classe
 

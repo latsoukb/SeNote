@@ -9,7 +9,8 @@ import {
 } from '../mock/mock';
 import { ensureNotebookSections, notebookHasContent } from '../lib/notebookSections';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
-import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, BACKUP_KEY } from '../lib/dataStore';
+import { cleanupPageImages, collectPageImageRefs, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
   mergeWithGoogleDrive,
@@ -50,6 +51,8 @@ export const NotesProvider = ({ children }) => {
   const [folders, setFolders] = useState([]);
   const [notebooks, setNotebooks] = useState([]);
   const [trash, setTrash] = useState(emptyTrash);
+  // Vrai quand les fusions du démarrage (Drive, backend) sont terminées.
+  const [bootSyncDone, setBootSyncDone] = useState(false);
   const [ready, setReady] = useState(false);
   const [driveSyncing, setDriveSyncing] = useState(false);
   const [lastDriveSync, setLastDriveSync] = useState(null);
@@ -69,7 +72,17 @@ export const NotesProvider = ({ children }) => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const local = (await loadWorkspace()) || defaultData();
+      let local = (await loadWorkspace()) || defaultData();
+      // Images de pages intégrées → magasin séparé (ADR 0002). En cas d'échec, on garde l'ancien format.
+      try {
+        const { data, migrated } = await migrateInlinePageImages(local);
+        if (migrated) {
+          local = data;
+          await saveWorkspace(local);
+        }
+      } catch (e) {
+        console.warn('Migration des images de pages reportée', e);
+      }
       if (cancelled) return;
       applyWorkspace(local);
       setReady(true);
@@ -109,6 +122,7 @@ export const NotesProvider = ({ children }) => {
       } catch (e) {
         console.warn('Sync backend échouée, mode local', e);
       }
+      if (!cancelled) setBootSyncDone(true);
     })();
     return () => {
       cancelled = true;
@@ -118,6 +132,23 @@ export const NotesProvider = ({ children }) => {
   useEffect(() => {
     workspaceRef.current = { folders, notebooks, trash };
   }, [folders, notebooks, trash]);
+
+  // Ménage des images de pages, une fois par session, après les fusions du démarrage :
+  // on ne supprime que ce que ni les cahiers, ni la corbeille, ni la copie de secours n'utilisent.
+  useEffect(() => {
+    if (!bootSyncDone) return undefined;
+    const timer = setTimeout(() => {
+      const keep = collectPageImageRefs(workspaceRef.current);
+      try {
+        const backup = JSON.parse(localStorage.getItem(BACKUP_KEY) || 'null');
+        collectPageImageRefs(backup?.data || backup).forEach((r) => keep.add(r));
+      } catch {
+        return; // copie de secours illisible : on ne supprime rien
+      }
+      cleanupPageImages(keep).catch(() => {});
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [bootSyncDone]);
 
   const isAutoSyncEnabled = useCallback(() => {
     try {

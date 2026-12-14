@@ -20,7 +20,7 @@ import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
 import { notifyUndo } from '../lib/notify';
-import { parsePdfFile, checkPdfImportFits } from '../lib/pdfImport';
+import { parsePdfFile, prepareImportedBackgrounds } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
 import ActionButton from '../components/ui/action-button';
 import EmptyState from '../components/ui/empty-state';
@@ -318,11 +318,13 @@ const Library = () => {
     setPdfImporting(true);
     const toastId = toast.loading('Import du PDF…', { description: file.name });
     try {
-      const { title, backgrounds } = await parsePdfFile(file);
-      if (!checkPdfImportFits(backgrounds)) {
-        toast.error('PDF trop lourd pour le stockage local', {
+      const parsed = await parsePdfFile(file);
+      const { title } = parsed;
+      const backgrounds = await prepareImportedBackgrounds(parsed.backgrounds);
+      if (!backgrounds) {
+        toast.error('Plus assez de place sur la tablette', {
           id: toastId,
-          description: 'Supprimez des PDF ou des cahiers avant d’importer celui-ci.',
+          description: 'Supprime des documents importés avant d’importer celui-ci.',
         });
         return;
       }

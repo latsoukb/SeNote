@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist/webpack.mjs';
 import { PAGE_W, PAGE_H } from './pageDimensions';
 import { wouldExceedWorkspaceLimit } from './dataStore';
+import { hasRoomForPageImages, pageImagesAvailable, storePageImages } from './pageImages';
 
 const MAX_PAGES = 80;
 const JPEG_QUALITY = 0.82;
@@ -9,6 +10,22 @@ const JPEG_QUALITY = 0.82;
 export const checkPdfImportFits = (backgrounds) => {
   const added = (backgrounds || []).reduce((n, bg) => n + (bg?.length || 0), 0);
   return !wouldExceedWorkspaceLimit(added);
+};
+
+/**
+ * Fonds de pages prêts à entrer dans un cahier : enregistrés dans le magasin
+ * d'images (ADR 0002) et remplacés par leurs références. Sans IndexedDB, on
+ * garde les images intégrées sous le plafond de 2 Mo. Renvoie null s'il n'y a
+ * pas la place.
+ */
+export const prepareImportedBackgrounds = async (backgrounds) => {
+  const list = backgrounds || [];
+  if (await pageImagesAvailable()) {
+    const bytes = list.reduce((n, bg) => n + (bg?.length || 0), 0);
+    if (!(await hasRoomForPageImages(bytes))) return null;
+    return storePageImages(list);
+  }
+  return checkPdfImportFits(list) ? list : null;
 };
 
 const renderPdfPageToDataUrl = async (pdfPage) => {

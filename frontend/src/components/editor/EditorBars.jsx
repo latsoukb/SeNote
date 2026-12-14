@@ -100,7 +100,7 @@ const EditorBars = ({
 
   const nav = (
     <div className="flex min-w-0 shrink items-center gap-0.5">
-      <IconButton icon={LibraryIcon} label="Bibliothèque" onClick={onBack} />
+      <IconButton icon={LibraryIcon} label="Mes cahiers" onClick={onBack} />
       <IconButton icon={PanelLeft} label="Pages" active={pagesOpen} onClick={onTogglePages} />
       <NotebookTitle
         key={title}

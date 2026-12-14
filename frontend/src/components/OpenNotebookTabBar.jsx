@@ -39,7 +39,7 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
       <button
         type="button"
         onClick={() => navigate('/')}
-        aria-label="Bibliothèque"
+        aria-label="Mes cahiers"
         className={cn(
           'flex h-9 w-11 shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
           activeId === null

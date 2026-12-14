@@ -146,7 +146,7 @@ const LibrarySidebar = ({
   student,
   onItAdminTap,
 }) => (
-  <nav className="flex h-full min-h-0 flex-col" aria-label="Bibliothèque">
+  <nav className="flex h-full min-h-0 flex-col" aria-label="Navigation principale">
     <div className="flex h-14 shrink-0 items-center px-5">
       <Logo size="sm" onItAdminTap={onItAdminTap} />
     </div>

@@ -1,4 +1,5 @@
 import { isNativeApp } from './platform';
+import { collectPageImageRefs, exportPageImages, importPageImages } from './pageImages';
 import { shouldSyncNotebookToDrive } from './notebookSections';
 import { unwrapWorkspace, wrapWorkspace } from './dataStore';
 import {
@@ -1008,7 +1009,9 @@ export const syncNotebookPdfsToDrive = async (workspaceData) => {
 
 /** Upload du JSON complet du workspace dans le dossier SeNote. */
 const uploadWorkspaceJson = async (token, folderId, workspaceData) => {
-  const payload = wrapWorkspace(workspaceData);
+  // Les images de pages (ADR 0002) voyagent avec la sauvegarde.
+  const pageImages = await exportPageImages(collectPageImageRefs(workspaceData)).catch(() => ({}));
+  const payload = { ...wrapWorkspace(workspaceData), pageImages };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const fileId = await prefGet(PREFS.WORKSPACE_FILE_ID);
   const id = await uploadFileResumable(token, bytes, {
@@ -1058,6 +1061,10 @@ const downloadWorkspaceFromDrive = async (token, folderId) => {
   }
   const data = unwrapWorkspace(parsed);
   if (!data) return null;
+  // Images de pages de la sauvegarde : réécrites avant d'utiliser les cahiers.
+  if (parsed?.pageImages) {
+    await importPageImages(parsed.pageImages).catch((e) => console.warn('Images de pages non restaurées', e));
+  }
   await prefSet(PREFS.WORKSPACE_FILE_ID, fileId);
   return data;
 };

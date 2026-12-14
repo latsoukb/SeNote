@@ -2,6 +2,7 @@ import React, { useRef, useLayoutEffect, useState, useCallback, useEffect } from
 import { makeId } from '../lib/id';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { getPageBackground, getPaperZoomStyle } from '../lib/pageTemplates';
+import { usePageImageSrc } from '../lib/pageImages';
 import { snapToInstruments, instrumentEdgeKey } from '../lib/instrumentSnap';
 import {
   eraseStrokes,
@@ -880,6 +881,7 @@ const PageSheet = ({
   };
 
   const bg = getPageBackground(page);
+  const bgSrc = usePageImageSrc(bg.type === 'image' ? bg.src : null);
   const cursorClass =
     tool === 'eraser'
       ? 'canvas-eraser'
@@ -912,7 +914,7 @@ const PageSheet = ({
     <>
       {bg.type === 'image' ? (
         <img
-          src={bg.src}
+          src={bgSrc || undefined}
           alt=""
           className="absolute inset-0 w-full h-full pointer-events-none select-none"
           style={{ objectFit: bg.fit || 'fill' }}
