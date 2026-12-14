@@ -66,6 +66,18 @@ module.exports = {
           900: 'hsl(var(--brand-900) / <alpha-value>)',
           950: 'hsl(var(--brand-950) / <alpha-value>)',
         },
+        // Refonte : couleurs neutres de l'interface (index.css, --ui-*)
+        ui: {
+          canvas: 'hsl(var(--ui-canvas) / <alpha-value>)',
+          surface: 'hsl(var(--ui-surface) / <alpha-value>)',
+          elevated: 'hsl(var(--ui-elevated) / <alpha-value>)',
+          label: 'hsl(var(--ui-label) / <alpha-value>)',
+          'label-2': 'hsl(var(--ui-label-2) / <alpha-value>)',
+          'label-3': 'hsl(var(--ui-label-3) / <alpha-value>)',
+          separator: 'hsl(var(--ui-separator) / <alpha-value>)',
+          fill: 'hsl(var(--ui-fill) / <alpha-value>)',
+          destructive: 'hsl(var(--ui-destructive) / <alpha-value>)',
+        },
         chrome: {
           50: 'hsl(var(--chrome-50) / <alpha-value>)',
           100: 'hsl(var(--chrome-100) / <alpha-value>)',

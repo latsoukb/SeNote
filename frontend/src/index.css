@@ -4,10 +4,10 @@
 
 body {
     margin: 0;
+    /* Police système : Roboto sur Android, San Francisco sur Apple */
     font-family:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
-        "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-        sans-serif;
+        system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
+        "Helvetica Neue", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
@@ -71,6 +71,32 @@ code {
         --chrome-300: 213 27% 84%;
         --chrome-200: 214 32% 91%;
         --chrome-100: 214 32% 96%;
+
+        /* Refonte : interface neutre (spec section 1). Jamais teintée par l'accent. */
+        --ui-canvas: 240 5% 96%;
+        --ui-surface: 0 0% 100%;
+        --ui-elevated: 0 0% 100%;
+        --ui-label: 240 6% 10%;
+        --ui-label-2: 240 4% 40%;
+        --ui-label-3: 240 3% 60%;
+        --ui-separator: 240 6% 85%;
+        --ui-fill: 240 6% 50%;
+        --ui-destructive: 0 72% 51%;
+        --ui-bar: 240 10% 98.5%;
+        --ui-panel: 240 8% 97%;
+    }
+    .dark {
+        --ui-canvas: 240 3% 6%;
+        --ui-surface: 240 3% 11%;
+        --ui-elevated: 240 3% 15%;
+        --ui-label: 0 0% 96%;
+        --ui-label-2: 240 3% 66%;
+        --ui-label-3: 240 2% 46%;
+        --ui-separator: 240 4% 22%;
+        --ui-fill: 240 4% 60%;
+        --ui-destructive: 0 84% 63%;
+        --ui-bar: 240 3% 11%;
+        --ui-panel: 240 3% 14%;
     }
     .dark {
         --background: 0 0% 3.9%;
@@ -139,4 +165,61 @@ code {
         border-top-color: inherit;
         border-bottom-color: inherit;
     }
+}
+
+/* ── Refonte : matières, typographie, icônes (spec section 1) ───────────── */
+@layer components {
+    /* Matière des barres : translucide, le contenu défile dessous. */
+    .material-bar {
+        background-color: hsl(var(--ui-bar) / 0.72);
+        -webkit-backdrop-filter: blur(20px) saturate(180%);
+        backdrop-filter: blur(20px) saturate(180%);
+    }
+    /* Matière des panneaux flottants : plus opaque, un niveau au-dessus. */
+    .material-panel {
+        background-color: hsl(var(--ui-panel) / 0.88);
+        -webkit-backdrop-filter: blur(30px) saturate(180%);
+        backdrop-filter: blur(30px) saturate(180%);
+        box-shadow:
+            0 0 0 0.5px hsl(var(--ui-separator) / 0.8),
+            0 12px 40px -8px rgb(0 0 0 / 0.18);
+    }
+    .dark .material-panel {
+        box-shadow:
+            0 0 0 0.5px hsl(var(--ui-separator)),
+            0 12px 40px -8px rgb(0 0 0 / 0.6);
+    }
+
+    /* Typographie : interlettrage et interligne selon la taille. */
+    .type-large-title { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.022em; font-weight: 700; }
+    .type-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.014em; font-weight: 600; }
+    .type-headline { font-size: 1.0625rem; line-height: 1.3; letter-spacing: -0.006em; font-weight: 600; }
+    .type-body { font-size: 1rem; line-height: 1.45; letter-spacing: 0; }
+    .type-callout { font-size: 0.9375rem; line-height: 1.4; letter-spacing: 0; }
+    .type-footnote { font-size: 0.8125rem; line-height: 1.35; letter-spacing: 0.006em; }
+    .type-caption { font-size: 0.75rem; line-height: 1.3; letter-spacing: 0.012em; }
+}
+
+/* Version de secours opaque : réglage « Effets de transparence » désactivé
+   (data-transparency="off", posé par SettingsContext) ou préférence système. */
+html[data-transparency="off"] .material-bar,
+html[data-transparency="off"] .material-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html[data-transparency="off"] .material-bar { background-color: hsl(var(--ui-bar)); }
+html[data-transparency="off"] .material-panel { background-color: hsl(var(--ui-panel)); }
+@media (prefers-reduced-transparency: reduce) {
+    .material-bar,
+    .material-panel {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    .material-bar { background-color: hsl(var(--ui-bar)); }
+    .material-panel { background-color: hsl(var(--ui-panel)); }
+}
+
+/* Icônes : un seul trait pour toute l'application (Lucide). */
+svg.lucide {
+    stroke-width: 1.75;
 }

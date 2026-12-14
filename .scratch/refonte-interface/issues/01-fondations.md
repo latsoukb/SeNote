@@ -1,6 +1,6 @@
 # Lot 1 : Fondations
 
-Status: ready-for-agent
+Status: in-review
 Spec : `../spec.md`, section 1
 
 ## Objectif
