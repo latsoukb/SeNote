@@ -1,6 +1,6 @@
 # SenIA, le répétiteur IA de SeNote
 
-Status: needs-triage
+Status: in-progress (séance de questions faite, voir `.scratch/senia/`)
 Priorité : file de travail n° 2 (demande du 2026-12-14)
 
 L'élève écrit dans un chatbot. Chaque requête part avec une consigne cachée qui oblige l'IA à jouer le rôle d'un répétiteur, jamais d'une machine à réponses :

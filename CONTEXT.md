@@ -46,3 +46,17 @@ _À éviter_ : Boîte de réception, inbox, messagerie
 **Échéance** :
 Une communication assortie d'une date limite que l'élève n'a pas encore marquée comme faite.
 _À éviter_ : Deadline, devoir à rendre
+
+### SenIA
+
+**SenIA** :
+Le répétiteur IA de SeNote, destiné aux élèves du collège et du lycée (de la 6ᵉ à la terminale, programme sénégalais). Il guide l'élève par la méthode, des questions et des indices de plus en plus précis, sans jamais donner la réponse ni faire le devoir à sa place.
+_À éviter_ : assistant, chatbot, IA, correcteur
+
+**Niveau** :
+L'année scolaire de l'élève, de la 6ᵉ à la terminale. Le professeur le fixe pour sa classe dans JokkoNote, et l'élève en hérite à l'inscription.
+_À éviter_ : classe (qui désigne le groupe d'élèves), année
+
+**Série** :
+La filière d'un élève de lycée (L, S1, S2…), qui détermine les programmes du bac. Elle est fixée avec le niveau.
+_À éviter_ : filière, section
