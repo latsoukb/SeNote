@@ -1,4 +1,5 @@
 import { PAGE_W, PAGE_H, getTemplateImageUrl } from './pageDimensions';
+import { isVariableStroke, variableStrokePath } from './inkOutline';
 import { getPageBackground, drawTemplateOnCanvas } from './pageTemplates';
 import { isNativeApp } from './platform';
 
@@ -62,6 +63,14 @@ export const preloadTemplateImages = async () => {
 };
 
 const drawStroke = (ctx, s, sx, sy) => {
+  if (isVariableStroke(s)) {
+    ctx.save();
+    ctx.scale(sx, sy);
+    ctx.fillStyle = s.color;
+    ctx.fill(new Path2D(variableStrokePath(s)));
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.strokeStyle = s.color;
   ctx.lineWidth = s.thickness * sx;

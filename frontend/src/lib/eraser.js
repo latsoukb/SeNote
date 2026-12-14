@@ -57,18 +57,29 @@ const fragmentStroke = (stroke, eraserPts, radius) => {
   const fragments = [];
   let current = [];
 
+  // Plume, Pinceau : un bout coupé par la gomme n'est pas effilé.
+  let startIdx = 0;
+  const fragment = (pts, from, to) => {
+    const f = { ...stroke, id: `${stroke.id}-f${fragments.length}`, points: pts };
+    if (stroke.pen) {
+      if (from > 0) f.cutStart = true;
+      if (to < stroke.points.length - 1) f.cutEnd = true;
+    }
+    return f;
+  };
   stroke.points.forEach((p, i) => {
     if (pointKept[i]) {
+      if (!current.length) startIdx = i;
       current.push(p);
     } else if (current.length > 1) {
-      fragments.push({ ...stroke, id: `${stroke.id}-f${fragments.length}`, points: [...current] });
+      fragments.push(fragment([...current], startIdx, i - 1));
       current = [];
     } else {
       current = [];
     }
   });
   if (current.length > 1) {
-    fragments.push({ ...stroke, id: `${stroke.id}-f${fragments.length}`, points: current });
+    fragments.push(fragment(current, startIdx, stroke.points.length - 1));
   }
   return fragments.length ? fragments : [];
 };

@@ -1,8 +1,13 @@
 import React from 'react';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { strokeToSvgPath } from '../lib/strokeSvg';
+import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
 
 const StrokePath = ({ stroke }) => {
+  // Plume et Pinceau : contour rempli, épaisseur variable.
+  if (isVariableStroke(stroke)) {
+    return <path d={variableStrokePath(stroke)} fill={stroke.color} />;
+  }
   const d = strokeToSvgPath(stroke);
   if (!d) return null;
   const isHi = stroke.type === 'highlighter';

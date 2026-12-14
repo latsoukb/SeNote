@@ -29,6 +29,8 @@ import {
   getPanEdgeOverflow,
 } from '../lib/inkEngine';
 import { strokeToSvgPath } from '../lib/strokeSvg';
+import { createInkSignal, isVariableStroke, roundPoint, variableStrokePath } from '../lib/inkOutline';
+import { markPressureSeen, strokePenFor, usePenStyle } from '../lib/penStyle';
 import InkSvgLayer from './InkSvgLayer';
 import { MIN_ZOOM, MAX_ZOOM } from './NoteCanvas';
 
@@ -55,6 +57,9 @@ const PageSheet = ({
 }) => {
   const pointerLayerRef = useRef(null);
   const livePathRef = useRef(null);
+  // Plume, Pinceau : réglages du stylo et signal (pression ou vitesse) du trait en cours.
+  const penStyle = usePenStyle();
+  const inkSignalRef = useRef(null);
   const [inkVersion, setInkVersion] = useState(0);
   const [eraserRing, setEraserRing] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -444,7 +449,16 @@ const PageSheet = ({
       el.setAttribute('d', '');
       return;
     }
+    if (isVariableStroke(stroke)) {
+      el.setAttribute('d', variableStrokePath(stroke, { live: true }));
+      el.setAttribute('fill', stroke.color);
+      el.setAttribute('stroke', 'none');
+      el.setAttribute('opacity', '1');
+      el.style.mixBlendMode = '';
+      return;
+    }
     const isHi = stroke.type === 'highlighter';
+    el.setAttribute('fill', 'none');
     el.setAttribute('d', strokeToSvgPath(stroke));
     el.setAttribute('stroke', stroke.color);
     el.setAttribute('stroke-width', String(stroke.thickness));
@@ -654,6 +668,21 @@ const PageSheet = ({
       thickness: pressureWidth(thickness, pos.pressure, tool),
       points: [{ x: pos.x, y: pos.y }],
     };
+    const pen = tool === 'pen' ? strokePenFor(penStyle) : null;
+    if (pen) {
+      // Épaisseur de base, puis un signal par point.
+      inkSignalRef.current = createInkSignal();
+      const { p } = inkSignalRef.current.next({
+        x: pos.x,
+        y: pos.y,
+        pressure: e.pressure,
+        pointerType: e.pointerType,
+        time: e.timeStamp,
+      });
+      stroke.pen = pen;
+      stroke.thickness = thickness;
+      stroke.points = [roundPoint({ x: pos.x, y: pos.y, p })];
+    }
 
     if (pos.onRuler) {
       instrumentStartRef.current = { x: pos.x, y: pos.y };
@@ -725,7 +754,19 @@ const PageSheet = ({
         );
         const last = pts[pts.length - 1];
         if (shouldAddPoint(last, p)) {
-          pts.push({ x: p.x, y: p.y });
+          if (currentStrokeRef.current.pen && inkSignalRef.current) {
+            const sig = inkSignalRef.current.next({
+              x: p.x,
+              y: p.y,
+              pressure: ev.pressure,
+              pointerType: ev.pointerType || e.pointerType,
+              time: ev.timeStamp,
+            });
+            if (sig.realPressure) markPressureSeen();
+            pts.push(roundPoint({ x: p.x, y: p.y, p: sig.p }));
+          } else {
+            pts.push({ x: p.x, y: p.y });
+          }
           changed = true;
         }
       });
@@ -804,7 +845,7 @@ const PageSheet = ({
       let saved = stroke;
       if (saved.points.length === 1) {
         const p = saved.points[0];
-        saved = { ...saved, points: [p, { x: p.x + 0.5, y: p.y + 0.5 }] };
+        saved = { ...saved, points: [p, { ...p, x: p.x + 0.5, y: p.y + 0.5 }] };
       }
 
       const nextStrokes = [...strokesRef.current, saved];

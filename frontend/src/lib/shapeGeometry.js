@@ -157,7 +157,7 @@ export const getStrokeBounds = (stroke) => {
     maxX = Math.max(maxX, p.x);
     maxY = Math.max(maxY, p.y);
   });
-  const pad = (stroke.thickness || 2) * 0.5;
+  const pad = (stroke.thickness || 2) * (stroke.pen ? 1.5 : 0.5);
   return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
 };
 
@@ -178,7 +178,7 @@ export const moveStroke = (stroke, dx, dy) => {
   }
   return {
     ...stroke,
-    points: (stroke.points || []).map((p) => ({ x: p.x + dx, y: p.y + dy })),
+    points: (stroke.points || []).map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
   };
 };
 

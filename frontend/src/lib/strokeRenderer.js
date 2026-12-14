@@ -1,4 +1,5 @@
 import { drawShape } from './shapeGeometry';
+import { isVariableStroke, variableStrokePath } from './inkOutline';
 
 export const drawStrokePath = (ctx, s) => {
   if (s.shape) {
@@ -23,6 +24,13 @@ export const drawStrokePath = (ctx, s) => {
 };
 
 export const drawStroke = (ctx, s) => {
+  if (isVariableStroke(s)) {
+    ctx.save();
+    ctx.fillStyle = s.color;
+    ctx.fill(new Path2D(variableStrokePath(s)));
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.strokeStyle = s.color;
   ctx.lineWidth = s.thickness;
