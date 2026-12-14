@@ -42,9 +42,10 @@ export const NotebookCover = ({ color, favorite = false, className }) => (
 
 /**
  * Dossier : une chemise à onglet de la même taille qu'une couverture de
- * cahier, mate, dans la couleur du dossier, avec des feuilles qui dépassent.
+ * cahier, mate, dans la couleur du dossier. Les feuilles qui dépassent
+ * n'apparaissent que si le dossier contient au moins un cahier (`filled`).
  */
-export const FolderCover = ({ color, className }) => (
+export const FolderCover = ({ color, filled = false, className }) => (
   <div
     className={cn('relative aspect-[3/4] w-full', className)}
     // Les couleurs de dossier enregistrées sont vives : on les rend mates.
@@ -64,9 +65,13 @@ export const FolderCover = ({ color, className }) => (
         <div className="absolute inset-0 rounded-[inherit] bg-black/20" />
       </div>
     </div>
-    {/* Feuilles rangées dans la chemise */}
-    <div className="absolute inset-x-[7%] bottom-[6%] top-[21%] rounded-[4px] bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.10)]" />
-    <div className="absolute inset-x-[11%] bottom-[6%] top-[25%] rounded-[4px] bg-[#f4f4f6] shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)]" />
+    {/* Feuilles rangées dans la chemise : seulement si le dossier n'est pas vide */}
+    {filled ? (
+      <>
+        <div className="absolute inset-x-[7%] bottom-[6%] top-[21%] rounded-[4px] bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.10)]" />
+        <div className="absolute inset-x-[11%] bottom-[6%] top-[25%] rounded-[4px] bg-[#f4f4f6] shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)]" />
+      </>
+    ) : null}
     {/* Rabat avant */}
     <div
       className="absolute inset-x-0 bottom-0 top-[32%] rounded-[8px]"

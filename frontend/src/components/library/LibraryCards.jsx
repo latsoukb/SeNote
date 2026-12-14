@@ -214,7 +214,7 @@ export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, on
         className="block w-full select-none rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         {...longPress}
       >
-        <FolderCover color={folder.color} />
+        <FolderCover color={folder.color} filled={notebookCount > 0} />
       </motion.button>
       <CardCaption
         title={folder.name}

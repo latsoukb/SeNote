@@ -78,10 +78,8 @@ const NotebookEditor = () => {
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const [scrollActivity, setScrollActivity] = useState(0);
   const [barsHeight, setBarsHeight] = useState(0);
   const barsRef = useRef(null);
-  const scrollTickRef = useRef(0);
   const { openSettings, settingsDialog } = useSettingsLauncher();
 
   const [tool, setTool] = useState('pen');
@@ -416,14 +414,6 @@ const NotebookEditor = () => {
     }
   };
 
-  const handleViewerScroll = () => {
-    // Réaffiche la pastille « 3 / 12 » pendant le défilement (au plus ~4 fois par seconde).
-    const now = Date.now();
-    if (now - scrollTickRef.current < 250) return;
-    scrollTickRef.current = now;
-    setScrollActivity((n) => n + 1);
-  };
-
   // Vue tablette (une page à la fois) : APK, ou ?vue-tablette en développement pour la tester.
   const tabletView =
     isNativeApp() ||
@@ -454,6 +444,8 @@ const NotebookEditor = () => {
           <EditorBars
             title={notebook.title}
             onRename={renameNotebook}
+            pageIndex={currentPageIdx}
+            pageCount={pages.length}
             onBack={() => navigate('/')}
             pagesOpen={sidebarOpen}
             onTogglePages={() => setSidebarOpen((v) => !v)}
@@ -485,10 +477,7 @@ const NotebookEditor = () => {
           onDelete={handleDeletePage}
         />
 
-        <div
-          className="relative flex-1 flex flex-col min-w-0 min-h-0"
-          onScrollCapture={handleViewerScroll}
-        >
+        <div className="relative flex-1 flex flex-col min-w-0 min-h-0">
           {tabletView ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
             <NativeSinglePageView
@@ -546,13 +535,7 @@ const NotebookEditor = () => {
               topInset={barsHeight}
             />
           )}
-          <FloatingPills
-            pageIndex={currentPageIdx}
-            pageCount={pages.length}
-            activity={scrollActivity}
-            zoom={writeZoom}
-            onResetZoom={handleWriteZoomReset}
-          />
+          <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
         </div>
       </div>
 

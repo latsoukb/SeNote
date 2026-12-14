@@ -17,8 +17,12 @@ import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
 import IconButton from '../ui/icon-button';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 
-/** Titre du cahier : un tap le rend modifiable sur place. */
-const NotebookTitle = ({ title, onRename }) => {
+/**
+ * Titre du cahier, avec la page affichée en dessous (« Page 3 sur 12 ») :
+ * le compteur vit dans la barre et ne recouvre jamais la page.
+ * Un tap rend le titre modifiable sur place.
+ */
+const NotebookTitle = ({ title, onRename, pageIndex, pageCount }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
 
@@ -51,10 +55,15 @@ const NotebookTitle = ({ title, onRename }) => {
         setDraft(title);
         setEditing(true);
       }}
-      className="min-h-11 min-w-0 truncate rounded-lg px-2 text-left type-headline text-ui-label outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500"
+      className="flex min-h-11 min-w-0 flex-col justify-center rounded-lg px-2 text-left outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500"
       title="Renommer le cahier"
     >
-      {title}
+      <span className="truncate type-headline leading-tight text-ui-label">{title}</span>
+      {pageCount ? (
+        <span className="truncate type-caption tabular-nums text-ui-label-2" aria-live="polite">
+          Page {pageIndex + 1} sur {pageCount}
+        </span>
+      ) : null}
     </button>
   );
 };
@@ -68,6 +77,8 @@ const NotebookTitle = ({ title, onRename }) => {
 const EditorBars = ({
   title,
   onRename,
+  pageIndex,
+  pageCount,
   onBack,
   pagesOpen,
   onTogglePages,
@@ -88,7 +99,13 @@ const EditorBars = ({
     <div className="flex min-w-0 shrink items-center gap-0.5">
       <IconButton icon={LibraryIcon} label="Bibliothèque" onClick={onBack} />
       <IconButton icon={PanelLeft} label="Pages" active={pagesOpen} onClick={onTogglePages} />
-      <NotebookTitle key={title} title={title} onRename={onRename} />
+      <NotebookTitle
+        key={title}
+        title={title}
+        onRename={onRename}
+        pageIndex={pageIndex}
+        pageCount={pageCount}
+      />
     </div>
   );
 

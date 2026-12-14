@@ -80,3 +80,15 @@ export const PAGE_TURN = {
   /** Écart entre deux pages pendant la transition (px). */
   gap: 24,
 };
+
+/** « Tirer pour ajouter une page » sur le web (défilement continu). */
+export const PULL_TO_ADD = {
+  /** Distance à tirer au-delà du bas de la dernière page (px). */
+  threshold: 120,
+  /** Résistance du déplacement visuel : au seuil, la page a libéré ~100 px pour l'indicateur. */
+  resistance: 0.9,
+  /** Molette / pavé tactile : part du défilement comptée comme tirage. */
+  wheelFactor: 0.6,
+  /** Molette : fin du geste après ce délai sans mouvement (ms). */
+  wheelReleaseMs: 220,
+};

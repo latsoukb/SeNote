@@ -1,8 +1,13 @@
 import React, { useRef, useEffect, useCallback, useState } from 'react';
+import { motion } from 'framer-motion';
 import PageSheet from './PageSheet';
+import PullToAddIndicator from './editor/PullToAddIndicator';
+import { usePullToAddPage } from '../hooks/usePullToAddPage';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 
 const GAP = 16;
+/** Durée laissée au défilement animé vers une page ajoutée (ms). */
+const SMOOTH_SCROLL_MS = 900;
 
 /** Page la plus visible dans le viewport (gère 2 pages partiellement à l'écran) */
 const pickVisiblePageIndex = (root, pageEls, isVertical) => {
@@ -69,8 +74,8 @@ const PdfDocumentView = ({
 }) => {
   const scrollRef = useRef(null);
   const pageRefs = useRef([]);
-  const addingRef = useRef(false);
-  const wasAtEndRef = useRef(false);
+  // Page ajoutée par le tirage : on glisse jusqu'à elle (au lieu d'y sauter).
+  const smoothNextRestoreRef = useRef(false);
   const scrollSyncRef = useRef(false);
   const scrollSyncReadyRef = useRef(false);
   const currentPageIdxRef = useRef(currentPageIdx);
@@ -142,9 +147,20 @@ const PdfDocumentView = ({
     if (!pages.length) return undefined;
 
     let cancelled = false;
+    let smoothTimer = null;
     const restore = () => {
       if (cancelled) return;
-      scrollToPage(currentPageIdx, false);
+      const smooth = smoothNextRestoreRef.current;
+      smoothNextRestoreRef.current = false;
+      scrollToPage(currentPageIdx, smooth);
+      if (smooth) {
+        // Glissement animé vers la nouvelle page : la détection de la page visible
+        // attend la fin, sinon elle ramènerait l'affichage à la page précédente.
+        smoothTimer = setTimeout(() => {
+          if (!cancelled) scrollSyncReadyRef.current = true;
+        }, SMOOTH_SCROLL_MS);
+        return;
+      }
       requestAnimationFrame(() => {
         if (!cancelled) scrollSyncReadyRef.current = true;
       });
@@ -153,6 +169,7 @@ const PdfDocumentView = ({
 
     return () => {
       cancelled = true;
+      clearTimeout(smoothTimer);
       scrollSyncReadyRef.current = false;
     };
   }, [notebook?.id, pages.length, currentPageIdx, scrollToPage]);
@@ -161,34 +178,8 @@ const PdfDocumentView = ({
     const root = scrollRef.current;
     if (!root) return;
 
-    const onScroll = () => {
-      syncPageFromViewport();
-
-      const scrollPos = isVertical ? root.scrollTop : root.scrollLeft;
-      const clientSize = isVertical ? root.clientHeight : root.clientWidth;
-      const scrollSize = isVertical ? root.scrollHeight : root.scrollWidth;
-      const bestIdx = currentPageIdxRef.current;
-
-      if (!autoAddPage || bestIdx !== pages.length - 1) {
-        wasAtEndRef.current = false;
-        return;
-      }
-
-      const hasOverflow = scrollSize > clientSize + 60;
-      const atEnd = scrollPos + clientSize >= scrollSize - 24;
-
-      if (hasOverflow && atEnd && !wasAtEndRef.current && !addingRef.current) {
-        wasAtEndRef.current = true;
-        addingRef.current = true;
-        const last = pages[pages.length - 1];
-        onAutoAddPage(last?.template || notebook.pageTemplate);
-        setTimeout(() => {
-          addingRef.current = false;
-        }, 2000);
-      } else if (!atEnd) {
-        wasAtEndRef.current = false;
-      }
-    };
+    // Le défilement ne crée jamais de page : seul le tirage au-delà du bas le fait.
+    const onScroll = () => syncPageFromViewport();
 
     root.addEventListener('scroll', onScroll, { passive: true });
 
@@ -205,16 +196,21 @@ const PdfDocumentView = ({
       root.removeEventListener('scroll', onScroll);
       observer.disconnect();
     };
-  }, [
-    autoAddPage,
-    pages,
-    notebook.pageTemplate,
-    onAutoAddPage,
-    isVertical,
-    syncPageFromViewport,
-  ]);
+  }, [pages, syncPageFromViewport]);
+
+  const { shift, progress, armed } = usePullToAddPage(scrollRef, {
+    enabled: Boolean(autoAddPage),
+    vertical: isVertical,
+    blocked: penLock || writeZoom > 1.01,
+    onAdd: () => {
+      const last = pages[pages.length - 1];
+      smoothNextRestoreRef.current = true;
+      onAutoAddPage(last?.template || notebook.pageTemplate);
+    },
+  });
 
   return (
+    <div className="relative flex-1 flex flex-col min-h-0 min-w-0">
     <div
       ref={scrollRef}
       className={`flex-1 thin-scroll bg-ui-canvas ${
@@ -223,6 +219,7 @@ const PdfDocumentView = ({
       style={{
         touchAction: penLock ? 'none' : isVertical ? 'pan-y' : 'pan-x',
         overflow: penLock ? 'hidden' : undefined,
+        overscrollBehavior: 'contain',
         // Les barres translucides sont posées par-dessus : la page commence
         // dessous et défile sous elles (le contenu reste visible dans le padding).
         paddingTop: topInset,
@@ -230,11 +227,11 @@ const PdfDocumentView = ({
         scrollPaddingTop: topInset,
       }}
     >
-      <div
+      <motion.div
         className={`w-full min-w-0 py-2 px-0 sm:py-3 ${
           isVertical ? 'flex flex-col items-stretch' : 'flex flex-row items-start h-full'
         }`}
-        style={{ gap: GAP }}
+        style={{ gap: GAP, ...(isVertical ? { y: shift } : { x: shift }) }}
       >
         {pages.map((page, idx) => (
           <div
@@ -270,23 +267,9 @@ const PdfDocumentView = ({
             />
           </div>
         ))}
-        {autoAddPage && (
-          <div
-            className={`shrink-0 flex items-center justify-center text-slate-400 text-xs border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-md bg-white/40 dark:bg-chrome-900/20 ${
-              isVertical ? 'w-full' : 'h-full'
-            }`}
-            style={
-              isVertical
-                ? { width: '100%', minHeight: 120, padding: '2rem 0' }
-                : { width: 120, minHeight: 240, padding: '0 2rem' }
-            }
-          >
-            {isVertical
-              ? '↓ Faites défiler pour ajouter une page'
-              : '← Faites défiler pour ajouter une page'}
-          </div>
-        )}
-      </div>
+      </motion.div>
+    </div>
+    {autoAddPage ? <PullToAddIndicator progress={progress} shift={shift} armed={armed} vertical={isVertical} /> : null}
     </div>
   );
 };

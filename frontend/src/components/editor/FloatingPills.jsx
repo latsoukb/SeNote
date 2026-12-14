@@ -2,9 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { SPRING } from '@/lib/motion';
 
-/** Délai avant qu'une pastille disparaisse (ms) : « une seconde après » (spec section 3). */
-const HIDE_AFTER_MS = 1000;
-/** La pastille de zoom reste un peu plus longtemps : on peut la toucher pour réinitialiser. */
+/** La pastille de zoom reste un instant après le geste : on peut la toucher pour réinitialiser. */
 const ZOOM_HIDE_AFTER_MS = 1800;
 
 /** Rend `true` à chaque changement de `signal`, puis `false` après `delay`. */
@@ -35,13 +33,11 @@ const pillMotion = {
 };
 
 /**
- * Pastilles posées en bas de la page (spec section 3) :
- * - « 3 / 12 » quand la page change ou pendant le défilement ;
- * - le pourcentage pendant un pincement ; un tap dessus revient au zoom par défaut.
- * `activity` change à chaque défilement pour réafficher le compteur.
+ * Pastille de zoom, en bas : le pourcentage pendant un pincement ; un tap dessus
+ * revient au zoom par défaut. (Le compteur de pages est dans la barre, sous le
+ * titre, pour ne jamais recouvrir la page.)
  */
-const FloatingPills = ({ pageIndex, pageCount, activity, zoom, onResetZoom }) => {
-  const [pageVisible] = useFlash(`${pageIndex}/${pageCount}/${activity}`, HIDE_AFTER_MS);
+const FloatingPills = ({ zoom, onResetZoom }) => {
   const [zoomVisible, setZoomVisible] = useFlash(Math.round(zoom * 100), ZOOM_HIDE_AFTER_MS);
 
   return (
@@ -64,11 +60,6 @@ const FloatingPills = ({ pageIndex, pageCount, activity, zoom, onResetZoom }) =>
           >
             {Math.round(zoom * 100)} %
           </motion.button>
-        ) : null}
-        {pageVisible ? (
-          <motion.div key="page" {...pillMotion} className={pillClass}>
-            {pageIndex + 1} / {pageCount}
-          </motion.div>
         ) : null}
       </AnimatePresence>
     </div>
