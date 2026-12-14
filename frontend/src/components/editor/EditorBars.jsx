@@ -122,12 +122,14 @@ const EditorBars = ({
         onClick={onAddPage}
         {...addPageLongPress}
       />
-      <IconButton
-        icon={MessageCircleQuestion}
-        label="SenIA, ton répétiteur"
-        active={seniaOpen}
-        onClick={onToggleSenia}
-      />
+      {onToggleSenia ? (
+        <IconButton
+          icon={MessageCircleQuestion}
+          label="SenIA, ton répétiteur"
+          active={seniaOpen}
+          onClick={onToggleSenia}
+        />
+      ) : null}
       <Menu>
         <MenuTrigger asChild>
           <IconButton icon={Share} label="Partager" />

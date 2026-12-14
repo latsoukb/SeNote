@@ -17,6 +17,8 @@ import {
   exitMaintenanceMode,
 } from '../lib/kioskLock';
 import { verifyItPin, setItPin, hasCustomItPin, hasFactoryItPin } from '../lib/itAdminPin';
+import { setSeniaEnabled, useSeniaEnabled } from '../lib/senia/access';
+import ToggleSwitch from './ui/toggle-switch';
 
 /** 7× logo SeNote → mot de passe IT → activer / désactiver le verrou uniquement. */
 const TabletItAdminDialog = ({ open, onOpenChange }) => {
@@ -29,6 +31,7 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const seniaEnabled = useSeniaEnabled();
 
   const refresh = useCallback(async () => {
     const status = await getKioskStatus();
@@ -192,6 +195,24 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
             <div className="rounded-lg border border-slate-200 dark:border-chrome-700 p-3 space-y-2 text-sm">
               <StatusRow ok={deviceOwner} label="Verrou définitif (Device Owner)" />
               <StatusRow ok={locked} label="Tablette verrouillée dans SeNote" />
+            </div>
+
+            <div className="flex items-start justify-between gap-4 rounded-lg border border-slate-200 dark:border-chrome-700 p-3">
+              <div className="text-sm">
+                <label htmlFor="it-senia" className="font-medium">SenIA (démonstration)</label>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Réservé aux adultes tant que le numéro d’aide à l’enfance n’est pas confirmé.
+                  Activé, SenIA apparaît dans la barre, la bibliothèque et Réglages.
+                </p>
+              </div>
+              <ToggleSwitch
+                id="it-senia"
+                checked={seniaEnabled}
+                onCheckedChange={(v) => {
+                  setSeniaEnabled(v);
+                  toast(v ? 'SenIA activé sur cette tablette' : 'SenIA masqué sur cette tablette');
+                }}
+              />
             </div>
 
             {!deviceOwner ? (

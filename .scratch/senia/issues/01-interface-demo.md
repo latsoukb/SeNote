@@ -1,6 +1,6 @@
 # SenIA : interface avec réponses simulées
 
-Status: in-review
+Status: done
 Spec : `../spec.md`, sections 2, 3, 4, 6 et 8
 
 ## À faire

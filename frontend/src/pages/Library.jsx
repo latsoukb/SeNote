@@ -35,6 +35,7 @@ import StudentLogin from '../components/StudentLogin';
 import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
 import SeniaLibraryView from '../components/senia/SeniaLibraryView';
+import { useSeniaEnabled } from '../lib/senia/access';
 import LibrarySidebar from '../components/library/LibrarySidebar';
 import SidebarDrawer from '../components/library/SidebarDrawer';
 import SelectionBar from '../components/library/SelectionBar';
@@ -151,13 +152,14 @@ const Library = () => {
   const { pendingCount: deadlinePendingCount } = useDeadlineItems();
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const seniaEnabled = useSeniaEnabled();
   const viewParam = searchParams.get('view');
   const mainView =
     viewParam === 'reception'
       ? 'inbox'
       : viewParam === 'echeances'
         ? 'deadlines'
-        : viewParam === 'senia'
+        : viewParam === 'senia' && seniaEnabled
           ? 'senia'
           : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
@@ -452,6 +454,7 @@ const Library = () => {
     newCount,
     deadlineCount: deadlinePendingCount,
     showDeadlines: Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines',
+    showSenia: seniaEnabled,
     trashCount,
     onItAdminTap: isNativeApp() ? () => setItAdminOpen(true) : undefined,
     student: {

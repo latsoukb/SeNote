@@ -41,6 +41,7 @@ import IconButton from './ui/icon-button';
 import ActionButton from './ui/action-button';
 import ToggleSwitch from './ui/toggle-switch';
 import { useSenia } from '../context/SeniaContext';
+import { useSeniaEnabled } from '../lib/senia/access';
 import { LevelPicker } from './senia/SeniaConversation';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
@@ -321,7 +322,7 @@ const AboutSection = ({ onClose }) => {
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
-  { id: 'senia', label: 'SenIA', icon: MessageCircleQuestion, render: () => <SeniaSection /> },
+  { id: 'senia', label: 'SenIA', icon: MessageCircleQuestion, seniaOnly: true, render: () => <SeniaSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, render: () => <TabletSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
@@ -376,7 +377,10 @@ const SettingsDialog = ({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const sections = SECTIONS.filter((s) => !s.nativeOnly || isNativeApp());
+  const seniaEnabled = useSeniaEnabled();
+  const sections = SECTIONS.filter(
+    (s) => (!s.nativeOnly || isNativeApp()) && (!s.seniaOnly || seniaEnabled)
+  );
   const [current, setCurrent] = useState(null);
 
   // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.

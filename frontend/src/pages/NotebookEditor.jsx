@@ -16,6 +16,7 @@ import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
 import SeniaPanel from '../components/senia/SeniaPanel';
 import { snapshotPage } from '../lib/senia/pageSnapshot';
+import { useSeniaEnabled } from '../lib/senia/access';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { notifyUndo } from '../lib/notify';
 import TextPromptDialog from '../components/ui/text-prompt-dialog';
@@ -80,6 +81,7 @@ const NotebookEditor = () => {
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const [seniaOpen, setSeniaOpen] = useState(false);
+  const seniaEnabled = useSeniaEnabled();
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [barsHeight, setBarsHeight] = useState(0);
   const barsRef = useRef(null);
@@ -465,10 +467,11 @@ const NotebookEditor = () => {
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}
             seniaOpen={seniaOpen}
-            onToggleSenia={() => setSeniaOpen((v) => !v)}
+            onToggleSenia={seniaEnabled ? () => setSeniaOpen((v) => !v) : undefined}
           />
         </div>
 
+        {seniaEnabled ? (
         <SeniaPanel
           open={seniaOpen}
           onOpenChange={setSeniaOpen}
@@ -476,6 +479,7 @@ const NotebookEditor = () => {
           wide={wideLayout}
           onAttachPage={() => snapshotPage(currentPage)}
         />
+        ) : null}
 
         <PagesPanel
           open={sidebarOpen}

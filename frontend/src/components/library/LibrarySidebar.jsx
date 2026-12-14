@@ -141,6 +141,7 @@ const LibrarySidebar = ({
   newCount,
   deadlineCount,
   showDeadlines,
+  showSenia,
   trashCount,
   student,
   onItAdminTap,
@@ -167,12 +168,14 @@ const LibrarySidebar = ({
           onClick={() => onNavigate('deadlines')}
         />
       ) : null}
-      <SidebarRow
-        icon={MessageCircleQuestion}
-        label="SenIA"
-        active={view === 'senia'}
-        onClick={() => onNavigate('senia')}
-      />
+      {showSenia ? (
+        <SidebarRow
+          icon={MessageCircleQuestion}
+          label="SenIA"
+          active={view === 'senia'}
+          onClick={() => onNavigate('senia')}
+        />
+      ) : null}
 
       <GroupTitle>Mes cahiers</GroupTitle>
       <SidebarRow

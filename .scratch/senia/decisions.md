@@ -46,3 +46,4 @@ Ces décisions ont été prises question par question avec l'utilisateur, le 202
     - au **31ᵉ message de la journée**, le message de fin de quota.
     
     Une étiquette « Démonstration : réponses simulées » reste visible en haut du panneau tant que le vrai fournisseur n'est pas branché. Les textes préparés serviront d'exemples pour la consigne cachée et pour le test des échanges types.
+12. **Mise en ligne** (2026-12-14) : SenIA est **caché aux élèves** jusqu'à ce que le numéro d'aide à l'enfance soit confirmé. Un adulte peut l'activer depuis le panneau d'accès IT de la tablette (sept taps sur le logo, puis le mot de passe IT, puis l'interrupteur « SenIA (démonstration) »). Sur le web, ce panneau n'existe pas, donc SenIA y est invisible. En développement, `?senia` dans l'adresse l'active pour la session.
