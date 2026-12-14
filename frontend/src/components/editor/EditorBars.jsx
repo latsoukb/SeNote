@@ -4,6 +4,7 @@ import {
   FileStack,
   Hash,
   Library as LibraryIcon,
+  MessageCircleQuestion,
   MoreHorizontal,
   PanelLeft,
   Plus,
@@ -91,6 +92,8 @@ const EditorBars = ({
   onNotebookStyle,
   onGoToPage,
   onOpenSettings,
+  seniaOpen,
+  onToggleSenia,
 }) => {
   const addPageLongPress = useLongPress(onAddPageOptions);
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -118,6 +121,12 @@ const EditorBars = ({
         label="Ajouter une page (appui long : choisir la position et le modèle)"
         onClick={onAddPage}
         {...addPageLongPress}
+      />
+      <IconButton
+        icon={MessageCircleQuestion}
+        label="SenIA, ton répétiteur"
+        active={seniaOpen}
+        onClick={onToggleSenia}
       />
       <Menu>
         <MenuTrigger asChild>

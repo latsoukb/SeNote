@@ -8,6 +8,7 @@ import {
   Library as LibraryIcon,
   LogIn,
   LogOut,
+  MessageCircleQuestion,
   RefreshCw,
   Star,
   Trash2,
@@ -166,6 +167,12 @@ const LibrarySidebar = ({
           onClick={() => onNavigate('deadlines')}
         />
       ) : null}
+      <SidebarRow
+        icon={MessageCircleQuestion}
+        label="SenIA"
+        active={view === 'senia'}
+        onClick={() => onNavigate('senia')}
+      />
 
       <GroupTitle>Mes cahiers</GroupTitle>
       <SidebarRow

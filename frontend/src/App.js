@@ -8,6 +8,7 @@ import { SettingsProvider } from './context/SettingsContext';
 import { NotesProvider } from './context/NotesContext';
 import { OpenNotebooksProvider } from './context/OpenNotebooksContext';
 import { StudentClassProvider } from './context/StudentClassContext';
+import { SeniaProvider } from './context/SeniaContext';
 import Library from './pages/Library';
 import NotebookEditor from './pages/NotebookEditor';
 import CommViewer from './pages/CommViewer';
@@ -56,10 +57,12 @@ function App() {
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <StudentClassProvider>
+            <SeniaProvider>
               <div className="App bg-slate-50 dark:bg-chrome-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
                 {native ? <TabletShell>{routes}</TabletShell> : routes}
                 <Toaster />
               </div>
+            </SeniaProvider>
             </StudentClassProvider>
             </OpenNotebooksProvider>
           </NotesProvider>

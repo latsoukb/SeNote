@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   Info,
+  MessageCircleQuestion,
   Moon,
   Palette,
   PenLine,
@@ -39,6 +40,8 @@ import Icon from './ui/icon';
 import IconButton from './ui/icon-button';
 import ActionButton from './ui/action-button';
 import ToggleSwitch from './ui/toggle-switch';
+import { useSenia } from '../context/SeniaContext';
+import { LevelPicker } from './senia/SeniaConversation';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
 
@@ -222,6 +225,20 @@ const WritingSection = () => {
   );
 };
 
+const SeniaSection = () => {
+  const { level, setLevel } = useSenia();
+  return (
+    <Group
+      title="Ton niveau"
+      footer="SenIA adapte ses explications et ses indices à ton niveau. Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte."
+    >
+      <div className="p-4">
+        <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />
+      </div>
+    </Group>
+  );
+};
+
 const BackupSection = ({ onClose }) => (
   <Group>
     <Panel>
@@ -304,6 +321,7 @@ const AboutSection = ({ onClose }) => {
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
+  { id: 'senia', label: 'SenIA', icon: MessageCircleQuestion, render: () => <SeniaSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, render: () => <TabletSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
