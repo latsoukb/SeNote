@@ -1,6 +1,6 @@
 # Lot 6 : Réglages
 
-Status: ready-for-agent
+Status: in-review
 Blocked by: 01
 Spec : `../spec.md`, section 6
 

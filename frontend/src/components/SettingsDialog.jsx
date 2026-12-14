@@ -1,26 +1,352 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from './ui/dialog';
-import { Button } from './ui/button';
-import { Label } from './ui/label';
-import { Switch } from './ui/switch';
-import { Settings, Download, ArrowDown, ArrowLeft, Sun, Moon, Check } from 'lucide-react';
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CloudUpload,
+  Copy,
+  Download,
+  Info,
+  Moon,
+  Palette,
+  PenLine,
+  Settings,
+  Sun,
+  SunMoon,
+  Tablet,
+  X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { SPRING } from '@/lib/motion';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { ACCENT_OPTIONS } from '../lib/accentThemes';
 import { useStudentClass } from '../context/StudentClassContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
+import { isNativeApp } from '../lib/platform';
 import GoogleDriveSettings from './GoogleDriveSettings';
 import AppUpdateSettings from './AppUpdateSettings';
-import StudentDeviceCode from './StudentDeviceCode';
 import StudentWifiSettings from './StudentWifiSettings';
 import StudentScreenLockSettings from './StudentScreenLockSettings';
+import Logo from './Logo';
+import Icon from './ui/icon';
+import IconButton from './ui/icon-button';
+import ActionButton from './ui/action-button';
+import ToggleSwitch from './ui/toggle-switch';
 
+/* ── Éléments communs des rubriques ───────────────────────────────────── */
+
+/** Groupe de réglages : un titre discret et une carte. */
+const Group = ({ title, footer, children }) => (
+  <section className="mb-7">
+    {title ? <h3 className="mb-2 px-4 type-footnote font-semibold text-ui-label-2">{title}</h3> : null}
+    <div className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+      {children}
+    </div>
+    {footer ? <p className="mt-2 px-4 type-footnote text-ui-label-2">{footer}</p> : null}
+  </section>
+);
+
+/** Ligne de réglage : libellé, explication, et un contrôle à droite. */
+const Row = ({ label, description, htmlFor, control, children }) => (
+  <div className="flex min-h-14 items-center gap-4 border-b border-ui-separator/60 px-4 py-3 last:border-b-0">
+    <div className="min-w-0 flex-1">
+      <label htmlFor={htmlFor} className="block type-body text-ui-label">
+        {label}
+      </label>
+      {description ? <p className="mt-0.5 type-footnote text-ui-label-2">{description}</p> : null}
+    </div>
+    {children}
+    {control}
+  </div>
+);
+
+/** Choix exclusif en segments (thème, sens de défilement). */
+const Segmented = ({ label, value, options, onChange }) => (
+  <div role="radiogroup" aria-label={label} className="grid gap-1 rounded-2xl bg-ui-fill/15 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    {options.map((o) => (
+      <button
+        key={o.id}
+        type="button"
+        role="radio"
+        aria-checked={value === o.id}
+        onClick={() => onChange(o.id)}
+        className={cn(
+          'flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-2 type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+          value === o.id ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
+        )}
+      >
+        <Icon icon={o.icon} size="bar" />
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
+
+/** Ancien contenu d'un sous-panneau (Drive, Wi‑Fi…) : posé tel quel dans une carte. */
+const Panel = ({ children }) => <div className="px-4 py-4">{children}</div>;
+
+/* ── Rubriques ────────────────────────────────────────────────────────── */
+
+const AppearanceSection = () => {
+  const { themePreference, setThemePreference, accent, setAccent } = useTheme();
+  const { settings, updateSettings, transparencyOn } = useSettings();
+  const transparencyAuto = typeof settings.transparencyEffects !== 'boolean';
+
+  return (
+    <>
+      <Group title="Thème">
+        <div className="p-3">
+          <Segmented
+            label="Thème"
+            value={themePreference}
+            onChange={setThemePreference}
+            options={[
+              { id: 'light', label: 'Clair', icon: Sun },
+              { id: 'dark', label: 'Sombre', icon: Moon },
+              { id: 'system', label: 'Automatique', icon: SunMoon },
+            ]}
+          />
+        </div>
+      </Group>
+      <Group title="Couleur d’accent" footer="Elle sert à l’outil actif, au bouton principal et à la sélection.">
+        <div className="flex flex-wrap gap-1 p-3" role="radiogroup" aria-label="Couleur d’accent">
+          {ACCENT_OPTIONS.map((o) => {
+            const selected = accent === o.id;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => setAccent(o.id)}
+                className="flex w-[4.5rem] flex-col items-center gap-1.5 rounded-xl py-2 outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <span
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
+                    selected && 'ring-2 ring-offset-2 ring-offset-[hsl(var(--ui-surface))]'
+                  )}
+                  style={{ backgroundColor: o.swatch, '--tw-ring-color': o.swatch }}
+                >
+                  {selected ? <Check size={18} className="text-white" aria-hidden="true" /> : null}
+                </span>
+                <span className="type-caption text-ui-label-2">{o.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Group>
+      <Group
+        title="Effets visuels"
+        footer={
+          transparencyAuto
+            ? 'Automatique : activés, sauf sur une tablette avec peu de mémoire.'
+            : 'Réglé à la main.'
+        }
+      >
+        <Row
+          label="Effets de transparence"
+          htmlFor="transparency"
+          description="Barres translucides qui laissent voir la page en dessous. Sans eux, les barres sont opaques."
+          control={
+            <ToggleSwitch
+              id="transparency"
+              checked={transparencyOn}
+              onCheckedChange={(v) => updateSettings({ transparencyEffects: v })}
+            />
+          }
+        />
+        {!transparencyAuto ? (
+          <div className="px-4 py-2">
+            <ActionButton variant="plain" className="px-0" onClick={() => updateSettings({ transparencyEffects: null })}>
+              Revenir au réglage automatique
+            </ActionButton>
+          </div>
+        ) : null}
+      </Group>
+    </>
+  );
+};
+
+const WritingSection = () => {
+  const { settings, updateSettings } = useSettings();
+  return (
+    <>
+      <Group>
+        <Row
+          label="Stylet seul"
+          htmlFor="stylus-only"
+          description="Le stylet écrit et efface. Le doigt fait défiler et tourne les pages."
+          control={
+            <ToggleSwitch
+              id="stylus-only"
+              checked={settings.stylusOnly !== false}
+              onCheckedChange={(v) => updateSettings({ stylusOnly: v })}
+            />
+          }
+        />
+        <Row
+          label="Nouvelle page automatique"
+          htmlFor="auto-add"
+          description="Une page s’ajoute quand on continue après la dernière page du cahier."
+          control={
+            <ToggleSwitch
+              id="auto-add"
+              checked={settings.autoAddPage}
+              onCheckedChange={(v) => updateSettings({ autoAddPage: v })}
+            />
+          }
+        />
+      </Group>
+      <Group title="Sens de défilement des pages" footer="Les nouvelles pages suivent la même direction.">
+        <div className="p-3">
+          <Segmented
+            label="Sens de défilement"
+            value={settings.scrollDirection}
+            onChange={(v) => updateSettings({ scrollDirection: v })}
+            options={[
+              { id: 'vertical', label: 'Vers le bas', icon: ArrowDown },
+              { id: 'horizontal', label: 'Vers la gauche', icon: ArrowLeft },
+            ]}
+          />
+        </div>
+      </Group>
+    </>
+  );
+};
+
+const BackupSection = ({ onClose }) => (
+  <Group>
+    <Panel>
+      <GoogleDriveSettings onBeforeConnect={onClose} />
+    </Panel>
+  </Group>
+);
+
+const TabletSection = () => (
+  <>
+    <Group title="Wi‑Fi">
+      <Panel>
+        <StudentWifiSettings />
+      </Panel>
+    </Group>
+    <Group title="Verrou d’écran">
+      <Panel>
+        <StudentScreenLockSettings />
+      </Panel>
+    </Group>
+    <Group title="Mises à jour">
+      <Panel>
+        <AppUpdateSettings />
+      </Panel>
+    </Group>
+  </>
+);
+
+const AboutSection = ({ onClose }) => {
+  const { session: studentSession, deviceCode } = useStudentClass();
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(deviceCode);
+      toast.success('Code copié', { description: deviceCode });
+    } catch {
+      toast.error('Copie impossible', { description: `Code : ${deviceCode}` });
+    }
+  };
+  const { canInstall, isInstalled, install } = usePWAInstall();
+  return (
+    <>
+      <div className="mb-7 flex flex-col items-center gap-2 py-4 text-center">
+        <Logo size="lg" />
+        <p className="type-callout text-ui-label-2">Cahier numérique manuscrit pour la classe.</p>
+      </div>
+      {studentSession ? (
+        <Group title="Cette tablette" footer="Ce code permet à un autre professeur d’inscrire cette tablette dans sa classe.">
+          <Row
+            label="Code de la tablette"
+            control={<ActionButton variant="plain" icon={Copy} onClick={copyCode}>Copier</ActionButton>}
+          >
+            <span className="font-mono text-xl font-semibold tracking-[0.18em] text-ui-label">{deviceCode}</span>
+          </Row>
+        </Group>
+      ) : null}
+      {canInstall || isInstalled ? (
+        <Group title="Application">
+          <Row
+            label={isInstalled ? 'SeNote est installé sur cet appareil' : 'Installer SeNote sur cet appareil'}
+            control={
+              isInstalled ? null : (
+                <ActionButton
+                  variant="primary"
+                  icon={Download}
+                  onClick={async () => {
+                    if (await install()) onClose();
+                  }}
+                >
+                  Installer
+                </ActionButton>
+              )
+            }
+          />
+        </Group>
+      ) : null}
+    </>
+  );
+};
+
+const SECTIONS = [
+  { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
+  { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
+  { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
+  { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, render: () => <TabletSection /> },
+  { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
+];
+
+/** Accès direct demandé (ex. « wifi » depuis la barre d'état) → rubrique. */
+const sectionForFocus = (focus) => (focus === 'wifi' ? 'tablette' : SECTIONS.some((s) => s.id === focus) ? focus : null);
+
+/* ── Feuille des Réglages ─────────────────────────────────────────────── */
+
+const SectionList = ({ sections, current, onSelect, wide }) => (
+  <nav aria-label="Rubriques des Réglages" className="space-y-0.5 p-3">
+    {sections.map((s) => {
+      const active = wide && current === s.id;
+      return (
+        <button
+          key={s.id}
+          type="button"
+          onClick={() => onSelect(s.id)}
+          aria-current={active ? 'page' : undefined}
+          className={cn(
+            'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left type-body outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+            active
+              ? 'bg-brand-500/15 font-semibold text-brand-700 dark:bg-brand-400/20 dark:text-brand-200'
+              : 'text-ui-label active:bg-ui-fill/15 [@media(hover:hover)]:hover:bg-ui-fill/10'
+          )}
+        >
+          <Icon icon={s.icon} size="bar" className={active ? '' : 'text-ui-label-2'} />
+          <span className="flex-1">{s.label}</span>
+          {!wide ? <Icon icon={ChevronRight} size="menu" className="text-ui-label-3" /> : null}
+        </button>
+      );
+    })}
+  </nav>
+);
+
+/**
+ * Réglages (spec section 6) : une feuille qui occupe presque tout l'écran,
+ * au-dessus d'un voile sombre.
+ * - Paysage : rubriques à gauche, contenu à droite.
+ * - Portrait : la liste, puis la rubrique glisse depuis la droite (flèche retour).
+ * La rubrique Tablette n'existe que dans l'application tablette.
+ */
 const SettingsDialog = ({
   trigger,
   open: controlledOpen,
@@ -28,195 +354,94 @@ const SettingsDialog = ({
   focusSection,
   hideTrigger = false,
 }) => {
-  const { settings, updateSettings } = useSettings();
-  const { theme, accent, toggleTheme, setAccent } = useTheme();
-  const { session: studentSession } = useStudentClass();
-  const { canInstall, isInstalled, install } = usePWAInstall();
-  const [internalOpen, setInternalOpen] = React.useState(false);
-  const scrollRef = React.useRef(null);
-
+  const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
+  const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
+  const sections = SECTIONS.filter((s) => !s.nativeOnly || isNativeApp());
+  const [current, setCurrent] = useState(null);
 
-  React.useEffect(() => {
-    if (!open || focusSection !== 'wifi') return;
-    const timer = setTimeout(() => {
-      scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [open, focusSection]);
+  // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.
+  useEffect(() => {
+    if (!open) return;
+    setCurrent(sectionForFocus(focusSection) || (wide ? 'apparence' : null));
+  }, [open, focusSection]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleInstall = async () => {
-    const ok = await install();
-    if (ok) setOpen(false);
-  };
+  // Passage en paysage sans rubrique ouverte : afficher la première.
+  useEffect(() => {
+    if (wide && !current) setCurrent('apparence');
+  }, [wide, current]);
+
+  const section = sections.find((s) => s.id === current) || null;
+  const close = () => setOpen(false);
+
+  const detail = section ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-14 shrink-0 items-center gap-1 px-2">
+        {!wide ? (
+          <IconButton icon={ChevronLeft} label="Revenir aux rubriques" onClick={() => setCurrent(null)} />
+        ) : null}
+        <h2 className={cn('type-headline', wide && 'px-4')}>{section.label}</h2>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-2 sm:px-6">
+        {section.render({ onClose: close })}
+      </div>
+    </div>
+  ) : null;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {!hideTrigger && (
-        <DialogTrigger asChild>
-          {trigger || (
-            <Button variant="ghost" size="icon" className="rounded-full" aria-label="Paramètres">
-              <Settings className="w-5 h-5" />
-            </Button>
+    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+      {!hideTrigger ? (
+        <DialogPrimitive.Trigger asChild>
+          {trigger || <IconButton icon={Settings} label="Réglages" />}
+        </DialogPrimitive.Trigger>
+      ) : null}
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          className={cn(
+            'fixed inset-x-0 bottom-0 z-50 mx-auto flex h-[92dvh] w-full max-w-[60rem] flex-col overflow-hidden rounded-t-[1.75rem] bg-ui-canvas text-ui-label outline-none',
+            'shadow-[0_-8px_40px_rgb(0_0_0/0.25)] duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out',
+            'data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom motion-reduce:data-[state=open]:slide-in-from-bottom-0'
           )}
-        </DialogTrigger>
-      )}
-      <DialogContent className="sm:max-w-md max-h-[min(90dvh,100vh-2rem)] flex flex-col gap-0 p-0 overflow-hidden">
-        <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
-          <DialogTitle>Paramètres</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-6 py-2 px-6 pb-6 overflow-y-auto overscroll-contain thin-scroll min-h-0 flex-1">
-          {studentSession && <StudentDeviceCode variant="settings" />}
-
-          <div ref={scrollRef} id="settings-wifi">
-            <StudentWifiSettings />
+        >
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-ui-separator/60 bg-[hsl(var(--ui-panel))] px-2">
+            <DialogPrimitive.Title className="px-3 type-headline">Réglages</DialogPrimitive.Title>
+            <DialogPrimitive.Close asChild>
+              <IconButton icon={X} label="Fermer les Réglages" />
+            </DialogPrimitive.Close>
           </div>
 
-          <StudentScreenLockSettings />
-
-          <div className="space-y-3">
-            <Label>Apparence</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => theme !== 'light' && toggleTheme()}
-                className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                  theme === 'light'
-                    ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                    : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'
-                }`}
-              >
-                <Sun className="w-5 h-5" />
-                <span className="text-sm font-medium">Clair</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => theme !== 'dark' && toggleTheme()}
-                className={`flex flex-col items-center gap-2 p-3 rounded-lg border-2 transition-all ${
-                  theme === 'dark'
-                    ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                    : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'
-                }`}
-              >
-                <Moon className="w-5 h-5" />
-                <span className="text-sm font-medium">Sombre</span>
-              </button>
+          {wide ? (
+            <div className="flex min-h-0 flex-1">
+              <div className="w-64 shrink-0 overflow-y-auto border-r border-ui-separator/60 bg-[hsl(var(--ui-panel))]">
+                <SectionList sections={sections} current={current} onSelect={setCurrent} wide />
+              </div>
+              <div className="min-w-0 flex-1">{detail}</div>
             </div>
-            <p className="text-xs text-slate-500">Couleur d&apos;accent de l&apos;interface</p>
-            <div className="grid grid-cols-3 gap-2">
-              {ACCENT_OPTIONS.map((option) => {
-                const selected = accent === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setAccent(option.id)}
-                    className={`flex flex-col items-center gap-1.5 p-2.5 rounded-lg border-2 transition-all ${
-                      selected
-                        ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                        : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'
-                    }`}
-                    aria-label={`Couleur ${option.label}`}
-                    aria-pressed={selected}
+          ) : (
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+              <SectionList sections={sections} current={current} onSelect={setCurrent} wide={false} />
+              <AnimatePresence initial={false}>
+                {section ? (
+                  <motion.div
+                    key={section.id}
+                    className="absolute inset-0 bg-ui-canvas"
+                    initial={{ x: '100%' }}
+                    animate={{ x: 0 }}
+                    exit={{ x: '100%' }}
+                    transition={SPRING}
                   >
-                    <span
-                      className="w-8 h-8 rounded-full border border-black/10 dark:border-white/20 flex items-center justify-center"
-                      style={{ backgroundColor: option.swatch }}
-                    >
-                      {selected && <Check className="w-4 h-4 text-white drop-shadow-sm" strokeWidth={3} />}
-                    </span>
-                    <span className="text-xs font-medium">{option.label}</span>
-                  </button>
-                );
-              })}
+                    {detail}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
             </div>
-          </div>
-
-          <div className="space-y-3">
-            <Label>Défilement des pages</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => updateSettings({ scrollDirection: 'vertical' })}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border-2 transition-all ${
-                  settings.scrollDirection === 'vertical'
-                    ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                    : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'
-                }`}
-              >
-                <ArrowDown className="w-6 h-6" />
-                <span className="text-sm font-medium">Vers le bas</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => updateSettings({ scrollDirection: 'horizontal' })}
-                className={`flex flex-col items-center gap-2 p-4 rounded-lg border-2 transition-all ${
-                  settings.scrollDirection === 'horizontal'
-                    ? 'border-brand-600 bg-brand-50 dark:bg-chrome-800'
-                    : 'border-slate-200 dark:border-chrome-700 hover:border-slate-400'
-                }`}
-              >
-                <ArrowLeft className="w-6 h-6" />
-                <span className="text-sm font-medium">Vers la gauche</span>
-              </button>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Sens de défilement dans le cahier. Les nouvelles pages ajoutées suivent la même
-              direction.
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="stylus-only">Écriture au stylet</Label>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Le stylet écrit et efface. Le doigt sert uniquement à faire défiler la page.
-              </p>
-            </div>
-            <Switch
-              id="stylus-only"
-              checked={settings.stylusOnly !== false}
-              onCheckedChange={(v) => updateSettings({ stylusOnly: v })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="auto-add">Nouvelle page automatique</Label>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Ajoute une page à la fin du cahier lorsque vous atteignez la dernière page.
-              </p>
-            </div>
-            <Switch
-              id="auto-add"
-              checked={settings.autoAddPage}
-              onCheckedChange={(v) => updateSettings({ autoAddPage: v })}
-            />
-          </div>
-
-          <GoogleDriveSettings onBeforeConnect={() => setOpen(false)} />
-
-          <AppUpdateSettings />
-
-          {(canInstall || isInstalled) && (
-          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-chrome-800">
-            <Label>Application</Label>
-            {isInstalled ? (
-              <p className="text-sm text-green-600 dark:text-green-400">
-                SeNote est installé sur cette tablette.
-              </p>
-            ) : (
-              <Button onClick={handleInstall} className="w-full gap-2 bg-brand-600 hover:bg-brand-700">
-                <Download className="w-4 h-4" />
-                Installer sur la tablette
-              </Button>
-            )}
-          </div>
           )}
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 };
 

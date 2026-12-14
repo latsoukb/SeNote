@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
-import { Switch } from './ui/switch';
+import ToggleSwitch from './ui/toggle-switch';
 import { Cloud, CloudOff, RefreshCw } from 'lucide-react';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
@@ -167,7 +167,7 @@ const GoogleDriveSettings = ({ onBeforeConnect }) => {
             Utilisez Synchroniser pour forcer l&apos;envoi immédiat.
           </p>
         </div>
-        <Switch
+        <ToggleSwitch
           id="drive-auto"
           checked={settings.googleDriveAutoSync !== false}
           onCheckedChange={(v) => updateSettings({ googleDriveAutoSync: v })}
