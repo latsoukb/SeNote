@@ -61,3 +61,22 @@ export const rubberband = (overshoot, dimension, constant = 0.55) =>
 /** Transition à utiliser selon la préférence « réduire les animations ». */
 export const transitionFor = (reducedMotion, spring = SPRING) =>
   reducedMotion ? FADE : spring;
+
+/**
+ * Tourner la page au doigt sur la tablette (ADR 0001). Valeurs validées sur la
+ * tablette avec le prototype du lot 5 (valeurs par défaut jugées « parfaites »).
+ */
+export const PAGE_TURN = {
+  /** Décélération pour projeter l'élan au relâchement. */
+  decelerationRate: 0.998,
+  /** Seuil : part de la page que la position projetée doit dépasser. */
+  distance: 0.25,
+  /** Ressort de fin de geste (avec la vitesse du doigt). */
+  spring: { type: 'spring', bounce: 0.2, duration: 0.45 },
+  /** Résistance au premier / dernier bord. */
+  resistance: 0.55,
+  /** Page zoomée : distance à tirer au-delà du bord pour tourner la page (px). */
+  edgePull: 120,
+  /** Écart entre deux pages pendant la transition (px). */
+  gap: 24,
+};

@@ -31,4 +31,6 @@ Spec : `../spec.md`, section 5. ADR : `docs/adr/0001-tablette-une-page-a-la-fois
 
 - **Fait** : étape 2 (panneau des pages flottant, menu par appui long, Annuler qui remet la page à sa place) et étape 4 (le web garde le défilement continu).
 - **Fait** : étape 1, le prototype jetable, disponible à `/prototype-tourner-page` en développement seulement. Sa logique a été vérifiée dans Chrome : un glissement rapide tourne la page, un glissement lent revient en place, et la première page résiste.
-- **En attente** : l'essai du prototype sur la vraie tablette, puis la validation des réglages par l'utilisateur. L'étape 3 (intégration dans `NativeSinglePageView`) ne commence qu'après.
+- **Fait** : le prototype a été validé sur la tablette avec les valeurs par défaut, qui sont maintenant dans `PAGE_TURN` (`lib/motion.js`).
+- **Fait** : étape 3, le geste est intégré dans `NativeSinglePageView`. Testé dans Chrome avec de vrais événements tactiles : glissement rapide, glissement lent, retour, résistance sur la page 1, ajout d'une page en fin de cahier, tirage au bord quand la page est zoomée, et stylet qui écrit sans tourner la page.
+- **À vérifier sur la tablette** : la stabilité de la mémoire sur un cahier de 20 pages, qui fait partie des critères de validation.

@@ -9,4 +9,9 @@ Sur la tablette (APK), une seule page est chargée en mémoire à la fois (`Nati
 
 ## Conséquences
 
+Au zoom par défaut, la page entière tient à l'écran, pour que le geste ne fasse jamais sortir une partie de la page sans la montrer. En paysage, la page est donc plus petite que la largeur de l'écran.
+
+Le geste ne réagit qu'au doigt, selon la même règle que le dessin (`shouldIgnoreDrawPointer`) : le stylet écrit toujours, et si l'option « stylet seul » est désactivée, il n'y a pas de geste.
+
+
 Les deux affichages divergent volontairement. Une correction qui touche au changement de page doit donc être faite et testée dans `NativeSinglePageView` et dans `PdfDocumentView`.

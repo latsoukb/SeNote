@@ -424,6 +424,12 @@ const NotebookEditor = () => {
     setScrollActivity((n) => n + 1);
   };
 
+  // Vue tablette (une page à la fois) : APK, ou ?vue-tablette en développement pour la tester.
+  const tabletView =
+    isNativeApp() ||
+    (process.env.NODE_ENV !== 'production' &&
+      new URLSearchParams(window.location.search).has('vue-tablette'));
+
   const toolbar = (
     <Toolbar
       tool={tool}
@@ -483,10 +489,22 @@ const NotebookEditor = () => {
           className="relative flex-1 flex flex-col min-w-0 min-h-0"
           onScrollCapture={handleViewerScroll}
         >
-          {isNativeApp() ? (
+          {tabletView ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
             <NativeSinglePageView
               page={currentPage}
+              prevPage={pages[currentPageIdx - 1]}
+              nextPage={pages[currentPageIdx + 1]}
+              pageIndex={currentPageIdx}
+              pageCount={pages.length}
+              onTurnPage={handlePageChange}
+              autoAddPage={settings.autoAddPage}
+              onAutoAddPage={() => {
+                const last = pages[pages.length - 1];
+                handleAutoAddPage(
+                  (isPdfPage(last) ? 'blank' : last?.template) || notebook.pageTemplate || 'blank'
+                );
+              }}
               tool={tool}
               color={color}
               thickness={thickness}

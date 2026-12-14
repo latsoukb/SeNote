@@ -259,6 +259,7 @@ La zone à droite des outils a une **largeur fixe** : elle garde toujours la pla
 ### Tourner les pages sur la tablette
 Voir `docs/adr/0001-tablette-une-page-a-la-fois.md`.
 - **Une seule page reste chargée à la fois** (`NativeSinglePageView`).
+- **Au zoom par défaut, la page entière tient à l'écran** (décision du 2026-12-14, à l'intégration). Avant, la page prenait toute la largeur et son bas était inaccessible en paysage. On zoome au pincement pour écrire plus grand.
 - **Au zoom par défaut**, un glissement du doigt dans le sens de défilement tourne la page : vers le haut en vertical, vers la gauche en horizontal. Le stylet, lui, écrit toujours.
 - **La page suit le doigt.** Au relâchement, l'élan décide si la page tourne ou revient en place.
 - **Pendant la transition**, une image fixe de l'ancienne page glisse, le temps que la nouvelle se charge, sur le même principe que `PageLiveThumbnail`.
