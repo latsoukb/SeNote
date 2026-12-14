@@ -82,18 +82,27 @@ const PdfDocumentView = ({
   const writeZoomRef = useRef(writeZoom);
   const [penLock, setPenLock] = useState(false);
   const isVertical = scrollDirection !== 'horizontal';
+  const isVerticalRef = useRef(isVertical);
+  isVerticalRef.current = isVertical;
 
   currentPageIdxRef.current = currentPageIdx;
   writeZoomRef.current = writeZoom;
 
   const scrollToPage = useCallback((idx, smooth = true) => {
     const el = pageRefs.current[idx];
-    if (el) {
-      el.scrollIntoView({
-        behavior: smooth ? 'smooth' : 'instant',
-        block: 'start',
-        inline: 'start',
-      });
+    const root = scrollRef.current;
+    if (!el || !root) return;
+    // Ne défile que la zone des pages : scrollIntoView défilait aussi les parents
+    // en overflow: hidden (l'éditeur entier remontait de quelques pixels).
+    const elRect = el.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    const style = getComputedStyle(root);
+    const behavior = smooth ? 'smooth' : 'instant';
+    if (isVerticalRef.current) {
+      const top = root.scrollTop + elRect.top - rootRect.top - (parseFloat(style.paddingTop) || 0);
+      root.scrollTo({ top, behavior });
+    } else {
+      root.scrollTo({ left: root.scrollLeft + elRect.left - rootRect.left, behavior });
     }
   }, []);
 
