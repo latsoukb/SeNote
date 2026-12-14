@@ -175,6 +175,10 @@ code {
         -webkit-backdrop-filter: blur(20px) saturate(180%);
         backdrop-filter: blur(20px) saturate(180%);
     }
+    /* En sombre, la barre passe souvent au-dessus d'une page blanche : plus opaque. */
+    .dark .material-bar {
+        background-color: hsl(var(--ui-bar) / 0.86);
+    }
     /* Matière des panneaux flottants : plus opaque, un niveau au-dessus. */
     .material-panel {
         background-color: hsl(var(--ui-panel) / 0.88);
@@ -215,7 +219,8 @@ html[data-transparency="off"] .material-panel { background-color: hsl(var(--ui-p
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
-    .material-bar { background-color: hsl(var(--ui-bar)); }
+    .material-bar,
+    .dark .material-bar { background-color: hsl(var(--ui-bar)); }
     .material-panel { background-color: hsl(var(--ui-panel)); }
 }
 

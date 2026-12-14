@@ -4,15 +4,9 @@ import {
   Highlighter,
   Eraser,
   Type,
-  Undo2,
-  Redo2,
   Ruler,
-  Download,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { PEN_COLORS, HIGHLIGHTER_COLORS } from '../mock/mock';
-import { DEFAULT_WRITE_ZOOM } from './NoteCanvas';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Slider } from './ui/slider';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip';
@@ -38,6 +32,10 @@ const ToolButton = ({ active, onClick, label, children }) => (
   </TooltipProvider>
 );
 
+/**
+ * Outils d'écriture et leurs options. Placés dans la barre de l'écran
+ * d'écriture (EditorBars) ; leur refonte est l'objet du lot 4.
+ */
 const Toolbar = ({
   tool,
   setTool,
@@ -45,26 +43,17 @@ const Toolbar = ({
   setColorForActiveTool,
   toolThickness,
   setThicknessForActiveTool,
-  onUndo,
-  onRedo,
-  writeZoom = 1,
-  onWriteZoomIn,
-  onWriteZoomOut,
-  onWriteZoomReset,
   onAddInstrument,
   instrumentsActive,
-  onExport,
 }) => {
   const colors = tool === 'highlighter' ? HIGHLIGHTER_COLORS : PEN_COLORS;
   const colorKey = tool === 'highlighter' ? 'highlighter' : tool === 'text' ? 'text' : 'pen';
   const color = toolColors[colorKey] ?? colors[0];
-  const zoomCustom = Math.abs(writeZoom - DEFAULT_WRITE_ZOOM) > 0.08;
 
   const thickness = toolThickness[tool] ?? toolThickness.pen ?? 2.5;
 
   return (
-    <div className="w-full shrink-0 border-b border-slate-200 dark:border-chrome-800 bg-white dark:bg-chrome-950 z-40">
-      <div className="flex items-center gap-1 px-3 py-2 overflow-x-auto thin-scroll">
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto thin-scroll">
         <ToolButton active={tool === 'pen'} onClick={() => setTool('pen')} label="Stylo">
           <Pen className="w-5 h-5" />
         </ToolButton>
@@ -222,43 +211,6 @@ const Toolbar = ({
           </div>
         )}
 
-        <div className="h-6 w-px bg-slate-200 dark:bg-chrome-800 mx-0.5 shrink-0" />
-
-        <ToolButton onClick={onUndo} label="Annuler">
-          <Undo2 className="w-5 h-5" />
-        </ToolButton>
-        <ToolButton onClick={onRedo} label="Rétablir">
-          <Redo2 className="w-5 h-5" />
-        </ToolButton>
-
-        <div className="flex-1 min-w-2" />
-
-        <ToolButton onClick={onWriteZoomOut} label="Zoom arrière (Ctrl + molette)">
-          <ZoomOut className="w-5 h-5" />
-        </ToolButton>
-        <button
-          onClick={zoomCustom ? onWriteZoomReset : onWriteZoomIn}
-          className={`px-2 py-1 rounded-full text-xs font-medium shrink-0 tabular-nums ${
-            zoomCustom
-              ? 'bg-brand-600 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-chrome-800'
-          }`}
-          title={
-            zoomCustom
-              ? `Réinitialiser le zoom (${Math.round(DEFAULT_WRITE_ZOOM * 100)} %) · Tactile : pincez pour zoomer, 1 doigt pour déplacer`
-              : 'Zoom avant · Ordinateur : Ctrl + molette ou pincement trackpad'
-          }
-        >
-          {Math.round(writeZoom * 100)}%
-        </button>
-        <ToolButton onClick={onWriteZoomIn} label="Zoom avant (Ctrl + molette)">
-          <ZoomIn className="w-5 h-5" />
-        </ToolButton>
-
-        <ToolButton onClick={onExport} label="Exporter PDF">
-          <Download className="w-5 h-5" />
-        </ToolButton>
-      </div>
     </div>
   );
 };

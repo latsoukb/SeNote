@@ -58,6 +58,7 @@ const PdfDocumentView = ({
   thickness,
   onPageUpdate,
   pushUndo,
+  topInset = 0,
   writeZoom = 1,
   onWriteZoomChange,
   writePan = { x: 0, y: 0 },
@@ -216,12 +217,17 @@ const PdfDocumentView = ({
   return (
     <div
       ref={scrollRef}
-      className={`flex-1 thin-scroll bg-slate-200/80 dark:bg-chrome-950/50 ${
+      className={`flex-1 thin-scroll bg-ui-canvas ${
         isVertical ? 'overflow-y-auto overflow-x-hidden' : 'overflow-x-auto overflow-y-hidden'
       }`}
       style={{
         touchAction: penLock ? 'none' : isVertical ? 'pan-y' : 'pan-x',
         overflow: penLock ? 'hidden' : undefined,
+        // Les barres translucides sont posées par-dessus : la page commence
+        // dessous et défile sous elles (le contenu reste visible dans le padding).
+        paddingTop: topInset,
+        // « Aller à la page » (scrollIntoView) s'arrête sous les barres.
+        scrollPaddingTop: topInset,
       }}
     >
       <div

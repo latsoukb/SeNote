@@ -20,6 +20,7 @@ const NativeSinglePageView = ({
   stylusOnly,
   pageSyncRevision,
   scrollDirection,
+  topInset = 0,
 }) => {
   const [penLock, setPenLock] = useState(false);
 
@@ -33,8 +34,8 @@ const NativeSinglePageView = ({
 
   return (
     <div
-      className="flex-1 min-h-0 overflow-hidden bg-slate-200/80 dark:bg-chrome-950/50 flex flex-col"
-      style={{ touchAction: penLock ? 'none' : 'pan-y' }}
+      className="flex-1 min-h-0 overflow-hidden bg-ui-canvas flex flex-col"
+      style={{ touchAction: penLock ? 'none' : 'pan-y', paddingTop: topInset }}
     >
       <div className="flex-1 min-h-0 w-full py-2 px-0">
         <PageSheet

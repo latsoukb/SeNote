@@ -19,7 +19,6 @@ import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { COVER_TEMPLATES, FOLDER_COLORS } from '../../mock/mock';
 import { useLongPress } from '../../hooks/useLongPress';
 import IconButton from '../ui/icon-button';
-import Icon from '../ui/icon';
 import {
   Menu,
   MenuContent,

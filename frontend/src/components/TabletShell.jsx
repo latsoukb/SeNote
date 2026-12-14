@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { Settings } from 'lucide-react';
 import IconButton from './ui/icon-button';
 import SettingsDialog from './SettingsDialog';
@@ -60,4 +60,18 @@ export function SettingsTrigger({ className }) {
   }
 
   return <SettingsDialog trigger={<IconButton icon={Settings} label="Réglages" className={className} />} />;
+}
+
+/**
+ * Ouvrir les Réglages depuis un menu (« ⋯ » de l'écran d'écriture).
+ * Tablette : panneau du cadre ; web : fenêtre locale à rendre avec `settingsDialog`.
+ */
+export function useSettingsLauncher() {
+  const shell = useTabletShell();
+  const [open, setOpen] = useState(false);
+  const openSettings = useCallback(() => (shell ? shell.openSettings() : setOpen(true)), [shell]);
+  const settingsDialog = shell ? null : (
+    <SettingsDialog open={open} onOpenChange={setOpen} hideTrigger />
+  );
+  return { openSettings, settingsDialog };
 }

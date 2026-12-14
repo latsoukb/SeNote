@@ -143,7 +143,7 @@ Un tap ouvre un menu, rattaché à la carte, qui propose trois choix :
 ### Menus
 **Menu d'un cahier.** En tête, en petit : le nombre de pages et la date de création si elle existe. Puis :
 - Renommer
-- Changer la couverture : les huit pastilles s'affichent dans le menu lui-même
+- Changer la couverture : les huit pastilles s'affichent dans un sous-menu « Couverture » (décision du 2026-12-14 à la validation du lot 2 : le menu principal resterait trop long)
 - Ajouter aux favoris / Retirer des favoris
 - Déplacer vers…
 - Exporter en PDF
@@ -151,7 +151,7 @@ Un tap ouvre un menu, rattaché à la carte, qui propose trois choix :
 
 **Menu d'un dossier :**
 - Renommer
-- Changer la couleur. `updateFolder` existe déjà mais n'est branché à aucune interface.
+- Changer la couleur, dans un sous-menu « Couleur ». `updateFolder` existe déjà mais n'est branché à aucune interface.
 - Supprimer, en rouge
 
 **Suppression d'un dossier.** On garde le comportement de `deleteFolder` : le dossier est supprimé et ses cahiers reviennent dans « Tous les cahiers ». La notification indique « Dossier supprimé · N cahiers déplacés dans Tous les cahiers ». Le bouton Annuler recrée le dossier avec le même identifiant, le même nom et la même couleur, et y remet les mêmes cahiers.

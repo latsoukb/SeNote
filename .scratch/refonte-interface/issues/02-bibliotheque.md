@@ -1,6 +1,6 @@
 # Lot 2 : Bibliothèque
 
-Status: in-review
+Status: done
 Blocked by: 01
 Spec : `../spec.md`, section 2
 

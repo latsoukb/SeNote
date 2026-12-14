@@ -1,30 +1,22 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import {
-  Plus,
-  Trash2,
-  Moon,
-  Sun,
-  PanelLeft,
-  ArrowDown,
-  ArrowLeft as ArrowLeftIcon,
-  LayoutTemplate,
-} from 'lucide-react';
+import { Plus, Trash2, LayoutTemplate } from 'lucide-react';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { useTheme } from '../context/ThemeContext';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
 import { PAGE_TEMPLATES, COVER_TEMPLATES } from '../mock/mock';
 import { isPdfPage } from '../lib/pageTemplates';
-import Logo from '../components/Logo';
 import Toolbar from '../components/Toolbar';
 import PdfDocumentView from '../components/PdfDocumentView';
 import NativeSinglePageView from '../components/NativeSinglePageView';
 import PageTemplatePreview from '../components/PageTemplatePreview';
 import { isNativeApp, isKioskApp } from '../lib/platform';
 import PageLiveThumbnail from '../components/PageLiveThumbnail';
-import { SettingsTrigger } from '../components/TabletShell';
+import { useSettingsLauncher } from '../components/TabletShell';
+import EditorBars from '../components/editor/EditorBars';
+import FloatingPills from '../components/editor/FloatingPills';
+import PageTemplateSheet from '../components/editor/PageTemplateSheet';
+import TextPromptDialog from '../components/ui/text-prompt-dialog';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { getNotebookSections } from '../lib/notebookSections';
@@ -48,7 +40,6 @@ import { toast } from 'sonner';
 const NotebookEditor = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { theme, toggleTheme } = useTheme();
   const { settings } = useSettings();
   const {
     getNotebook,
@@ -81,12 +72,16 @@ const NotebookEditor = () => {
   const [sidebarOpen, setSidebarOpen] = useState(
     () => initialSession?.sidebarOpen ?? false
   );
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
   const [addPageOpen, setAddPageOpen] = useState(false);
   const [addPageMode, setAddPageMode] = useState('after'); // end | before | after
   const [notebookTemplateOpen, setNotebookTemplateOpen] = useState(false);
   const [pageTemplateOpen, setPageTemplateOpen] = useState(null);
+  const [goToPageOpen, setGoToPageOpen] = useState(false);
+  const [scrollActivity, setScrollActivity] = useState(0);
+  const [barsHeight, setBarsHeight] = useState(0);
+  const barsRef = useRef(null);
+  const scrollTickRef = useRef(0);
+  const { openSettings, settingsDialog } = useSettingsLauncher();
 
   const [tool, setTool] = useState('pen');
   const [toolColors, setToolColors] = useState(loadToolColors);
@@ -155,7 +150,6 @@ const NotebookEditor = () => {
       updateNotebookSession(id, { sidebarOpen: false });
     }
     setPageSyncRevision(session.pageSyncRevision ?? 0);
-    setEditingTitle(false);
     setAddPageOpen(false);
     setPageTemplateOpen(null);
 
@@ -230,6 +224,24 @@ const NotebookEditor = () => {
     };
   }, []);
 
+  // Hauteur des barres posées par-dessus la page : la page commence dessous.
+  useEffect(() => {
+    const el = barsRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setBarsHeight(el.offsetHeight));
+    ro.observe(el);
+    setBarsHeight(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [notebook?.id]);
+
+  // Raccourcis clavier du zoom sur ordinateur : Ctrl + / Ctrl − / Ctrl 0.
+  const zoomKeysRef = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => zoomKeysRef.current?.(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   if (!notebook) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -243,18 +255,10 @@ const NotebookEditor = () => {
     );
   }
 
-  const startEditTitle = () => {
-    setTitleDraft(notebook.title);
-    setEditingTitle(true);
-  };
+  const renameNotebook = (title) => updateNotebook(notebook.id, { title });
 
-  const saveTitle = () => {
-    const t = titleDraft.trim() || 'Sans titre';
-    updateNotebook(notebook.id, { title: t });
-    setEditingTitle(false);
-  };
-
-  const handleAddPage = (template) => {
+  /** Ajoute une page ; sans `template`, reprend celui de la page courante (PDF → vierge). */
+  const handleAddPage = (template, mode = addPageMode) => {
     const tpl =
       template ||
       (isPdfPage(currentPage) ? 'blank' : currentPage?.template) ||
@@ -263,25 +267,22 @@ const NotebookEditor = () => {
 
     if (!currentSection) return;
 
-    if (addPageMode === 'end') {
+    let newIdx;
+    if (mode === 'end') {
       addPage(notebook.id, currentSection.id, tpl);
-      setCurrentPageIdx(pages.length);
-    } else if (addPageMode === 'before') {
+      newIdx = pages.length;
+    } else if (mode === 'before') {
       insertPageAt(notebook.id, currentSection.id, currentPageIdx, tpl);
-      setCurrentPageIdx(currentPageIdx);
+      newIdx = currentPageIdx;
     } else {
       insertPageAt(notebook.id, currentSection.id, currentPageIdx + 1, tpl);
-      setCurrentPageIdx(currentPageIdx + 1);
+      newIdx = currentPageIdx + 1;
     }
-
+    setCurrentPageIdx(newIdx);
+    setWritePan({ x: 0, y: 0 });
     setAddPageOpen(false);
-    toast.success(
-      addPageMode === 'before'
-        ? 'Page ajoutée avant'
-        : addPageMode === 'after'
-          ? 'Page ajoutée après'
-          : 'Page ajoutée'
-    );
+    // La pastille « 4 / 12 » confirme l'ajout ; on amène la nouvelle page à l'écran.
+    setTimeout(() => scrollToPageRef.current?.(newIdx), 60);
   };
 
   const handleDeletePage = (pageId) => {
@@ -391,135 +392,74 @@ const NotebookEditor = () => {
   const coverGradient =
     COVER_TEMPLATES.find((c) => c.id === notebook.cover)?.gradient || COVER_TEMPLATES[0].gradient;
 
-  const scrollLabel =
-    settings.scrollDirection === 'vertical' ? 'Défilement ↓' : 'Défilement ←';
+  zoomKeysRef.current = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      adjustWriteZoom(0.2);
+    } else if (e.key === '-') {
+      e.preventDefault();
+      adjustWriteZoom(-0.2);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      handleWriteZoomReset();
+    }
+  };
+
+  const handleViewerScroll = () => {
+    // Réaffiche la pastille « 3 / 12 » pendant le défilement (au plus ~4 fois par seconde).
+    const now = Date.now();
+    if (now - scrollTickRef.current < 250) return;
+    scrollTickRef.current = now;
+    setScrollActivity((n) => n + 1);
+  };
+
+  const toolbar = (
+    <Toolbar
+      tool={tool}
+      setTool={setTool}
+      toolColors={toolColors}
+      setColorForActiveTool={setColorForActiveTool}
+      toolThickness={toolThickness}
+      setThicknessForActiveTool={setThicknessForActiveTool}
+      onAddInstrument={handleAddInstrument}
+      instrumentsActive={instrumentsActive}
+    />
+  );
 
   return (
-    <div className="h-dvh flex flex-col overflow-hidden">
-      <OpenNotebookTabBar activeId={id} />
-      <header className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-chrome-800 bg-white dark:bg-chrome-950 z-40">
-        <div className="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setSidebarOpen((v) => !v)}
-            aria-label="Barre latérale"
-          >
-            <PanelLeft className="w-5 h-5" />
-          </Button>
-          <Logo size="sm" />
-          <div className="h-6 w-px bg-slate-200 dark:bg-chrome-800 mx-2" />
-          {editingTitle ? (
-            <Input
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={saveTitle}
-              onKeyDown={(e) => e.key === 'Enter' && saveTitle()}
-              autoFocus
-              className="h-8 max-w-xs"
-            />
-          ) : (
-            <button
-              onClick={startEditTitle}
-              className="font-medium text-sm hover:bg-slate-100 dark:hover:bg-chrome-800 px-2 py-1 rounded-md truncate max-w-[30vw]"
-            >
-              {notebook.title}
-            </button>
-          )}
+    <div className="h-dvh flex flex-col overflow-hidden bg-ui-canvas text-ui-label [.tablet-shell_&]:h-auto [.tablet-shell_&]:min-h-0 [.tablet-shell_&]:flex-1">
+      <div className="relative flex flex-1 min-h-0">
+        {/* Barres translucides posées par-dessus la page (spec section 3). */}
+        <div ref={barsRef} className="absolute inset-x-0 top-0 z-40">
+          <OpenNotebookTabBar activeId={id} />
+          <EditorBars
+            title={notebook.title}
+            onRename={renameNotebook}
+            onBack={() => navigate('/')}
+            pagesOpen={sidebarOpen}
+            onTogglePages={() => setSidebarOpen((v) => !v)}
+            tools={toolbar}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onAddPage={() => handleAddPage(undefined, 'after')}
+            onAddPageOptions={() => {
+              setAddPageMode('after');
+              setAddPageOpen(true);
+            }}
+            onExport={handleExport}
+            onNotebookStyle={() => setNotebookTemplateOpen(true)}
+            onGoToPage={() => setGoToPageOpen(true)}
+            onOpenSettings={openSettings}
+          />
         </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden sm:flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-            {settings.scrollDirection === 'vertical' ? (
-              <ArrowDown className="w-3 h-3" />
-            ) : (
-              <ArrowLeftIcon className="w-3 h-3" />
-            )}
-            {scrollLabel}
-          </span>
-          <Popover open={addPageOpen} onOpenChange={setAddPageOpen}>
-            <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 gap-1 text-xs hidden sm:flex">
-                <Plus className="w-3.5 h-3.5" />
-                Page
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 max-h-[70vh] overflow-y-auto">
-              <p className="text-xs font-medium text-slate-500 mb-2">Position</p>
-              <div className="flex gap-1 mb-3">
-                {[
-                  { id: 'before', label: 'Avant' },
-                  { id: 'after', label: 'Après' },
-                  { id: 'end', label: 'À la fin' },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setAddPageMode(m.id)}
-                    className={`flex-1 text-xs py-1.5 rounded-md border transition-colors ${
-                      addPageMode === m.id
-                        ? 'bg-brand-600 text-white border-brand-600'
-                        : 'border-slate-200 dark:border-chrome-700 hover:bg-slate-100 dark:hover:bg-chrome-800'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500 mb-3">
-                {addPageMode === 'before' && `Insérer avant la page ${currentPageIdx + 1}`}
-                {addPageMode === 'after' && `Insérer après la page ${currentPageIdx + 1}`}
-                {addPageMode === 'end' && 'Ajouter à la fin du cahier'}
-              </p>
-              <p className="text-xs font-medium text-slate-500 mb-2">Modèle vierge</p>
-              <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto thin-scroll pr-1">
-                {PAGE_TEMPLATES.map((t) => (
-                  <PageTemplatePreview
-                    key={t.id}
-                    template={t}
-                    size="sm"
-                    onClick={() => handleAddPage(t.id)}
-                  />
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {currentPageIdx + 1} / {pages.length}
-          </span>
-          <SettingsTrigger />
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={toggleTheme}
-            className="rounded-full"
-            aria-label="Changer le thème"
-          >
-            {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-          </Button>
-        </div>
-      </header>
 
-      <Toolbar
-        tool={tool}
-        setTool={setTool}
-        toolColors={toolColors}
-        setColorForActiveTool={setColorForActiveTool}
-        toolThickness={toolThickness}
-        setThicknessForActiveTool={setThicknessForActiveTool}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        writeZoom={writeZoom}
-        onWriteZoomIn={() => adjustWriteZoom(0.2)}
-        onWriteZoomOut={() => adjustWriteZoom(-0.2)}
-        onWriteZoomReset={handleWriteZoomReset}
-        onAddInstrument={handleAddInstrument}
-        instrumentsActive={instrumentsActive}
-        onExport={handleExport}
-      />
-
-      <div className="flex flex-1 min-h-0">
         {sidebarOpen && (
-          <aside className="w-56 border-r border-slate-200 dark:border-chrome-800 bg-slate-50 dark:bg-chrome-900/50 flex flex-col shrink-0">
+          <aside
+            className="w-56 border-r border-slate-200 dark:border-chrome-800 bg-slate-50 dark:bg-chrome-900/50 flex flex-col shrink-0"
+            style={{ paddingTop: barsHeight }}
+          >
             <div className="h-24 cover-shine relative" style={{ background: coverGradient }}>
               <div className="cover-spine" />
               <div className="absolute inset-0 p-3 flex items-end">
@@ -533,35 +473,15 @@ const NotebookEditor = () => {
                 Pages
               </span>
               <div className="flex items-center gap-0.5">
-              <Popover open={notebookTemplateOpen} onOpenChange={setNotebookTemplateOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-chrome-800"
-                    aria-label="Style de page du cahier"
-                    title="Appliquer un style à tout le cahier"
-                  >
-                    <LayoutTemplate className="w-4 h-4" />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-72">
-                  <p className="text-xs font-medium text-slate-500 mb-3">Style pour tout le cahier</p>
-                  <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto thin-scroll pr-1">
-                    {PAGE_TEMPLATES.map((t) => (
-                      <PageTemplatePreview
-                        key={t.id}
-                        template={t}
-                        size="sm"
-                        selected={notebook.pageTemplate === t.id}
-                        onClick={() => {
-                          setNotebookTemplate(notebook.id, t.id);
-                          setNotebookTemplateOpen(false);
-                          toast.success(`Style « ${t.name} » appliqué à tout le cahier`);
-                        }}
-                      />
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
+              <button
+                type="button"
+                className="p-1 rounded hover:bg-slate-200 dark:hover:bg-chrome-800"
+                aria-label="Style de page du cahier"
+                title="Appliquer un style à tout le cahier"
+                onClick={() => setNotebookTemplateOpen(true)}
+              >
+                <LayoutTemplate className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 className="p-1 rounded hover:bg-slate-200 dark:hover:bg-chrome-800"
@@ -642,7 +562,10 @@ const NotebookEditor = () => {
           </aside>
         )}
 
-        <div className="flex-1 flex flex-col bg-slate-100 dark:bg-chrome-900 min-w-0 min-h-0">
+        <div
+          className="relative flex-1 flex flex-col min-w-0 min-h-0"
+          onScrollCapture={handleViewerScroll}
+        >
           {isNativeApp() ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
             <NativeSinglePageView
@@ -659,6 +582,7 @@ const NotebookEditor = () => {
               stylusOnly={settings.stylusOnly !== false}
               pageSyncRevision={pageSyncRevision}
               scrollDirection={settings.scrollDirection}
+              topInset={barsHeight}
             />
           ) : (
             <PdfDocumentView
@@ -684,10 +608,63 @@ const NotebookEditor = () => {
               onWritePanChange={setWritePan}
               stylusOnly={settings.stylusOnly !== false}
               pageSyncRevision={pageSyncRevision}
+              topInset={barsHeight}
             />
           )}
+          <FloatingPills
+            pageIndex={currentPageIdx}
+            pageCount={pages.length}
+            activity={scrollActivity}
+            zoom={writeZoom}
+            onResetZoom={handleWriteZoomReset}
+          />
         </div>
       </div>
+
+      <PageTemplateSheet
+        open={addPageOpen}
+        onOpenChange={setAddPageOpen}
+        title="Ajouter une page"
+        description={
+          addPageMode === 'before'
+            ? `Avant la page ${currentPageIdx + 1}`
+            : addPageMode === 'after'
+              ? `Après la page ${currentPageIdx + 1}`
+              : 'À la fin du cahier'
+        }
+        position={addPageMode}
+        onPositionChange={setAddPageMode}
+        onSelect={(tpl) => handleAddPage(tpl)}
+      />
+
+      <PageTemplateSheet
+        open={notebookTemplateOpen}
+        onOpenChange={setNotebookTemplateOpen}
+        title="Style de page du cahier"
+        description="Le modèle choisi s’applique à toutes les pages, sauf les pages PDF."
+        selected={notebook.pageTemplate}
+        onSelect={(tpl) => {
+          setNotebookTemplate(notebook.id, tpl);
+          setNotebookTemplateOpen(false);
+          const name = PAGE_TEMPLATES.find((t) => t.id === tpl)?.name || tpl;
+          toast.success(`Style « ${name} » appliqué à tout le cahier`);
+        }}
+      />
+
+      <TextPromptDialog
+        open={goToPageOpen}
+        onOpenChange={setGoToPageOpen}
+        title="Aller à la page"
+        label={`Numéro de page (1 à ${pages.length})`}
+        initialValue={String(currentPageIdx + 1)}
+        confirmLabel="Aller"
+        onConfirm={(value) => {
+          const n = parseInt(value, 10);
+          if (Number.isFinite(n)) handleSidebarPage(Math.min(pages.length, Math.max(1, n)) - 1);
+        }}
+      />
+
+      {settingsDialog}
     </div>
   );
 };
