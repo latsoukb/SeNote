@@ -95,6 +95,33 @@ const MenuSeparator = React.forwardRef(({ className, ...props }, ref) => (
 ));
 MenuSeparator.displayName = 'MenuSeparator';
 
+/**
+ * Grille de pastilles de couleur dans un menu (couverture, couleur de dossier).
+ * 4 colonnes de 44 px : chaque pastille garde une zone tactile complète.
+ */
+const MenuSwatchGrid = ({ colors, value, onSelect, label }) => (
+  <DropdownMenuPrimitive.Group aria-label={label} className="grid grid-cols-4 gap-0.5 px-1 py-1">
+    {colors.map(({ id, color, name }) => (
+      <DropdownMenuPrimitive.Item
+        key={id}
+        onSelect={() => onSelect(id)}
+        aria-label={name}
+        aria-checked={value === id}
+        role="menuitemradio"
+        className="flex h-11 w-11 items-center justify-center rounded-xl outline-none data-[highlighted]:bg-ui-fill/15"
+      >
+        <span
+          className={cn(
+            'h-7 w-7 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
+            value === id && 'ring-2 ring-brand-500 ring-offset-2 ring-offset-[hsl(var(--ui-panel))]'
+          )}
+          style={{ background: color }}
+        />
+      </DropdownMenuPrimitive.Item>
+    ))}
+  </DropdownMenuPrimitive.Group>
+);
+
 /** En-tête discret du menu (ex. « 12 pages · créé le 3 mars »). */
 const MenuHeader = ({ className, ...props }) => (
   <div className={cn('px-3 pb-1.5 pt-2 type-caption text-ui-label-2', className)} {...props} />
@@ -111,4 +138,5 @@ export {
   MenuSubContent,
   MenuSeparator,
   MenuHeader,
+  MenuSwatchGrid,
 };

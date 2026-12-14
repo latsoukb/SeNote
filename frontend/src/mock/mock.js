@@ -1,14 +1,15 @@
 // Mock data for SeNote - simulates user's notebooks library
 
+// `color` : couverture mate et unie (refonte, spec section 2) ; `gradient` : ancien rendu.
 export const COVER_TEMPLATES = [
-  { id: 'cover-blue', name: 'Bleu', gradient: 'linear-gradient(135deg, #3B82F6 0%, #1E40AF 100%)' },
-  { id: 'cover-emerald', name: 'Émeraude', gradient: 'linear-gradient(135deg, #10B981 0%, #047857 100%)' },
-  { id: 'cover-cyan', name: 'Cyan', gradient: 'linear-gradient(135deg, #06B6D4 0%, #0E7490 100%)' },
-  { id: 'cover-rose', name: 'Rose', gradient: 'linear-gradient(135deg, #F43F5E 0%, #9F1239 100%)' },
-  { id: 'cover-violet', name: 'Violet', gradient: 'linear-gradient(135deg, #8B5CF6 0%, #5B21B6 100%)' },
-  { id: 'cover-slate', name: 'Ardoise', gradient: 'linear-gradient(135deg, #475569 0%, #1E293B 100%)' },
-  { id: 'cover-paper', name: 'Papier', gradient: 'linear-gradient(135deg, #FDF6E3 0%, #E7DFC6 100%)' },
-  { id: 'cover-leather', name: 'Cuir', gradient: 'linear-gradient(135deg, #92400E 0%, #451A03 100%)' },
+  { id: 'cover-blue', color: '#3E6CC9', name: 'Bleu', gradient: 'linear-gradient(135deg, #3B82F6 0%, #1E40AF 100%)' },
+  { id: 'cover-emerald', color: '#1E9470', name: 'Émeraude', gradient: 'linear-gradient(135deg, #10B981 0%, #047857 100%)' },
+  { id: 'cover-cyan', color: '#1D93AD', name: 'Cyan', gradient: 'linear-gradient(135deg, #06B6D4 0%, #0E7490 100%)' },
+  { id: 'cover-rose', color: '#CF4560', name: 'Rose', gradient: 'linear-gradient(135deg, #F43F5E 0%, #9F1239 100%)' },
+  { id: 'cover-violet', color: '#7556CC', name: 'Violet', gradient: 'linear-gradient(135deg, #8B5CF6 0%, #5B21B6 100%)' },
+  { id: 'cover-slate', color: '#4A5566', name: 'Ardoise', gradient: 'linear-gradient(135deg, #475569 0%, #1E293B 100%)' },
+  { id: 'cover-paper', color: '#E6DCC3', name: 'Papier', gradient: 'linear-gradient(135deg, #FDF6E3 0%, #E7DFC6 100%)' },
+  { id: 'cover-leather', color: '#744528', name: 'Cuir', gradient: 'linear-gradient(135deg, #92400E 0%, #451A03 100%)' },
 ];
 
 export const FOLDER_COLORS = [

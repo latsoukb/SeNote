@@ -1,6 +1,6 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
-import { Button } from './ui/button';
+import IconButton from './ui/icon-button';
 import SettingsDialog from './SettingsDialog';
 import TabletStatusBar from './TabletStatusBar';
 import StudentWifiPanel from './StudentWifiPanel';
@@ -13,7 +13,7 @@ const TabletShellFrame = ({ children }) => {
   const { refresh } = useDeviceStatus();
 
   return (
-    <div className="min-h-dvh flex flex-col">
+    <div className="tablet-shell h-dvh flex flex-col">
       <TabletStatusBar />
       <StudentScreenLockGate>
         <div className="flex-1 min-h-0 flex flex-col">{children}</div>
@@ -44,38 +44,20 @@ export default function TabletShell({ children }) {
   );
 }
 
-/** Bouton paramètres (une seule instance dans l'app, pas dans la barre système). */
+/** Bouton Réglages (une seule instance dans l'app, pas dans la barre système). */
 export function SettingsTrigger({ className }) {
   const shell = useTabletShell();
 
   if (shell) {
     return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={className || 'rounded-full'}
-        aria-label="Paramètres"
+      <IconButton
+        icon={Settings}
+        label="Réglages"
+        className={className}
         onClick={() => shell.openSettings()}
-      >
-        <Settings className="w-5 h-5" />
-      </Button>
+      />
     );
   }
 
-  return (
-    <SettingsDialog
-      trigger={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={className || 'rounded-full'}
-          aria-label="Paramètres"
-        >
-          <Settings className="w-5 h-5" />
-        </Button>
-      }
-    />
-  );
+  return <SettingsDialog trigger={<IconButton icon={Settings} label="Réglages" className={className} />} />;
 }

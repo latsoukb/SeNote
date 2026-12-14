@@ -1,320 +1,121 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Plus,
-  Moon,
-  Sun,
-  Search,
-  Trash2,
+  ArrowUpDown,
   BookOpen,
-  MoreVertical,
-  Folder,
-  FolderPlus,
-  Pin,
-  PinOff,
-  FolderInput,
-  ArchiveRestore,
-  Trash,
-  PanelLeft,
-  FileUp,
-  Inbox,
-  RefreshCw,
-  LogOut,
-  CalendarClock,
-  Backpack,
+  Check,
   ChevronLeft,
+  Folder,
+  PanelLeft,
+  Search,
+  Star,
+  Trash2,
+  X,
 } from 'lucide-react';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '../components/ui/sheet';
-import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogTrigger,
-} from '../components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu';
-import { Label } from '../components/ui/label';
-import { useTheme } from '../context/ThemeContext';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
-import { COVER_TEMPLATES, PAGE_TEMPLATES, FOLDER_COLORS, FOLDER_ICONS } from '../mock/mock';
-import Logo from '../components/Logo';
-import PageTemplatePreview from '../components/PageTemplatePreview';
+import { useStudentClass } from '../context/StudentClassContext';
+import { useDeadlineItems } from '../hooks/useDeadlineItems';
+import { FOLDER_COLORS } from '../mock/mock';
+import { isNativeApp } from '../lib/platform';
+import { notifyUndo } from '../lib/notify';
+import { parsePdfFile, checkPdfImportFits } from '../lib/pdfImport';
+import IconButton from '../components/ui/icon-button';
+import ActionButton from '../components/ui/action-button';
+import EmptyState from '../components/ui/empty-state';
+import TextPromptDialog from '../components/ui/text-prompt-dialog';
+import ConfirmDialog from '../components/ui/confirm-dialog';
+import { Menu, MenuContent, MenuHeader, MenuItem, MenuTrigger } from '../components/ui/menu';
 import { SettingsTrigger } from '../components/TabletShell';
 import TabletItAdminDialog from '../components/TabletItAdminDialog';
-import { isNativeApp } from '../lib/platform';
+import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import StudentInbox from '../components/StudentInbox';
 import StudentLogin from '../components/StudentLogin';
 import StudentWaiting from '../components/StudentWaiting';
-import StudentDeviceCode from '../components/StudentDeviceCode';
-import DeadlineView, { DeadlineSidebarLink } from '../components/DeadlineView';
-import { useDeadlineItems } from '../hooks/useDeadlineItems';
-import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
-import { useStudentClass } from '../context/StudentClassContext';
-import { toast } from 'sonner';
-import { parsePdfFile, checkPdfImportFits } from '../lib/pdfImport';
-import { countNotebookPages } from '../lib/notebookSections';
+import DeadlineView from '../components/DeadlineView';
+import LibrarySidebar from '../components/library/LibrarySidebar';
+import SidebarDrawer from '../components/library/SidebarDrawer';
+import SelectionBar from '../components/library/SelectionBar';
+import NewNotebookSheet from '../components/library/NewNotebookSheet';
+import TrashView from '../components/library/TrashView';
+import { FOLDER_SWATCHES, FolderCard, NewCard, NotebookCard } from '../components/library/LibraryCards';
 
-const formatDate = (ts) => {
-  const d = new Date(ts);
-  const now = new Date();
-  const diff = now - d;
-  if (diff < 60000) return "à l'instant";
-  if (diff < 3600000) return `il y a ${Math.floor(diff / 60000)} min`;
-  if (diff < 86400000) return `il y a ${Math.floor(diff / 3600000)} h`;
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const SORT_KEY = 'senote-library-sort';
+const SORTS = [
+  { id: 'updated', label: 'Dernière modification' },
+  { id: 'title', label: 'Titre (A→Z)' },
+];
+
+const loadSort = () => {
+  try {
+    return localStorage.getItem(SORT_KEY) === 'title' ? 'title' : 'updated';
+  } catch {
+    return 'updated';
+  }
 };
 
-const FolderCard = ({ folder, notebookCount, onOpen, onDelete }) => {
-  const Icon = folder.icon === 'bag' ? Backpack : Folder;
+const byTitle = (a, b) =>
+  (a.title || a.name || '').localeCompare(b.title || b.name || '', 'fr', {
+    sensitivity: 'base',
+    numeric: true,
+  });
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+/** Grille commune : 4 colonnes en portrait, 5 à 6 en paysage (spec section 2). */
+const Grid = ({ children }) => (
+  <div className="grid grid-cols-[repeat(auto-fill,minmax(9.25rem,1fr))] gap-x-6 gap-y-8">
+    {children}
+  </div>
+);
+
+/** Champ de recherche déployé dans la barre du haut. */
+const SearchField = ({ value, onChange, onClose }) => {
+  const ref = useRef(null);
+  useEffect(() => ref.current?.focus(), []);
   return (
-    <div className="group fade-up relative">
-      <button
-        type="button"
-        onClick={() => onOpen(folder.id)}
-        className="w-full text-left"
-        aria-label={`Ouvrir ${folder.name}`}
-      >
-        <div
-          className="aspect-square rounded-2xl flex flex-col items-center justify-center gap-2 p-4 shadow-sm group-hover:shadow-md transition-all group-hover:-translate-y-0.5"
-          style={{
-            background: `${folder.color}18`,
-            border: `2px solid ${folder.color}55`,
-          }}
-        >
-          <Icon className="w-11 h-11" style={{ color: folder.color }} strokeWidth={1.75} />
-          <span className="font-semibold text-sm text-center line-clamp-2 w-full px-1">
-            {folder.name}
-          </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {notebookCount} cahier{notebookCount !== 1 ? 's' : ''}
-          </span>
-        </div>
-      </button>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onDelete(folder.id);
-        }}
-        className="absolute top-2 right-2 p-1.5 rounded-md text-slate-400 hover:text-red-500 bg-white/80 dark:bg-chrome-900/80 opacity-0 group-hover:opacity-100 transition-opacity"
-        aria-label="Supprimer le dossier"
-      >
-        <Trash2 className="w-3.5 h-3.5" />
-      </button>
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <label className="relative min-w-0 flex-1">
+        <span className="sr-only">Rechercher un cahier</span>
+        <Search
+          size={16}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ui-label-2"
+        />
+        <input
+          ref={ref}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && onClose()}
+          placeholder="Rechercher dans tous les cahiers"
+          enterKeyHint="search"
+          className="h-10 w-full rounded-xl bg-ui-fill/15 pl-9 pr-9 type-callout text-ui-label outline-none placeholder:text-ui-label-2 focus-visible:ring-2 focus-visible:ring-brand-500"
+        />
+        {value ? (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            aria-label="Effacer la recherche"
+            className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ui-label-2"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        ) : null}
+      </label>
+      <ActionButton variant="plain" onClick={onClose} className="px-3">
+        Annuler
+      </ActionButton>
     </div>
   );
 };
 
-const NotebookCard = ({
-  nb,
-  getCoverGradient,
-  folders,
-  onDelete,
-  onTogglePin,
-  onMoveToFolder,
-}) => (
-  <div className="group fade-up">
-    <Link to={`/notebook/${nb.id}`} className="block relative">
-      {nb.pinned && (
-        <span className="absolute top-2 right-2 z-10 bg-brand-600 text-white rounded-full p-1 shadow">
-          <Pin className="w-3 h-3" />
-        </span>
-      )}
-      <div
-        className="relative aspect-[3/4] rounded-md cover-shine shadow-md group-hover:shadow-xl transition-all duration-300 group-hover:-translate-y-1"
-        style={{ background: getCoverGradient(nb.cover) }}
-      >
-        <div className="cover-spine" />
-        <div className="absolute inset-0 p-5 flex flex-col justify-end">
-          <h3 className="text-white font-semibold text-base leading-snug line-clamp-3 drop-shadow">
-            {nb.title}
-          </h3>
-          <p className="text-white/70 text-xs mt-1">
-            {countNotebookPages(nb)} page{countNotebookPages(nb) > 1 ? 's' : ''}
-          </p>
-        </div>
-      </div>
-    </Link>
-    <div className="flex items-start justify-between mt-3 px-1">
-      <div className="min-w-0">
-        <p className="font-medium text-sm truncate">{nb.title}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{formatDate(nb.updatedAt)}</p>
-      </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            className="p-1 rounded-md text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-chrome-800 shrink-0"
-            aria-label="Options"
-          >
-            <MoreVertical className="w-4 h-4" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => onTogglePin(nb.id)}>
-            {nb.pinned ? (
-              <>
-                <PinOff className="w-4 h-4 mr-2" />
-                Retirer le raccourci
-              </>
-            ) : (
-              <>
-                <Pin className="w-4 h-4 mr-2" />
-                Épingler (raccourci)
-              </>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <FolderInput className="w-4 h-4 mr-2" />
-              Déplacer vers…
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuItem onClick={() => onMoveToFolder(nb.id, null)}>
-                Sans dossier
-              </DropdownMenuItem>
-              {folders.map((f) => (
-                <DropdownMenuItem key={f.id} onClick={() => onMoveToFolder(nb.id, f.id)}>
-                  <span
-                    className="w-2.5 h-2.5 rounded-full mr-2 shrink-0"
-                    style={{ background: f.color }}
-                  />
-                  {f.name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => onDelete(nb.id, nb.title)}
-            className="text-red-600 focus:text-red-600"
-          >
-            <Trash2 className="w-4 h-4 mr-2" />
-            Supprimer
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  </div>
-);
-
-const navBtnClass = (active) =>
-  `w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm transition-colors ${
-    active
-      ? 'bg-brand-100 dark:bg-chrome-950 text-brand-700 dark:text-brand-300 font-medium'
-      : 'hover:bg-slate-100 dark:hover:bg-chrome-800'
-  }`;
-
-const LibrarySidebar = ({
-  mainView,
-  setMainView,
-  newCount,
-  studentEnrolled,
-  selectedFolder,
-  setSelectedFolder,
-  trashCount,
-  onNavigate,
-  className = '',
-}) => (
-  <div className={`space-y-1 ${className}`}>
-    <p className="text-xs uppercase tracking-wide font-medium text-slate-500 px-2 mb-2">
-      JokkoNote
-    </p>
-    <button
-      type="button"
-      onClick={() => {
-        setMainView('inbox');
-        onNavigate?.();
-      }}
-      className={`${navBtnClass(mainView === 'inbox')} justify-between`}
-    >
-      <span className="flex items-center gap-2">
-        <Inbox className="w-4 h-4 shrink-0" />
-        Réception
-      </span>
-      {newCount > 0 && (
-        <span className="text-xs bg-red-600 text-white px-1.5 py-0.5 rounded-full font-bold">{newCount}</span>
-      )}
-    </button>
-    {studentEnrolled && (
-      <div className="mt-2 mb-1 px-1">
-        <StudentDeviceCode />
-      </div>
-    )}
-    <DeadlineSidebarLink
-      mainView={mainView}
-      setMainView={setMainView}
-      onNavigate={onNavigate}
-    />
-    <div className="h-px bg-slate-200 dark:bg-chrome-800 my-3" />
-    <p className="text-xs uppercase tracking-wide font-medium text-slate-500 px-2 mb-3">
-      Organisation
-    </p>
-    <button
-      onClick={() => {
-        setMainView('library');
-        setSelectedFolder('all');
-        onNavigate?.();
-      }}
-      className={navBtnClass(mainView === 'library' && selectedFolder === 'all')}
-    >
-      <BookOpen className="w-4 h-4 shrink-0" />
-      Accueil
-    </button>
-    <button
-      onClick={() => {
-        setMainView('library');
-        setSelectedFolder('pinned');
-        onNavigate?.();
-      }}
-      className={navBtnClass(mainView === 'library' && selectedFolder === 'pinned')}
-    >
-      <Pin className="w-4 h-4 shrink-0" />
-      Raccourcis
-    </button>
-    <div className="h-px bg-slate-200 dark:bg-chrome-800 my-3" />
-    <button
-      onClick={() => {
-        setMainView('library');
-        setSelectedFolder('trash');
-        onNavigate?.();
-      }}
-      className={`${navBtnClass(mainView === 'library' && selectedFolder === 'trash')} justify-between`}
-    >
-      <span className="flex items-center gap-2">
-        <Trash className="w-4 h-4 shrink-0" />
-        Corbeille
-      </span>
-      {trashCount > 0 && (
-        <span className="text-xs bg-slate-200 dark:bg-chrome-700 px-1.5 py-0.5 rounded-full">
-          {trashCount}
-        </span>
-      )}
-    </button>
-  </div>
-);
-
 const Library = () => {
   const navigate = useNavigate();
   const pdfInputRef = useRef(null);
-  const { theme, toggleTheme } = useTheme();
+  const scrollerRef = useRef(null);
+  const largeTitleRef = useRef(null);
+
   const {
     session: currentStudent,
     enrolled,
@@ -322,6 +123,8 @@ const Library = () => {
     syncing,
     syncNow,
     logoutStudent,
+    deviceCode,
+    lastSyncAt,
   } = useStudentClass();
   const {
     folders,
@@ -331,81 +134,163 @@ const Library = () => {
     importPdfNotebook,
     deleteNotebook,
     moveNotebookToFolder,
+    updateNotebook,
+    updateNotebookMeta,
     togglePinNotebook,
     addFolder,
+    updateFolder,
     deleteFolder,
+    restoreFolder,
     restoreNotebookFromTrash,
     permanentlyDeleteNotebook,
     restorePageFromTrash,
     permanentlyDeletePage,
     emptyTrash,
   } = useNotes();
-  const [itAdminOpen, setItAdminOpen] = useState(false);
+  const { pendingCount: deadlinePendingCount } = useDeadlineItems();
+
   const [searchParams, setSearchParams] = useSearchParams();
   const viewParam = searchParams.get('view');
   const mainView =
     viewParam === 'reception' ? 'inbox' : viewParam === 'echeances' ? 'deadlines' : 'library';
+  const [selectedFolder, setSelectedFolder] = useState('all');
 
-  const setMainView = (view) => {
-    if (view === 'inbox') setSearchParams({ view: 'reception' }, { replace: true });
-    else if (view === 'deadlines') setSearchParams({ view: 'echeances' }, { replace: true });
-    else setSearchParams({}, { replace: true });
+  const [itAdminOpen, setItAdminOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState(loadSort);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const [newNotebookOpen, setNewNotebookOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderColor, setNewFolderColor] = useState(FOLDER_COLORS[0]);
+  const [renameTarget, setRenameTarget] = useState(null); // { kind, id, name }
+  const [pdfImporting, setPdfImporting] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+
+  /** Rubrique affichée : inbox | deadlines | all | pinned | trash | <id de dossier>. */
+  const view = mainView === 'library' ? selectedFolder : mainView;
+  const currentFolder = folders.find((f) => f.id === selectedFolder) || null;
+  const searching = search.trim().length > 0;
+  const showsNotebookGrid =
+    searching || (mainView === 'library' && selectedFolder !== 'trash');
+
+  const navigateTo = (target) => {
+    setDrawerOpen(false);
+    setSelectMode(false);
+    setSelected(new Set());
+    if (target === 'inbox') setSearchParams({ view: 'reception' }, { replace: true });
+    else if (target === 'deadlines') setSearchParams({ view: 'echeances' }, { replace: true });
+    else {
+      setSearchParams({}, { replace: true });
+      setSelectedFolder(target);
+    }
+    scrollerRef.current?.scrollTo({ top: 0 });
   };
 
-  const [search, setSearch] = useState('');
-  const [selectedFolder, setSelectedFolder] = useState('all');
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [folderDialogOpen, setFolderDialogOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newCover, setNewCover] = useState('cover-blue');
-  const [newTemplate, setNewTemplate] = useState('seyes');
-  const [newFolderName, setNewFolderName] = useState('');
-  const [newFolderColor, setNewFolderColor] = useState(FOLDER_COLORS[0]);
-  const [newFolderIcon, setNewFolderIcon] = useState('folder');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [pdfImporting, setPdfImporting] = useState(false);
+  // Ouverture directe de la création (?action=new), conservée de l'ancienne bibliothèque.
   useEffect(() => {
     if (searchParams.get('action') === 'new') {
-      setDialogOpen(true);
+      setNewNotebookOpen(true);
       const next = {};
       if (searchParams.get('view') === 'reception') next.view = 'reception';
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
 
-  const handleSync = async () => {
-    const { ok, newItems } = await syncNow();
-    if (ok && newItems?.length) {
-      setMainView('inbox');
-    } else if (ok) {
-      toast.success('Boîte à jour');
+  // Si le dossier affiché disparaît (suppression), revenir à Tous les cahiers.
+  useEffect(() => {
+    const special = ['all', 'pinned', 'trash'];
+    if (!special.includes(selectedFolder) && !folders.some((f) => f.id === selectedFolder)) {
+      setSelectedFolder('all');
     }
+  }, [folders, selectedFolder]);
+
+  // Le grand titre se réduit en titre compact dans la barre quand on fait défiler.
+  useEffect(() => {
+    setScrolled(false);
+    const el = largeTitleRef.current;
+    const root = scrollerRef.current;
+    if (!el || !root) return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => setScrolled(!entry.isIntersecting),
+      { root, rootMargin: '-56px 0px 0px 0px', threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [view, searching]);
+
+  /* ── Contenu de la grille ─────────────────────────────────────────────── */
+
+  const sortNotebooks = (list) =>
+    [...list].sort(sort === 'title' ? byTitle : (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const sortedFolders = useMemo(
+    () => (sort === 'title' ? [...folders].sort(byTitle) : folders),
+    [folders, sort]
+  );
+
+  let gridNotebooks = [];
+  if (searching) {
+    const q = search.trim().toLowerCase();
+    gridNotebooks = sortNotebooks(notebooks.filter((n) => n.title.toLowerCase().includes(q)));
+  } else if (selectedFolder === 'all') {
+    gridNotebooks = sortNotebooks(notebooks.filter((n) => !n.folderId));
+  } else if (selectedFolder === 'pinned') {
+    gridNotebooks = sortNotebooks(notebooks.filter((n) => n.pinned));
+  } else if (currentFolder) {
+    gridNotebooks = sortNotebooks(notebooks.filter((n) => n.folderId === currentFolder.id));
+  }
+  const showFolders = !searching && selectedFolder === 'all';
+  const showNewCard = !searching && !selectMode && (selectedFolder === 'all' || Boolean(currentFolder));
+  const trashCount = (trash?.notebooks?.length || 0) + (trash?.pages?.length || 0);
+
+  const viewTitle = searching
+    ? 'Recherche'
+    : view === 'inbox'
+      ? 'Réception'
+      : view === 'deadlines'
+        ? 'Échéances'
+        : view === 'trash'
+          ? 'Corbeille'
+          : view === 'pinned'
+            ? 'Favoris'
+            : currentFolder
+              ? currentFolder.name
+              : 'Tous les cahiers';
+
+  const fromLabel =
+    view === 'pinned' ? 'Favoris' : currentFolder ? currentFolder.name : view === 'all' ? null : viewTitle;
+  const viewSubtitle = searching
+    ? `${plural(gridNotebooks.length, 'résultat', 'résultats')} dans tous les cahiers${fromLabel ? ` · depuis ${fromLabel}` : ''}`
+    : view === 'all'
+      ? `${plural(folders.length, 'dossier', 'dossiers')} · ${plural(gridNotebooks.length, 'cahier', 'cahiers')}`
+      : view === 'trash'
+        ? plural(trashCount, 'élément', 'éléments')
+        : view === 'pinned' || currentFolder
+          ? plural(gridNotebooks.length, 'cahier', 'cahiers')
+          : null;
+
+  /* ── Actions ──────────────────────────────────────────────────────────── */
+
+  const folderIdForNew = currentFolder ? currentFolder.id : null;
+
+  const handleCreateNotebook = ({ title, cover, template }) => {
+    addNotebook(title, cover, template, folderIdForNew);
+    setNewNotebookOpen(false);
+    toast.success('Cahier créé', { description: title });
   };
 
-  const getCoverGradient = (coverId) =>
-    COVER_TEMPLATES.find((c) => c.id === coverId)?.gradient || COVER_TEMPLATES[0].gradient;
-
-  const folderFilter = (nb) => {
-    if (selectedFolder === 'all') return !nb.folderId;
-    if (selectedFolder === 'pinned') return nb.pinned;
-    return nb.folderId === selectedFolder;
+  const handleCreateFolder = (name) => {
+    addFolder(name, newFolderColor, 'folder');
+    toast.success('Dossier créé', { description: name });
   };
-
-  const currentFolder = folders.find((f) => f.id === selectedFolder) || null;
-  const isHomeView = selectedFolder === 'all';
-  const looseNotebooks = notebooks.filter((n) => !n.folderId);
-
-  const filtered = notebooks
-    .filter(folderFilter)
-    .filter((n) => n.title.toLowerCase().includes(search.toLowerCase()));
-
-  const pinnedNotebooks = notebooks.filter((n) => n.pinned);
 
   const handlePdfImport = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-
     setPdfImporting(true);
     const toastId = toast.loading('Import du PDF…', { description: file.name });
     try {
@@ -417,14 +302,10 @@ const Library = () => {
         });
         return;
       }
-      const folderId =
-        selectedFolder !== 'all' && selectedFolder !== 'pinned' && selectedFolder !== 'trash'
-          ? selectedFolder
-          : null;
-      const nb = importPdfNotebook(title, backgrounds, 'cover-paper', folderId);
+      const nb = importPdfNotebook(title, backgrounds, 'cover-paper', folderIdForNew);
       toast.success('PDF importé', {
         id: toastId,
-        description: `${backgrounds.length} page${backgrounds.length > 1 ? 's' : ''} — écrivez par-dessus`,
+        description: `${plural(backgrounds.length, 'page', 'pages')} — écrivez par-dessus`,
       });
       navigate(`/notebook/${nb.id}`);
     } catch (err) {
@@ -434,676 +315,437 @@ const Library = () => {
     }
   };
 
-  const handleCreate = () => {
-    const title = newTitle.trim() || 'Sans titre';
-    const folderId =
-      selectedFolder !== 'all' && selectedFolder !== 'pinned' && selectedFolder !== 'trash'
-        ? selectedFolder
-        : null;
-    addNotebook(title, newCover, newTemplate, folderId);
-    toast.success('Cahier créé', { description: title });
-    setNewTitle('');
-    setNewCover('cover-blue');
-    setNewTemplate('seyes');
-    setDialogOpen(false);
+  const handleDeleteNotebooks = (ids) => {
+    const titles = notebooks.filter((n) => ids.includes(n.id)).map((n) => n.title);
+    ids.forEach((id) => deleteNotebook(id));
+    setSelected(new Set());
+    notifyUndo(
+      ids.length > 1 ? `${ids.length} cahiers déplacés vers la Corbeille` : 'Cahier déplacé vers la Corbeille',
+      {
+        description: ids.length > 1 ? undefined : titles[0],
+        onUndo: () => ids.forEach((id) => restoreNotebookFromTrash(id)),
+      }
+    );
   };
 
-  const handleCreateFolder = () => {
-    const name = newFolderName.trim() || 'Nouveau dossier';
-    addFolder(name, newFolderColor, newFolderIcon);
-    toast.success('Dossier créé', { description: name });
-    setNewFolderName('');
-    setNewFolderColor(FOLDER_COLORS[0]);
-    setNewFolderIcon('folder');
-    setFolderDialogOpen(false);
+  const handleMoveNotebooks = (ids, folderId) => {
+    const previous = notebooks
+      .filter((n) => ids.includes(n.id))
+      .map((n) => ({ id: n.id, folderId: n.folderId ?? null }));
+    ids.forEach((id) => moveNotebookToFolder(id, folderId));
+    setSelected(new Set());
+    const target = folders.find((f) => f.id === folderId);
+    notifyUndo(
+      `${ids.length > 1 ? `${ids.length} cahiers déplacés` : 'Cahier déplacé'} vers ${target ? `« ${target.name} »` : 'Tous les cahiers'}`,
+      { onUndo: () => previous.forEach((p) => moveNotebookToFolder(p.id, p.folderId)) }
+    );
   };
 
-  const handleDelete = (id, title) => {
-    deleteNotebook(id);
-    toast('Cahier déplacé vers la corbeille', { description: title });
+  const selectedIds = [...selected];
+  const allSelectedFavorites =
+    selectedIds.length > 0 &&
+    selectedIds.every((id) => notebooks.find((n) => n.id === id)?.pinned);
+
+  const handleToggleFavoritesForSelection = () => {
+    const pinned = !allSelectedFavorites;
+    selectedIds.forEach((id) => updateNotebookMeta(id, { pinned }));
   };
 
-  const trashCount = (trash?.notebooks?.length || 0) + (trash?.pages?.length || 0);
-  const { pendingCount: deadlinePendingCount, items: deadlineItems } = useDeadlineItems();
-  const hasDeadlines = deadlinePendingCount > 0;
-
-  const handleMove = (notebookId, folderId) => {
-    moveNotebookToFolder(notebookId, folderId);
-    toast('Cahier déplacé');
+  const handleDeleteFolder = (folder) => {
+    const ids = notebooks.filter((n) => n.folderId === folder.id).map((n) => n.id);
+    deleteFolder(folder.id);
+    notifyUndo('Dossier supprimé', {
+      description: ids.length
+        ? `${plural(ids.length, 'cahier déplacé', 'cahiers déplacés')} dans Tous les cahiers`
+        : folder.name,
+      onUndo: () => restoreFolder(folder, ids),
+    });
   };
 
-  const handleTogglePin = (id) => {
-    togglePinNotebook(id);
-    const nb = notebooks.find((n) => n.id === id);
-    toast(nb?.pinned ? 'Raccourci retiré' : 'Épinglé en raccourci');
+  const handleExport = async (nb) => {
+    try {
+      toast.loading('Export PDF…', { id: 'export' });
+      const { exportNotebookToPdf } = await import('../lib/exportNotebookPdf');
+      await exportNotebookToPdf(nb);
+      toast.success('PDF exporté', { id: 'export' });
+    } catch {
+      toast.error("Échec de l'export", { id: 'export' });
+    }
   };
 
-  const cardProps = {
-    getCoverGradient,
+  const handleRename = (name) => {
+    if (!renameTarget || !name) return;
+    if (renameTarget.kind === 'folder') updateFolder(renameTarget.id, { name });
+    else updateNotebook(renameTarget.id, { title: name });
+  };
+
+  const handleSync = async () => {
+    const { ok, newItems } = await syncNow();
+    if (ok && newItems?.length) navigateTo('inbox');
+    else if (ok) toast.success('Réception à jour');
+  };
+
+  const handleSort = (next) => {
+    setSort(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      /* préférence non mémorisée */
+    }
+  };
+
+  const toggleSelect = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelected(new Set());
+  };
+
+  const closeSearch = () => {
+    setSearch('');
+    setSearchOpen(false);
+  };
+
+  const cardActions = {
     folders,
-    onDelete: handleDelete,
-    onTogglePin: handleTogglePin,
-    onMoveToFolder: handleMove,
-  };
-
-  const handleDeleteFolder = (id) => {
-    deleteFolder(id);
-    if (selectedFolder === id) setSelectedFolder('all');
-    toast('Dossier supprimé');
+    onToggleSelect: toggleSelect,
+    onRename: (nb) => setRenameTarget({ kind: 'notebook', id: nb.id, name: nb.title }),
+    onSetCover: (id, cover) => updateNotebookMeta(id, { cover }),
+    onToggleFavorite: (id) => togglePinNotebook(id),
+    onMove: handleMoveNotebooks,
+    onExport: handleExport,
+    onDelete: handleDeleteNotebooks,
   };
 
   const sidebarProps = {
-    mainView,
-    setMainView,
+    view,
+    onNavigate: navigateTo,
+    folders: sortedFolders,
     newCount,
-    studentEnrolled: Boolean(currentStudent && enrolled),
-    selectedFolder,
-    setSelectedFolder,
+    deadlineCount: deadlinePendingCount,
+    showDeadlines: Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines',
     trashCount,
+    onItAdminTap: isNativeApp() ? () => setItAdminOpen(true) : undefined,
+    student: {
+      student: currentStudent,
+      deviceCode,
+      syncing,
+      lastSyncAt,
+      onSync: handleSync,
+      onLogout: logoutStudent,
+      onLogin: () => navigateTo('inbox'),
+    },
   };
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      <OpenNotebookTabBar activeId={null} />
-      <header className="sticky top-0 z-30 backdrop-blur-md bg-white/80 dark:bg-chrome-950/80 border-b border-slate-200 dark:border-chrome-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center gap-2 sm:gap-4">
-          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-            <SheetTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="relative shrink-0 md:hidden"
-                aria-label="Menu organisation"
-              >
-                <PanelLeft className="w-5 h-5" />
-                {deadlinePendingCount > 0 && (
-                  <span
-                    className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-600 rounded-full"
-                    title={`${deadlinePendingCount} travail${deadlinePendingCount > 1 ? 'x' : ''} en cours`}
-                  />
-                )}
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-[min(100vw,280px)] p-4 overflow-y-auto">
-              <SheetHeader className="mb-4 text-left">
-                <SheetTitle>Organisation</SheetTitle>
-              </SheetHeader>
-              <LibrarySidebar
-                {...sidebarProps}
-                onNavigate={() => setMobileNavOpen(false)}
-              />
-            </SheetContent>
-          </Sheet>
-          <Logo
-            size="md"
-            className="shrink-0"
-            onItAdminTap={isNativeApp() ? () => setItAdminOpen(true) : undefined}
-          />
-          <div className="flex-1 min-w-0 max-w-md relative hidden sm:block">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher un cahier..."
-              className="pl-9 bg-slate-100 dark:bg-chrome-900 border-transparent focus-visible:ring-2 focus-visible:ring-brand-500"
-            />
-          </div>
-          <div className="flex items-center gap-1 sm:gap-2 ml-auto shrink-0">
-            {currentStudent && (
-              <>
-                {enrolled && <StudentDeviceCode variant="chip" />}
-                <span className="hidden lg:inline text-xs text-slate-500 max-w-[120px] truncate">
-                  {currentStudent.displayName}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative rounded-full"
-                  onClick={handleSync}
-                  disabled={syncing}
-                  aria-label="Synchroniser"
-                >
-                  <RefreshCw className={`w-5 h-5 ${syncing ? 'animate-spin' : ''}`} />
-                  {newCount > 0 && (
-                    <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-600 rounded-full" />
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={logoutStudent}
-                  className="rounded-full"
-                  aria-label="Déconnexion"
-                >
-                  <LogOut className="w-5 h-5" />
-                </Button>
-              </>
-            )}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={toggleTheme}
-              className="rounded-full"
-              aria-label="Changer le thème"
-            >
-              {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </Button>
-            <SettingsTrigger />
-          </div>
-        </div>
-        <div className="sm:hidden px-4 pb-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher..."
-              className="pl-9 bg-slate-100 dark:bg-chrome-900 border-transparent"
-            />
-          </div>
-        </div>
-        <div className="md:hidden px-4 pb-3 flex gap-2 overflow-x-auto thin-scroll">
-          <button
-            type="button"
-            onClick={() => setMainView('inbox')}
-            className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-              mainView === 'inbox'
-                ? 'bg-brand-600 text-white border-brand-600'
-                : 'bg-white dark:bg-chrome-900 border-slate-200 dark:border-chrome-700'
-            }`}
-          >
-            <Inbox className="w-3.5 h-3.5" />
-            Réception
-              {newCount > 0 && (
-                <span className="bg-red-600 text-white px-1.5 rounded-full text-[10px] font-bold">{newCount}</span>
-              )}
-          </button>
-          {enrolled && hasDeadlines && (
-            <button
-              type="button"
-              onClick={() => setMainView('deadlines')}
-              className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-                mainView === 'deadlines'
-                  ? 'bg-brand-600 text-white border-brand-600'
-                  : 'bg-white dark:bg-chrome-900 border-slate-200 dark:border-chrome-700'
-              }`}
-            >
-              <CalendarClock className="w-3.5 h-3.5" />
-              Échéances
-              {deadlinePendingCount > 0 && (
-                <span className={`px-1.5 rounded-full text-[10px] font-bold ${
-                  mainView === 'deadlines' ? 'bg-white/20 text-white' : 'bg-red-600 text-white'
-                }`}>
-                  {deadlinePendingCount}
-                </span>
-              )}
-            </button>
-          )}
-          {mainView === 'library' && [
-            { id: 'all', label: 'Accueil', icon: BookOpen },
-            { id: 'pinned', label: 'Raccourcis', icon: Pin },
-            { id: 'trash', label: 'Corbeille', icon: Trash },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setSelectedFolder(id)}
-              className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-                selectedFolder === id
-                  ? 'bg-brand-600 text-white border-brand-600'
-                  : 'bg-white dark:bg-chrome-900 border-slate-200 dark:border-chrome-700'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-              {id === 'trash' && trashCount > 0 && (
-                <span className="bg-white/20 px-1 rounded text-[10px]">{trashCount}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      </header>
+  /* ── Rendu ────────────────────────────────────────────────────────────── */
 
-      <div className="flex flex-1 max-w-7xl mx-auto w-full">
-        <aside className="w-52 shrink-0 border-r border-slate-200 dark:border-chrome-800 p-4 hidden md:block overflow-y-auto max-h-[calc(100vh-8rem)]">
+  const renderGrid = () => {
+    const isEmpty = gridNotebooks.length === 0 && (!showFolders || folders.length === 0);
+    return (
+      <>
+        <Grid>
+          {showNewCard ? (
+            <NewCard
+              allowFolder={selectedFolder === 'all'}
+              importing={pdfImporting}
+              onNewNotebook={() => setNewNotebookOpen(true)}
+              onNewFolder={() => {
+                setNewFolderColor(FOLDER_COLORS[0]);
+                setNewFolderOpen(true);
+              }}
+              onImportPdf={() => pdfInputRef.current?.click()}
+            />
+          ) : null}
+          {showFolders
+            ? sortedFolders.map((f) => (
+                <FolderCard
+                  key={f.id}
+                  folder={f}
+                  dimmed={selectMode}
+                  notebookCount={notebooks.filter((n) => n.folderId === f.id).length}
+                  onOpen={navigateTo}
+                  onRename={(folder) => setRenameTarget({ kind: 'folder', id: folder.id, name: folder.name })}
+                  onSetColor={(id, color) => updateFolder(id, { color })}
+                  onDelete={handleDeleteFolder}
+                />
+              ))
+            : null}
+          {gridNotebooks.map((nb) => (
+            <NotebookCard
+              key={nb.id}
+              notebook={nb}
+              selectMode={selectMode}
+              selected={selected.has(nb.id)}
+              {...cardActions}
+            />
+          ))}
+        </Grid>
+        {isEmpty ? (
+          searching ? (
+            <EmptyState icon={Search} title="Aucun cahier trouvé">
+              Aucun titre ne contient « {search.trim()} ».
+            </EmptyState>
+          ) : view === 'pinned' ? (
+            <EmptyState icon={Star} title="Aucun favori">
+              Ajoutez un cahier aux favoris depuis son menu pour le retrouver ici.
+            </EmptyState>
+          ) : currentFolder ? (
+            <EmptyState icon={Folder} title="Ce dossier est vide">
+              Touchez Nouveau pour y créer un cahier ou importer un PDF.
+            </EmptyState>
+          ) : (
+            <EmptyState icon={BookOpen} title="Aucun cahier pour l’instant">
+              Touchez Nouveau pour créer votre premier cahier ou importer un PDF.
+            </EmptyState>
+          )
+        ) : null}
+      </>
+    );
+  };
+
+  const renderContent = () => {
+    if (showsNotebookGrid) return renderGrid();
+    if (view === 'trash') {
+      return (
+        <TrashView
+          trash={trash}
+          trashCount={trashCount}
+          restoreNotebookFromTrash={restoreNotebookFromTrash}
+          permanentlyDeleteNotebook={permanentlyDeleteNotebook}
+          restorePageFromTrash={restorePageFromTrash}
+          permanentlyDeletePage={permanentlyDeletePage}
+        />
+      );
+    }
+    if (view === 'inbox') {
+      if (!currentStudent) return <StudentLogin />;
+      if (!enrolled) return <StudentWaiting />;
+      return (
+        <div className="-mx-4 flex min-h-0 flex-1 flex-col sm:-mx-6">
+          <StudentInbox />
+        </div>
+      );
+    }
+    if (view === 'deadlines') return enrolled ? <DeadlineView /> : <StudentWaiting />;
+    return null;
+  };
+
+  const sidebarBadge = newCount > 0 || deadlinePendingCount > 0;
+  const canSelect = showsNotebookGrid && gridNotebooks.length > 0;
+
+  return (
+    <div className="flex h-dvh flex-col bg-ui-canvas text-ui-label [.tablet-shell_&]:h-auto [.tablet-shell_&]:min-h-0 [.tablet-shell_&]:flex-1">
+      <OpenNotebookTabBar activeId={null} />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={handlePdfImport}
+      />
+
+      <div className="relative flex min-h-0 flex-1">
+        {/* Paysage : barre latérale fixe */}
+        <aside className="hidden w-64 shrink-0 border-r border-ui-separator/70 bg-[hsl(var(--ui-panel))] lg:block">
           <LibrarySidebar {...sidebarProps} />
         </aside>
 
-        <main className="flex-1 px-4 sm:px-6 py-6 sm:py-10 min-w-0 flex flex-col min-h-0">
-          {currentStudent && enrolled && mainView === 'library' && (
-            <div className="mb-4 md:hidden">
-              <StudentDeviceCode />
-            </div>
-          )}
-          {mainView === 'inbox' ? (
-            !currentStudent ? (
-              <StudentLogin />
-            ) : !enrolled ? (
-              <StudentWaiting />
-            ) : (
-              <div className="flex flex-col flex-1 min-h-0 -mx-4 sm:-mx-6 -my-6 sm:-my-10">
-                <StudentInbox />
-              </div>
-            )
-          ) : mainView === 'deadlines' ? (
-            enrolled ? (
-              <DeadlineView />
-            ) : (
-              <StudentWaiting />
-            )
-          ) : selectedFolder === 'trash' ? (
-            <>
-              <div className="flex items-end justify-between mb-8 gap-4 flex-wrap">
-                <div>
-                  <h1 className="text-3xl font-semibold tracking-tight">Corbeille</h1>
-                  <p className="text-slate-500 dark:text-slate-400 mt-1">
-                    {trashCount} élément{trashCount > 1 ? 's' : ''}
-                  </p>
-                </div>
-                {trashCount > 0 && (
-                  <Button
-                    variant="outline"
-                    className="text-red-600 border-red-200 hover:bg-red-50"
-                    onClick={() => {
-                      emptyTrash();
-                      toast('Corbeille vidée');
-                    }}
-                  >
-                    <Trash2 className="w-4 h-4 mr-2" />
-                    Vider la corbeille
-                  </Button>
-                )}
-              </div>
-              {trashCount === 0 ? (
-                <div className="flex flex-col items-center justify-center py-24 text-center">
-                  <Trash className="w-12 h-12 text-slate-300 mb-4" />
-                  <h3 className="font-medium text-lg">Corbeille vide</h3>
-                  <p className="text-slate-500 dark:text-slate-400 mt-1">
-                    Les cahiers et pages supprimés apparaîtront ici.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-10">
-                  {(trash?.notebooks?.length || 0) > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">
-                        Cahiers
-                      </h2>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {trash.notebooks.map((nb) => (
-                          <div
-                            key={nb.id}
-                            className="flex items-center justify-between p-4 rounded-lg border border-slate-200 dark:border-chrome-800 bg-white dark:bg-chrome-900"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium truncate">{nb.title}</p>
-                              <p className="text-xs text-slate-500">
-                                Supprimé {formatDate(nb.deletedAt)}
-                              </p>
-                            </div>
-                            <div className="flex gap-1 shrink-0 ml-2">
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => {
-                                  restoreNotebookFromTrash(nb.id);
-                                  toast.success('Cahier restauré', { description: nb.title });
-                                }}
-                                aria-label="Restaurer"
-                              >
-                                <ArchiveRestore className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="text-red-600 hover:text-red-700"
-                                onClick={() => {
-                                  permanentlyDeleteNotebook(nb.id);
-                                  toast('Cahier supprimé définitivement');
-                                }}
-                                aria-label="Supprimer définitivement"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-                  {(trash?.pages?.length || 0) > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">
-                        Pages
-                      </h2>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {trash.pages.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className="flex items-center justify-between p-4 rounded-lg border border-slate-200 dark:border-chrome-800 bg-white dark:bg-chrome-900"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium truncate">{entry.notebookTitle}</p>
-                              <p className="text-xs text-slate-500">
-                                Page · supprimée {formatDate(entry.deletedAt)}
-                              </p>
-                            </div>
-                            <div className="flex gap-1 shrink-0 ml-2">
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => {
-                                  restorePageFromTrash(entry.id);
-                                  toast.success('Page restaurée');
-                                }}
-                                aria-label="Restaurer"
-                              >
-                                <ArchiveRestore className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="text-red-600 hover:text-red-700"
-                                onClick={() => {
-                                  permanentlyDeletePage(entry.id);
-                                  toast('Page supprimée définitivement');
-                                }}
-                                aria-label="Supprimer définitivement"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-          <>
-          <div className="flex items-end justify-between mb-8 gap-4 flex-wrap">
-            <div className="min-w-0">
-              {currentFolder && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedFolder('all')}
-                  className="flex items-center gap-1 text-sm text-brand-600 dark:text-brand-400 mb-2 hover:underline"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  Ma bibliothèque
-                </button>
-              )}
-              <h1 className="text-3xl font-semibold tracking-tight truncate">
-                {currentFolder
-                  ? currentFolder.name
-                  : selectedFolder === 'pinned'
-                    ? 'Raccourcis'
-                    : 'Ma bibliothèque'}
-              </h1>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">
-                {currentFolder
-                  ? `${filtered.length} cahier${filtered.length > 1 ? 's' : ''} dans ce dossier`
-                  : isHomeView
-                    ? `${folders.length} dossier${folders.length > 1 ? 's' : ''} · ${looseNotebooks.length} cahier${looseNotebooks.length > 1 ? 's' : ''} sans dossier`
-                    : `${filtered.length} cahier${filtered.length > 1 ? 's' : ''}`}
-              </p>
-            </div>
+        {/* Portrait : barre latérale par-dessus la grille */}
+        <SidebarDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <LibrarySidebar {...sidebarProps} />
+        </SidebarDrawer>
 
-            <input
-              ref={pdfInputRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="hidden"
-              onChange={handlePdfImport}
-            />
-            <Button
-              variant="outline"
-              className="rounded-full px-5 h-11 gap-2"
-              disabled={pdfImporting}
-              onClick={() => pdfInputRef.current?.click()}
-            >
-              <FileUp className="w-4 h-4" />
-              Importer PDF
-            </Button>
-            {isHomeView && (
-              <Dialog open={folderDialogOpen} onOpenChange={setFolderDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="outline" className="rounded-full px-5 h-11 gap-2">
-                    <FolderPlus className="w-4 h-4" />
-                    Nouveau dossier
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="sm:max-w-sm">
-                  <DialogHeader>
-                    <DialogTitle>Nouveau dossier</DialogTitle>
-                  </DialogHeader>
-                  <div className="space-y-4 py-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="folder-name">Nom</Label>
-                      <Input
-                        id="folder-name"
-                        value={newFolderName}
-                        onChange={(e) => setNewFolderName(e.target.value)}
-                        placeholder="Mon dossier"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Icône</Label>
-                      <div className="flex gap-2">
-                        {FOLDER_ICONS.map(({ id, label }) => {
-                          const Icon = id === 'bag' ? Backpack : Folder;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => setNewFolderIcon(id)}
-                              className={`flex-1 flex flex-col items-center gap-1.5 py-3 rounded-lg border-2 transition-all ${
-                                newFolderIcon === id
-                                  ? 'border-brand-600 bg-brand-50 dark:bg-brand-950/30'
-                                  : 'border-slate-200 dark:border-chrome-700 hover:border-slate-300'
-                              }`}
-                            >
-                              <Icon className="w-6 h-6" />
-                              <span className="text-xs">{label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Couleur</Label>
-                      <div className="flex flex-wrap gap-2">
-                        {FOLDER_COLORS.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => setNewFolderColor(c)}
-                            className={`w-8 h-8 rounded-md border-2 transition-transform ${
-                              newFolderColor === c
-                                ? 'border-slate-900 dark:border-white scale-110'
-                                : 'border-transparent'
-                            }`}
-                            style={{ background: c }}
-                            aria-label={`Couleur ${c}`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <DialogFooter>
-                    <Button variant="ghost" onClick={() => setFolderDialogOpen(false)}>
-                      Annuler
-                    </Button>
-                    <Button onClick={handleCreateFolder} className="bg-brand-600 hover:bg-brand-700 text-white">
-                      Créer
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
+        <div ref={scrollerRef} className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          {/* Barre du haut : translucide, la grille défile dessous. */}
+          <header
+            className={cn(
+              'material-bar sticky top-0 z-30 flex h-14 items-center gap-1 px-2 transition-shadow duration-200',
+              scrolled && 'shadow-[0_0.5px_0_hsl(var(--ui-separator))]'
             )}
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="bg-brand-600 hover:bg-brand-700 text-white rounded-full px-5 h-11 gap-2">
-                  <Plus className="w-4 h-4" />
-                  Nouveau cahier
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-lg max-h-[90dvh] flex flex-col gap-0 p-0 overflow-hidden">
-                <DialogHeader className="px-6 pt-6 pb-2 shrink-0">
-                  <DialogTitle>Créer un nouveau cahier</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-5 px-6 py-2 overflow-y-auto flex-1 min-h-0 thin-scroll">
-                  <div className="space-y-2">
-                    <Label htmlFor="nb-title">Titre</Label>
-                    <Input
-                      id="nb-title"
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      placeholder="Mon cahier"
-                      autoFocus
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Couverture</Label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {COVER_TEMPLATES.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setNewCover(c.id)}
-                          className={`h-14 sm:h-16 rounded-md cover-shine border-2 transition-all ${
-                            newCover === c.id
-                              ? 'border-brand-600 scale-105'
-                              : 'border-transparent hover:border-slate-300 dark:hover:border-slate-700'
-                          }`}
-                          style={{ background: c.gradient }}
-                          aria-label={c.name}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Modèle de page</Label>
-                    <p className="text-xs text-slate-500">
-                      Seyès, quadrillé, millimétré, musique…
-                    </p>
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                      {PAGE_TEMPLATES.map((t) => (
-                        <PageTemplatePreview
-                          key={t.id}
-                          template={t}
-                          selected={newTemplate === t.id}
-                          onClick={() => setNewTemplate(t.id)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <DialogFooter className="px-6 py-4 shrink-0 border-t border-slate-200 dark:border-chrome-800 bg-background">
-                  <Button variant="ghost" onClick={() => setDialogOpen(false)}>
-                    Annuler
-                  </Button>
-                  <Button onClick={handleCreate} className="bg-brand-600 hover:bg-brand-700 text-white">
-                    Créer
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
+          >
+            <IconButton
+              icon={PanelLeft}
+              label="Afficher la barre latérale"
+              badge={sidebarBadge}
+              className="lg:hidden"
+              onClick={() => setDrawerOpen(true)}
+            />
+            {currentFolder && mainView === 'library' && !searchOpen ? (
+              <IconButton icon={ChevronLeft} label="Revenir à Tous les cahiers" onClick={() => navigateTo('all')} />
+            ) : null}
 
-          {isHomeView && !search && folders.length > 0 && (
-            <section className="mb-10">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">
-                Dossiers
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-6 gap-y-8">
-                {folders.map((f) => (
-                  <FolderCard
-                    key={f.id}
-                    folder={f}
-                    notebookCount={notebooks.filter((n) => n.folderId === f.id).length}
-                    onOpen={(id) => setSelectedFolder(id)}
-                    onDelete={handleDeleteFolder}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {isHomeView && !search && folders.length === 0 && (
-            <section className="mb-10">
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-chrome-700 p-8 text-center">
-                <FolderPlus className="w-8 h-8 mx-auto text-slate-400 mb-3" />
-                <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
-                  Organisez vos cahiers en dossiers (dossier ou sac à dos, couleur au choix).
-                </p>
-                <Button
-                  variant="outline"
-                  className="gap-2"
-                  onClick={() => setFolderDialogOpen(true)}
+            {searchOpen ? (
+              <SearchField value={search} onChange={setSearch} onClose={closeSearch} />
+            ) : (
+              <>
+                <p
+                  className={cn(
+                    'pointer-events-none absolute left-1/2 max-w-[40%] -translate-x-1/2 truncate type-headline transition-opacity duration-200',
+                    scrolled ? 'opacity-100' : 'opacity-0'
+                  )}
+                  aria-hidden={!scrolled}
                 >
-                  <FolderPlus className="w-4 h-4" />
-                  Créer un dossier
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {selectedFolder === 'all' && pinnedNotebooks.length > 0 && !search && (
-            <section className="mb-10">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4 flex items-center gap-2">
-                <Pin className="w-4 h-4" />
-                Raccourcis
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-6 gap-y-10">
-                {pinnedNotebooks.map((nb) => (
-                  <NotebookCard key={nb.id} nb={nb} {...cardProps} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24 text-center">
-              <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-chrome-900 flex items-center justify-center mb-4">
-                {currentFolder ? (
-                  currentFolder.icon === 'bag' ? (
-                    <Backpack className="w-7 h-7 text-slate-400" />
+                  {viewTitle}
+                </p>
+                <div className="ml-auto flex items-center gap-0.5">
+                  {selectMode ? (
+                    <>
+                      <ActionButton
+                        variant="plain"
+                        className="px-3"
+                        onClick={() => setSelected(new Set(gridNotebooks.map((n) => n.id)))}
+                      >
+                        Tout sélectionner
+                      </ActionButton>
+                      <ActionButton variant="plain" icon={Check} className="px-3 font-bold" onClick={exitSelectMode}>
+                        OK
+                      </ActionButton>
+                    </>
                   ) : (
-                    <Folder className="w-7 h-7 text-slate-400" />
-                  )
-                ) : (
-                  <BookOpen className="w-7 h-7 text-slate-400" />
-                )}
+                    <>
+                      <IconButton icon={Search} label="Rechercher" onClick={() => setSearchOpen(true)} />
+                      {showsNotebookGrid ? (
+                        <Menu>
+                          <MenuTrigger asChild>
+                            <IconButton icon={ArrowUpDown} label="Trier" />
+                          </MenuTrigger>
+                          <MenuContent align="end" className="w-[15rem]">
+                            <MenuHeader>Trier par</MenuHeader>
+                            {SORTS.map((s) => (
+                              <MenuItem
+                                key={s.id}
+                                icon={sort === s.id ? Check : undefined}
+                                className={sort === s.id ? 'font-semibold' : 'pl-10'}
+                                onSelect={() => handleSort(s.id)}
+                              >
+                                {s.label}
+                              </MenuItem>
+                            ))}
+                          </MenuContent>
+                        </Menu>
+                      ) : null}
+                      {canSelect ? (
+                        <ActionButton variant="plain" className="px-3" onClick={() => setSelectMode(true)}>
+                          Sélectionner
+                        </ActionButton>
+                      ) : null}
+                      {view === 'trash' && trashCount > 0 ? (
+                        <ActionButton
+                          variant="plain"
+                          icon={Trash2}
+                          className="px-3 text-ui-destructive dark:text-ui-destructive"
+                          onClick={() => setEmptyTrashOpen(true)}
+                        >
+                          Vider la corbeille
+                        </ActionButton>
+                      ) : null}
+                      <SettingsTrigger />
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </header>
+
+          <main className="flex min-h-0 flex-col px-4 pb-32 pt-2 sm:px-6">
+            {view === 'inbox' && !searching ? null : (
+              <div ref={largeTitleRef} className="mb-6 mt-2">
+                <h1 className="type-large-title text-balance">{viewTitle}</h1>
+                {viewSubtitle ? <p className="mt-1 type-callout text-ui-label-2">{viewSubtitle}</p> : null}
               </div>
-              <h3 className="font-medium text-lg">
-                {currentFolder ? 'Dossier vide' : 'Aucun cahier'}
-              </h3>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">
-                {currentFolder
-                  ? 'Créez un cahier dans ce dossier pour commencer.'
-                  : 'Créez votre premier cahier ou importez un PDF.'}
-              </p>
-            </div>
-          ) : (
-            <>
-              {isHomeView && !search && (
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">
-                  Cahiers
-                </h2>
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-6 gap-y-10">
-                {filtered.map((nb) => (
-                  <NotebookCard key={nb.id} nb={nb} {...cardProps} />
-                ))}
-              </div>
-            </>
-          )}
-          </>
-          )}
-        </main>
+            )}
+            {renderContent()}
+          </main>
+        </div>
       </div>
+
+      <SelectionBar
+        visible={selectMode}
+        count={selected.size}
+        allFavorites={allSelectedFavorites}
+        folders={sortedFolders}
+        onMove={(folderId) => handleMoveNotebooks(selectedIds, folderId)}
+        onToggleFavorites={handleToggleFavoritesForSelection}
+        onDelete={() => handleDeleteNotebooks(selectedIds)}
+      />
+
+      <NewNotebookSheet
+        open={newNotebookOpen}
+        onOpenChange={setNewNotebookOpen}
+        onCreate={handleCreateNotebook}
+        folderName={currentFolder?.name}
+      />
+
+      <TextPromptDialog
+        open={newFolderOpen}
+        onOpenChange={setNewFolderOpen}
+        title="Nouveau dossier"
+        label="Nom"
+        placeholder="Nouveau dossier"
+        fallback="Nouveau dossier"
+        confirmLabel="Créer"
+        onConfirm={handleCreateFolder}
+      >
+        <fieldset className="mt-4">
+          <legend className="mb-1.5 type-footnote text-ui-label-2">Couleur</legend>
+          <div className="grid grid-cols-4 gap-0.5" role="radiogroup" aria-label="Couleur du dossier">
+            {FOLDER_SWATCHES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={newFolderColor === c.color}
+                aria-label={c.name}
+                onClick={() => setNewFolderColor(c.color)}
+                className="flex h-11 w-full items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <span
+                  className={cn(
+                    'h-7 w-7 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
+                    newFolderColor === c.color &&
+                      'ring-2 ring-brand-500 ring-offset-2 ring-offset-[hsl(var(--ui-panel))]'
+                  )}
+                  style={{ background: c.color }}
+                />
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      </TextPromptDialog>
+
+      <TextPromptDialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(open) => !open && setRenameTarget(null)}
+        title={renameTarget?.kind === 'folder' ? 'Renommer le dossier' : 'Renommer le cahier'}
+        label="Nom"
+        initialValue={renameTarget?.name || ''}
+        fallback={renameTarget?.name}
+        confirmLabel="Renommer"
+        onConfirm={handleRename}
+      />
+
+      <ConfirmDialog
+        open={emptyTrashOpen}
+        onOpenChange={setEmptyTrashOpen}
+        title={`Supprimer définitivement ${[
+          trash?.notebooks?.length ? plural(trash.notebooks.length, 'cahier', 'cahiers') : null,
+          trash?.pages?.length ? plural(trash.pages.length, 'page', 'pages') : null,
+        ]
+          .filter(Boolean)
+          .join(' et ')} ?`}
+        confirmLabel="Vider la corbeille"
+        onConfirm={() => {
+          emptyTrash();
+          toast('Corbeille vidée');
+        }}
+      />
+
       <TabletItAdminDialog open={itAdminOpen} onOpenChange={setItAdminOpen} />
     </div>
   );

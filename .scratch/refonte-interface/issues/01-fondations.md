@@ -1,6 +1,6 @@
 # Lot 1 : Fondations
 
-Status: in-review
+Status: done
 Spec : `../spec.md`, section 1
 
 ## Objectif

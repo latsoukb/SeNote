@@ -1,0 +1,207 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import {
+  CalendarClock,
+  Copy,
+  Folder,
+  Inbox,
+  Library as LibraryIcon,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
+import Logo from '../Logo';
+import Icon from '../ui/icon';
+import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
+import { formatRelativeDate } from './LibraryCards';
+
+/** Ligne de la barre latérale : 44 px, pastille d'accent quand elle est active. */
+const SidebarRow = React.forwardRef(
+  ({ icon, iconStyle, label, active, badge, count, onClick, className, children, ...props }, ref) => (
+    <motion.button
+      ref={ref}
+      type="button"
+      whileTap={{ scale: PRESS_SCALE + 0.03 }}
+      transition={SPRING_PRESS}
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'flex min-h-11 w-full select-none items-center gap-3 rounded-xl px-3 text-left type-callout outline-none',
+        'transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-brand-500',
+        active
+          ? 'bg-brand-500/15 font-semibold text-brand-700 dark:bg-brand-400/20 dark:text-brand-200'
+          : 'text-ui-label active:bg-ui-fill/15 [@media(hover:hover)]:hover:bg-ui-fill/10',
+        className
+      )}
+      {...props}
+    >
+      {children || (
+        <>
+          <Icon icon={icon} size="bar" style={iconStyle} className={active ? '' : 'text-ui-label-2'} />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {badge ? (
+            <span className="min-w-6 rounded-full bg-ui-destructive px-1.5 text-center type-caption font-bold leading-5 text-white">
+              {badge}
+            </span>
+          ) : count ? (
+            <span className="type-footnote tabular-nums text-ui-label-2">{count}</span>
+          ) : null}
+        </>
+      )}
+    </motion.button>
+  )
+);
+SidebarRow.displayName = 'SidebarRow';
+
+const GroupTitle = ({ children }) => (
+  <p className="px-3 pb-1 pt-5 type-footnote font-semibold text-ui-label-2">{children}</p>
+);
+
+const initials = (name = '') =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('') || '?';
+
+/**
+ * Bloc de l'élève (bas de la barre latérale) : le seul endroit où le code
+ * appareil apparaît dans la bibliothèque (spec section 2).
+ */
+const StudentBlock = ({ student, deviceCode, syncing, lastSyncAt, onSync, onLogout, onLogin }) => {
+  if (!student) {
+    return <SidebarRow icon={LogIn} label="Rejoindre ma classe" onClick={onLogin} />;
+  }
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(deviceCode);
+      toast.success('Code copié', { description: deviceCode });
+    } catch {
+      toast.error('Copie impossible', { description: `Code : ${deviceCode}` });
+    }
+  };
+
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <SidebarRow aria-label={`Compte de ${student.displayName}`}>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ui-fill/20 type-caption font-semibold text-ui-label">
+            {initials(student.displayName)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate type-callout font-medium text-ui-label">
+              {student.displayName}
+            </span>
+            <span className="block truncate type-caption text-ui-label-2">
+              {syncing ? 'Synchronisation…' : `Code ${deviceCode}`}
+            </span>
+          </span>
+        </SidebarRow>
+      </MenuTrigger>
+      <MenuContent side="top" align="start" className="w-[16rem]">
+        <MenuHeader className="pb-0">Code de cette tablette</MenuHeader>
+        <p className="px-3 pb-1 font-mono text-2xl font-semibold tracking-[0.18em] text-ui-label">
+          {deviceCode}
+        </p>
+        <MenuItem icon={Copy} onSelect={copyCode}>
+          Copier le code
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem icon={RefreshCw} disabled={syncing} onSelect={onSync}>
+          <span className="block">Synchroniser</span>
+          <span className="block type-caption text-ui-label-2">
+            {lastSyncAt ? `Dernière synchro ${formatRelativeDate(lastSyncAt)}` : 'Jamais synchronisé'}
+          </span>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem icon={LogOut} onSelect={onLogout}>
+          Se déconnecter
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+};
+
+/**
+ * Barre latérale de la bibliothèque (spec section 2) :
+ * Ma classe · Mes cahiers (dont les dossiers) · élève · Corbeille.
+ */
+const LibrarySidebar = ({
+  view,
+  onNavigate,
+  folders,
+  newCount,
+  deadlineCount,
+  showDeadlines,
+  trashCount,
+  student,
+  onItAdminTap,
+}) => (
+  <nav className="flex h-full min-h-0 flex-col" aria-label="Bibliothèque">
+    <div className="flex h-14 shrink-0 items-center px-5">
+      <Logo size="sm" onItAdminTap={onItAdminTap} />
+    </div>
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <GroupTitle>Ma classe</GroupTitle>
+      <SidebarRow
+        icon={Inbox}
+        label="Réception"
+        badge={newCount > 0 ? newCount : null}
+        active={view === 'inbox'}
+        onClick={() => onNavigate('inbox')}
+      />
+      {showDeadlines ? (
+        <SidebarRow
+          icon={CalendarClock}
+          label="Échéances"
+          badge={deadlineCount > 0 ? deadlineCount : null}
+          active={view === 'deadlines'}
+          onClick={() => onNavigate('deadlines')}
+        />
+      ) : null}
+
+      <GroupTitle>Mes cahiers</GroupTitle>
+      <SidebarRow
+        icon={LibraryIcon}
+        label="Tous les cahiers"
+        active={view === 'all'}
+        onClick={() => onNavigate('all')}
+      />
+      <SidebarRow
+        icon={Star}
+        label="Favoris"
+        active={view === 'pinned'}
+        onClick={() => onNavigate('pinned')}
+      />
+      {folders.map((f) => (
+        <SidebarRow
+          key={f.id}
+          icon={Folder}
+          iconStyle={{ color: f.color, fill: `${f.color}33` }}
+          label={f.name}
+          active={view === f.id}
+          onClick={() => onNavigate(f.id)}
+        />
+      ))}
+    </div>
+    <div className="shrink-0 space-y-0.5 border-t border-ui-separator/70 px-3 py-2">
+      <StudentBlock {...student} />
+      <SidebarRow
+        icon={Trash2}
+        label="Corbeille"
+        count={trashCount > 0 ? trashCount : null}
+        active={view === 'trash'}
+        onClick={() => onNavigate('trash')}
+      />
+    </div>
+  </nav>
+);
+
+export default LibrarySidebar;
