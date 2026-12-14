@@ -431,6 +431,8 @@ export const NotesProvider = ({ children }) => {
         notebookTitle: nb.title,
         sectionTitle: section.title,
         page: { ...page },
+        // Position d'origine : « Annuler » remet la page à sa place.
+        index: section.pages.findIndex((p) => p.id === pageId),
         deletedAt: Date.now(),
       };
       return prev.map((n) =>
@@ -467,10 +469,15 @@ export const NotesProvider = ({ children }) => {
               ? entry.sectionId
               : n.sections?.[0]?.id;
           if (!sectionId) return n;
-          return mapSection(n, sectionId, (s) => ({
-            ...s,
-            pages: [...s.pages, entry.page],
-          }));
+          return mapSection(n, sectionId, (s) => {
+            const pages = [...s.pages];
+            const at =
+              sectionId === entry.sectionId && Number.isInteger(entry.index)
+                ? Math.min(Math.max(entry.index, 0), pages.length)
+                : pages.length;
+            pages.splice(at, 0, entry.page);
+            return { ...s, pages };
+          });
         })
       );
     }

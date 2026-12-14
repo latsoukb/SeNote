@@ -1,6 +1,6 @@
 # Lot 5 : Navigation entre les pages
 
-Status: ready-for-agent
+Status: in-review
 Blocked by: 03
 Spec : `../spec.md`, section 5. ADR : `docs/adr/0001-tablette-une-page-a-la-fois.md`
 
@@ -26,3 +26,9 @@ Spec : `../spec.md`, section 5. ADR : `docs/adr/0001-tablette-une-page-a-la-fois
 - Sur la tablette, on peut parcourir un cahier de 20 pages au doigt sans plantage, et la mémoire reste stable.
 - Le stylet n'est jamais pris pour un geste de changement de page.
 - Une animation lancée peut toujours être rattrapée en cours de route.
+
+## Avancement (2026-12-14)
+
+- **Fait** : étape 2 (panneau des pages flottant, menu par appui long, Annuler qui remet la page à sa place) et étape 4 (le web garde le défilement continu).
+- **Fait** : étape 1, le prototype jetable, disponible à `/prototype-tourner-page` en développement seulement. Sa logique a été vérifiée dans Chrome : un glissement rapide tourne la page, un glissement lent revient en place, et la première page résiste.
+- **En attente** : l'essai du prototype sur la vraie tablette, puis la validation des réglages par l'utilisateur. L'étape 3 (intégration dans `NativeSinglePageView`) ne commence qu'après.
