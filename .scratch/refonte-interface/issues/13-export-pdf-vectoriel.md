@@ -1,6 +1,6 @@
 # Export PDF vectoriel et net
 
-Status: needs-triage
+Status: in-progress (voir .scratch/export-pdf)
 Priorité : haute
 Type : correction hors refonte (signalée le 2026-12-14). C'est le document que l'élève envoie à son professeur.
 
