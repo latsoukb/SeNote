@@ -129,6 +129,10 @@ export const drawPageToCanvas = async (ctx, page, destW, destH, { forExport = fa
   const sx = destW / PAGE_W;
   const sy = destH / PAGE_H;
   const templateId = page?.template || 'seyes';
+  // Réduction de l'image du modèle : lissage de qualité, sinon les traits fins
+  // (marge rouge, lignes du Seyès) disparaissent dans les petits aperçus.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   if (forExport) {
     drawTemplateOnCanvas(ctx, templateId, destW, destH);

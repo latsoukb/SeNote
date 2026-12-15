@@ -535,6 +535,7 @@ const NotebookEditor = () => {
               page={currentPage}
               prevPage={pages[currentPageIdx - 1]}
               nextPage={pages[currentPageIdx + 1]}
+              pages={pages}
               pageIndex={currentPageIdx}
               pageCount={pages.length}
               onTurnPage={handlePageChange}

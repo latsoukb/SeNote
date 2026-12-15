@@ -15,7 +15,7 @@ import {
 import PageSheet from './PageSheet';
 import { MAX_ZOOM } from './NoteCanvas';
 import { clampDezoomOffset, pinchDistance, scaleAbout, sceneOffsetLimits, wheelZoomFactor } from '../lib/zoomRange';
-import { isPenSessionActive } from '../lib/pointerInput';
+import { canDrawWithPointer, isPenSessionActive } from '../lib/pointerInput';
 
 const RATIO = PAGE_H / PAGE_W;
 const NO_PAN = { x: 0, y: 0 };
@@ -30,9 +30,40 @@ const PADDING = 8;
 /** Mouvement minimal du doigt avant de considérer que c'est un geste (px). */
 const SLOP = 10;
 
+/* ── Bande de pages sous 100 % (ticket .scratch/zoom-scene/03) ── */
+/** Espace entre deux pages de la bande, en part de la largeur d'une page (grandit avec elle). */
+const STRIP_GAP = 0.05;
+/** Les voisines apparaissent entre 100 % et 100 % − STRIP_FADE. */
+const STRIP_FADE = 0.1;
+/** Pages voisines au plus de chaque côté (aperçus légers ; une seule page vivante). */
+const STRIP_MAX = 8;
+/** Freinage de l'élan, par milliseconde (comme le défilement d'iOS). */
+const GLIDE_DECEL = 0.998;
+/** En dessous de ce zoom, la bande remplace la tourne. */
+const STRIP_BELOW = 1 - 0.005;
+const pointerInit = (e) => ({
+  pointerId: e.pointerId,
+  pointerType: e.pointerType,
+  isPrimary: e.isPrimary,
+  clientX: e.clientX,
+  clientY: e.clientY,
+  screenX: e.screenX,
+  screenY: e.screenY,
+  pressure: e.pressure,
+  tiltX: e.tiltX,
+  tiltY: e.tiltY,
+  width: e.width,
+  height: e.height,
+  button: e.button,
+  buttons: e.buttons,
+  bubbles: true,
+  cancelable: true,
+  composed: true,
+});
+
 /**
  * Image fixe d'une page voisine, affichée seulement pendant le geste : une
- * seule page reste vraiment chargée (ADR 0001). Rendu à 1x pour limiter la mémoire.
+ * seule page reste vraiment chargée (ADR 0001). Résolution plafonnée pour limiter la mémoire.
  * `verso` : le dos de la page, l'encre se devine à travers le papier.
  */
 const PageSnapshot = ({ page, width, height, verso = false, className = '' }) => {
@@ -58,11 +89,14 @@ const PageSnapshot = ({ page, width, height, verso = false, className = '' }) =>
       cancelled = true;
     };
   }, [page, width, height, verso]);
+  // Densité de l'écran (aperçus nets dans la bande), plafonnée pour la mémoire.
+  const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+  const res = Math.min(dpr, SNAPSHOT_MAX / Math.max(1, width));
   return (
     <canvas
       ref={ref}
-      width={Math.round(width * Math.min(1, SNAPSHOT_MAX / Math.max(1, width)))}
-      height={Math.round(height * Math.min(1, SNAPSHOT_MAX / Math.max(1, width)))}
+      width={Math.round(width * res)}
+      height={Math.round(height * res)}
       className={`block bg-white ${className}`}
       style={{ width, height }}
     />
@@ -100,6 +134,8 @@ const NativeSinglePageView = ({
   page,
   prevPage,
   nextPage,
+  /** Toutes les pages de la section : voisines de la bande sous 100 %. */
+  pages = [],
   pageIndex,
   pageCount,
   onTurnPage,
@@ -167,15 +203,25 @@ const NativeSinglePageView = ({
     const h = w * RATIO;
     const bl = (stage.w - w) / 2;
     const bt = PADDING + (fullH - h) / 2;
-    return {
-      pageW: w,
-      pageH: h,
-      baseLeft: bl,
-      baseTop: bt,
-      limits: sceneOffsetLimits({ stageW: stage.w, stageH: stage.h, pageW: w, pageH: h, baseLeft: bl, baseTop: bt, zoom: z }),
-    };
+    const limits = sceneOffsetLimits({ stageW: stage.w, stageH: stage.h, pageW: w, pageH: h, baseLeft: bl, baseTop: bt, zoom: z });
+    // Bande : pas d'une page à la suivante, dans le sens de tourne.
+    const step = (horizontal ? w : h) + STRIP_GAP * w;
+    if (z < STRIP_BELOW) {
+      // La bande défile de la première page à la dernière.
+      const before = pageIndex * step;
+      const after = Math.max(0, pageCount - 1 - pageIndex) * step;
+      if (horizontal) {
+        limits.minX -= after;
+        limits.maxX += before;
+      } else {
+        limits.minY -= after;
+        limits.maxY += before;
+      }
+    }
+    return { pageW: w, pageH: h, baseLeft: bl, baseTop: bt, limits, step };
   };
-  const { pageW, pageH, baseLeft, baseTop, limits: offsetLimits } = geometryAt(layoutZoom);
+  const { pageW, pageH, baseLeft, baseTop, limits: offsetLimits, step: stripStep } = geometryAt(layoutZoom);
+  const strip = layoutZoom < STRIP_BELOW;
   // Centrée à sa place, puis décalée au doigt dans les bornes (fond découvert limité).
   const offset = frozen
     ? frozen.offset
@@ -339,6 +385,7 @@ const NativeSinglePageView = ({
     // Seulement un doigt qui n'écrit pas (même règle que PageSheet) : jamais le stylet.
     if (!gestureEnabled || e.pointerType !== 'touch' || !shouldIgnoreDrawPointer(e, true)) return;
     touchesRef.current.add(e.pointerId);
+    stopGlide(); // le doigt rattrape la bande qui glisse
     if (touchesRef.current.size > 1) {
       // Deuxième doigt : c'est un pincement, on abandonne le geste.
       if (dragRef.current?.engaged && turnRef.current) settle(false, { u: 0, v: 0 });
@@ -382,10 +429,15 @@ const NativeSinglePageView = ({
       // Le doigt déplace la feuille ; tirée au-delà du bord, le surplus tourne la page.
       const raw = { x: d.pan0.x + e.clientX - d.c0.x, y: d.pan0.y + e.clientY - d.c0.y };
       const { offset: next, excess } = clampDezoomOffset(raw, offsetLimits);
-      const along = horizontal ? excess.x : excess.y;
-      const inc = along - d.excess;
-      d.excess = along;
-      if (inc) handleScrollChain(inc, inc);
+      if (!strip) {
+        // Zoomée : au bord, le surplus tourne la page. Sous 100 %, pas de tourne : la bande défile.
+        const along = horizontal ? excess.x : excess.y;
+        const inc = along - d.excess;
+        d.excess = along;
+        if (inc) handleScrollChain(inc, inc);
+      }
+      d.history.push({ t: performance.now(), x: next.x, y: next.y });
+      while (d.history.length > 2 && performance.now() - d.history[0].t > 100) d.history.shift();
       if (next.x !== offset.x || next.y !== offset.y) onWritePanChange?.(next);
       return;
     }
@@ -428,6 +480,18 @@ const NativeSinglePageView = ({
     dragRef.current = null;
     const t = turnRef.current;
 
+    if (free && strip) {
+      // Lâché : la bande continue sur son élan, puis la page la plus au centre devient courante.
+      const h = d.history;
+      let v = 0;
+      if (h.length >= 2 && e.type !== 'pointercancel') {
+        const a = h[0];
+        const b = h[h.length - 1];
+        v = ((horizontal ? b.x - a.x : b.y - a.y) * 1000) / Math.max(1, b.t - a.t);
+      }
+      glide(v);
+      return;
+    }
     if (free) {
       const pulled = overshootRef.current;
       overshootRef.current = 0;
@@ -477,6 +541,107 @@ const NativeSinglePageView = ({
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
+  /* ── Bande sous 100 % : élan, puis page courante = la plus au centre ── */
+  const stripLive = useRef(null);
+  stripLive.current = { offset, step: stripStep, limits: offsetLimits, pageIndex, pageCount, horizontal, onTurnPage, onWritePanChange };
+  const glideRaf = useRef(0);
+  const stopGlide = () => {
+    cancelAnimationFrame(glideRaf.current);
+    glideRaf.current = 0;
+  };
+  /** La page la plus proche du centre devient courante, sans rien déplacer à l'écran. */
+  const recenterStrip = useCallback((o) => {
+    const s = stripLive.current;
+    const cur = o || s.offset;
+    const along = s.horizontal ? cur.x : cur.y;
+    const k = Math.min(Math.max(Math.round(-along / s.step), -s.pageIndex), s.pageCount - 1 - s.pageIndex);
+    if (!k) return;
+    s.onTurnPage(s.pageIndex + k);
+    // Après onTurnPage (qui remet le décalage à zéro) : la nouvelle page courante reste où elle est.
+    s.onWritePanChange?.(s.horizontal ? { x: cur.x + k * s.step, y: cur.y } : { x: cur.x, y: cur.y + k * s.step });
+  }, []);
+  const glide = (v0) => {
+    stopGlide();
+    const s = stripLive.current;
+    const ax = s.horizontal ? 'x' : 'y';
+    const lo = s.horizontal ? s.limits.minX : s.limits.minY;
+    const hi = s.horizontal ? s.limits.maxX : s.limits.maxY;
+    let pos = s.offset[ax];
+    let v = v0;
+    let last = performance.now();
+    const cross = s.offset;
+    const frame = (now) => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      pos += v * dt;
+      v *= GLIDE_DECEL ** (dt * 1000);
+      if (pos < lo || pos > hi) {
+        pos = Math.min(hi, Math.max(lo, pos));
+        v = 0;
+      }
+      const o = { ...cross, [ax]: pos };
+      if (Math.abs(v) < 50) {
+        glideRaf.current = 0;
+        if (o[ax] !== stripLive.current.offset[ax]) stripLive.current.onWritePanChange?.(o);
+        recenterStrip(o);
+        return;
+      }
+      stripLive.current.onWritePanChange?.(o);
+      glideRaf.current = requestAnimationFrame(frame);
+    };
+    if (Math.abs(v) < 50) {
+      recenterStrip();
+      return;
+    }
+    glideRaf.current = requestAnimationFrame(frame);
+  };
+  useEffect(() => () => cancelAnimationFrame(glideRaf.current), []);
+
+  /* ── Stylet posé sur une voisine : elle devient la page vivante, et le trait commencé y est rejoué ── */
+  const pendingPenRef = useRef(null); // { pageId, pointerId, queue, cleanup }
+  const onPenDownCapture = (e) => {
+    if (e.pointerType === 'touch' || !canDrawWithPointer(e, stylusOnly !== false)) return;
+    const cell = e.target.closest?.('[data-strip-k]');
+    if (!cell) return;
+    const k = Number(cell.getAttribute('data-strip-k'));
+    const target = pages[pageIndex + k];
+    if (!k || !target) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopGlide();
+    pendingPenRef.current?.cleanup();
+    const queue = [{ type: 'pointerdown', init: pointerInit(e) }];
+    const id = e.pointerId;
+    const track = (ev) => {
+      if (ev.pointerId !== id) return;
+      queue.push({ type: ev.type, init: pointerInit(ev) });
+    };
+    window.addEventListener('pointermove', track, true);
+    window.addEventListener('pointerup', track, true);
+    window.addEventListener('pointercancel', track, true);
+    const cleanup = () => {
+      window.removeEventListener('pointermove', track, true);
+      window.removeEventListener('pointerup', track, true);
+      window.removeEventListener('pointercancel', track, true);
+    };
+    pendingPenRef.current = { pageId: target.id, queue, cleanup };
+    onTurnPage(pageIndex + k);
+    onWritePanChange?.(horizontal ? { x: offset.x + k * stripStep, y: offset.y } : { x: offset.x, y: offset.y + k * stripStep });
+  };
+  // La voisine est devenue la page vivante : on lui rejoue le début du trait.
+  useEffect(() => {
+    const pending = pendingPenRef.current;
+    if (!pending || pending.pageId !== page?.id) return undefined;
+    const raf = requestAnimationFrame(() => {
+      pendingPenRef.current = null;
+      pending.cleanup();
+      const layer = liveRef.current?.querySelector('[data-pointer-layer]');
+      if (!layer) return;
+      pending.queue.forEach(({ type, init }) => layer.dispatchEvent(new PointerEvent(type, init)));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [page?.id]);
+
   /** Zoomée (> 100 %), après une tourne : décalage qui montre le bord d'entrée de la nouvelle page. */
   const entryOffsetRef = useRef(null);
   entryOffsetRef.current =
@@ -492,7 +657,21 @@ const NativeSinglePageView = ({
 
   /* ── Pincement et Ctrl + molette : toute la scène (feuille et fond) ── */
   const sceneRef = useRef(null);
-  sceneRef.current = { writeZoom, offset, minZoom, geometryAt, pageLeft, pageTop, onWriteZoomChange, onWritePanChange };
+  sceneRef.current = {
+    writeZoom,
+    offset,
+    minZoom,
+    geometryAt,
+    pageLeft,
+    pageTop,
+    onWriteZoomChange,
+    onWritePanChange,
+    horizontal,
+    pageIndex,
+    pageCount,
+    onTurnPage,
+    recenterStrip,
+  };
 
   useEffect(() => {
     const el = stageRef.current;
@@ -508,6 +687,30 @@ const NativeSinglePageView = ({
       const g = sceneRef.current.geometryAt(z);
       return { x: left - g.baseLeft, y: top - g.baseTop };
     };
+    /**
+     * Nouveau zoom et décalage. Revenue à 100 % ou plus depuis la bande, la page
+     * sous les doigts (ou le pointeur) devient courante, là où elle est.
+     */
+    const commit = (z, o, f) => {
+      const sc = sceneRef.current;
+      sc.onWriteZoomChange?.(z);
+      const g = sc.geometryAt(z);
+      if (z >= STRIP_BELOW && f) {
+        const along = sc.horizontal ? f.x - (g.baseLeft + o.x) : f.y - (g.baseTop + o.y);
+        const size = sc.horizontal ? g.pageW : g.pageH;
+        const k = Math.min(
+          Math.max(Math.floor((along + (g.step - size) / 2) / g.step), -sc.pageIndex),
+          sc.pageCount - 1 - sc.pageIndex
+        );
+        if (k) {
+          sc.onTurnPage(sc.pageIndex + k);
+          sc.onWritePanChange?.(sc.horizontal ? { x: o.x + k * g.step, y: o.y } : { x: o.x, y: o.y + k * g.step });
+          return;
+        }
+      }
+      sc.onWritePanChange?.(o);
+    };
+    let wheelPanTimer = 0;
 
     const start = (e) => {
       if (e.touches.length !== 2) return;
@@ -549,10 +752,8 @@ const NativeSinglePageView = ({
       const s = p.z / p.z0;
       const left = p.f.x + (p.left0 - p.f0.x) * s;
       const top = p.f.y + (p.top0 - p.f0.y) * s;
-      const sc = sceneRef.current;
       setFrozen(null);
-      sc.onWriteZoomChange?.(p.z);
-      sc.onWritePanChange?.(offsetFor(p.z, left, top));
+      commit(p.z, offsetFor(p.z, left, top), p.f);
     };
     const wheel = (e) => {
       const sc = sceneRef.current;
@@ -563,27 +764,34 @@ const NativeSinglePageView = ({
         const z = clampZoom(sc.writeZoom * wheelZoomFactor(e), sc.minZoom);
         const f = stagePoint(e.clientX, e.clientY);
         const r = z / sc.writeZoom;
-        sc.onWriteZoomChange(z);
-        sc.onWritePanChange?.(offsetFor(z, scaleAbout(sc.pageLeft, f.x, r), scaleAbout(sc.pageTop, f.y, r)));
+        commit(z, offsetFor(z, scaleAbout(sc.pageLeft, f.x, r), scaleAbout(sc.pageTop, f.y, r)), f);
         return;
       }
       if (Math.abs(sc.writeZoom - 1) <= 0.005) return;
-      // Molette ou pavé tactile : on se déplace sur la feuille.
+      // Molette ou pavé tactile : on se déplace sur la feuille (ou la bande, qui se recale à l'arrêt).
       e.preventDefault();
       e.stopPropagation();
-      sc.onWritePanChange?.({ x: sc.offset.x - e.deltaX, y: sc.offset.y - e.deltaY });
+      const next = { x: sc.offset.x - e.deltaX, y: sc.offset.y - e.deltaY };
+      sc.onWritePanChange?.(next);
+      clearTimeout(wheelPanTimer);
+      if (sc.writeZoom < STRIP_BELOW) {
+        wheelPanTimer = setTimeout(() => sceneRef.current.recenterStrip(), 160);
+      }
     };
 
+    // Suite du pincement sur la fenêtre : le doigt peut être posé sur une voisine
+    // de la bande qui disparaît en plein geste (ses événements ne remonteraient plus).
     el.addEventListener('touchstart', start, { passive: true });
-    el.addEventListener('touchmove', move, { passive: false });
-    el.addEventListener('touchend', end, { passive: true });
-    el.addEventListener('touchcancel', end, { passive: true });
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('touchend', end, { passive: true });
+    window.addEventListener('touchcancel', end, { passive: true });
     el.addEventListener('wheel', wheel, { passive: false, capture: true });
     return () => {
+      clearTimeout(wheelPanTimer);
       el.removeEventListener('touchstart', start);
-      el.removeEventListener('touchmove', move);
-      el.removeEventListener('touchend', end);
-      el.removeEventListener('touchcancel', end);
+      window.removeEventListener('touchmove', move);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
       el.removeEventListener('wheel', wheel, { capture: true });
     };
   }, []);
@@ -612,6 +820,27 @@ const NativeSinglePageView = ({
   const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
   const turningPage = mode === 'prev' ? prevPage : page;
 
+  // Bande : les voisines visibles, en aperçus ; elles arrivent en fondu depuis 100 %
+  // (writeZoom suit les doigts pendant un pincement, la mise en page reste figée).
+  // Pendant un pincement parti de la bande, elle reste visible jusqu'au relâcher.
+  const stripZoom = frozen ? Math.min(layoutZoom, writeZoom) : writeZoom;
+  const showStrip = strip || stripZoom < STRIP_BELOW;
+  const stripOpacity = Math.min(1, Math.max(0, (1 - stripZoom) / STRIP_FADE));
+  const neighbours = [];
+  if (showStrip && stripOpacity > 0) {
+    const cam = frozen ? Math.max(1, layoutZoom / Math.max(0.05, writeZoom)) : 1; // dézoom en cours : plus de place
+    for (let k = -STRIP_MAX; k <= STRIP_MAX; k += 1) {
+      const p = pages[pageIndex + k];
+      if (!k || !p) continue;
+      const left = horizontal ? pageLeft + k * stripStep : pageLeft;
+      const top = horizontal ? pageTop : pageTop + k * stripStep;
+      const visible = horizontal
+        ? left + pageW > -stage.w * (cam - 1) && left < stage.w * cam
+        : top + pageH > -stage.h * (cam - 1) && top < stage.h * cam;
+      if (visible) neighbours.push({ k, p, left, top });
+    }
+  }
+
   return (
     <div
       className="flex-1 min-h-0 overflow-hidden bg-ui-canvas flex flex-col"
@@ -622,6 +851,7 @@ const NativeSinglePageView = ({
         data-reach-bounds
         className="relative flex-1 min-h-0 w-full overflow-hidden"
         style={{ touchAction: gestureEnabled && !penLock ? 'none' : 'pan-y' }}
+        onPointerDownCapture={onPenDownCapture}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
@@ -631,6 +861,17 @@ const NativeSinglePageView = ({
           <>
             {/* Caméra : pendant un pincement, toute la scène est agrandie d'un bloc. */}
             <div ref={cameraRef} className="absolute inset-0" style={{ transformOrigin: '0 0' }}>
+            {/* Sous 100 % : pages voisines de la bande (aperçus ; le stylet les rend vivantes). */}
+            {neighbours.map(({ k, p, left, top }) => (
+              <div
+                key={p.id}
+                data-strip-k={k}
+                className="absolute shadow-[0_2px_10px_rgb(0_0_0/0.18)]"
+                style={{ left, top, width: pageW, height: pageH, opacity: stripOpacity }}
+              >
+                <PageSnapshot page={p} width={pageW} height={pageH} />
+              </div>
+            ))}
             {/* Page suivante, sous la page qui tourne. */}
             {mode === 'next' ? (
               <div aria-hidden="true" className="absolute shadow-[0_2px_10px_rgb(0_0_0/0.18)]" style={box}>

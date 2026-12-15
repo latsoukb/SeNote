@@ -702,7 +702,11 @@ const PageSheet = ({
     }
 
     e.preventDefault();
-    pointerLayerRef.current?.setPointerCapture(e.pointerId);
+    try {
+      pointerLayerRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // Trait rejoué (stylet posé sur une page voisine) : le stylet peut être déjà levé.
+    }
     setPenActive(true, e.pointerType);
 
     const pos = getPos(e);
@@ -1049,6 +1053,7 @@ const PageSheet = ({
       />
       <div
         ref={pointerLayerRef}
+        data-pointer-layer
         onPointerDown={startDraw}
         onPointerMove={moveDraw}
         onPointerUp={endDraw}
