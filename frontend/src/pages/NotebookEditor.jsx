@@ -37,6 +37,8 @@ import {
   withSelected,
 } from '../lib/toolFavorites';
 import { MIN_ZOOM, MAX_ZOOM, DEFAULT_WRITE_ZOOM } from '../components/NoteCanvas';
+import { doubleTapTarget, minZoomFor } from '../lib/zoomRange';
+import { useDoubleTap } from '../lib/useMarginZoom';
 import { toast } from 'sonner';
 
 const NotebookEditor = () => {
@@ -116,6 +118,11 @@ const NotebookEditor = () => {
   const [writePan, setWritePan] = useState(
     () => initialSession?.writePan ?? { x: 0, y: 0 }
   );
+
+  // Dézoom (ticket .scratch/dezoom) : zoom de la « page entière » (tablette : 100 %),
+  // et minimum = la moitié.
+  const [wholePageZoom, setWholePageZoom] = useState(1);
+  const viewAreaRef = useRef(null);
 
   const undoStackRef = useRef({});
   const redoStackRef = useRef({});
@@ -245,6 +252,19 @@ const NotebookEditor = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const tabletView = isTabletView();
+  const effectiveWholePage = tabletView ? 1 : wholePageZoom;
+  const minZoom = minZoomFor(effectiveWholePage);
+
+  // Double tap du doigt : page entière ↔ 100 %.
+  useDoubleTap(viewAreaRef, {
+    fingerOnPage: settings.stylusOnly !== false,
+    onDoubleTap: () => {
+      setWriteZoom((z) => doubleTapTarget(z, effectiveWholePage));
+      setWritePan({ x: 0, y: 0 });
+    },
+  });
+
   if (!notebook) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -366,13 +386,21 @@ const NotebookEditor = () => {
     const viewH = viewport?.clientHeight || 990;
     const focalX = viewW / 2;
     const focalY = viewH / 2;
-    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, writeZoom + delta));
-    if (next <= MIN_ZOOM) {
-      setWriteZoom(MIN_ZOOM);
+    const next = Math.min(MAX_ZOOM, Math.max(minZoom, writeZoom + delta));
+    if (next <= 1) {
+      setWriteZoom(next);
       setWritePan({ x: 0, y: 0 });
       return;
     }
-    const rawPan = focalPan(focalX, focalY, writePan, writeZoom, next);
+    // Depuis le dézoom, on repart de 100 % sans décalage (writePan y est le décalage de la page).
+    const fromDezoom = writeZoom < 1;
+    const rawPan = focalPan(
+      focalX,
+      focalY,
+      fromDezoom ? { x: 0, y: 0 } : writePan,
+      Math.max(1, writeZoom),
+      next
+    );
     setWritePan(clampPan(rawPan, next, viewW, viewH));
     setWriteZoom(next);
   };
@@ -422,7 +450,6 @@ const NotebookEditor = () => {
     }
   };
 
-  const tabletView = isTabletView();
 
   const toolbar = (
     <Toolbar
@@ -493,7 +520,7 @@ const NotebookEditor = () => {
           onDelete={handleDeletePage}
         />
 
-        <div className="relative flex-1 flex flex-col min-w-0 min-h-0">
+        <div ref={viewAreaRef} className="relative flex-1 flex flex-col min-w-0 min-h-0">
           {tabletView ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
             <NativeSinglePageView
@@ -523,6 +550,7 @@ const NotebookEditor = () => {
               pageSyncRevision={pageSyncRevision}
               turnDirection={settings.pageTurnDirection}
               topInset={barsHeight}
+              minZoom={minZoom}
             />
           ) : (
             <PdfDocumentView
@@ -549,6 +577,8 @@ const NotebookEditor = () => {
               stylusOnly={settings.stylusOnly !== false}
               pageSyncRevision={pageSyncRevision}
               topInset={barsHeight}
+              minZoom={minZoom}
+              onWholePageZoomChange={setWholePageZoom}
             />
           )}
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />

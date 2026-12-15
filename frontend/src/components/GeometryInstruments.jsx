@@ -264,7 +264,7 @@ const AnglePill = ({ inst, scale, angle }) =>
     </div>
   );
 
-const InstrumentControls = ({ canInteract, onHandlePointerDown, onRemove, rotateTitle, removeStyle }) => {
+const InstrumentControls = ({ instId, canInteract, onHandlePointerDown, onRemove, rotateTitle, removeStyle }) => {
   if (!canInteract) return null;
   return (
     <>
@@ -286,6 +286,7 @@ const InstrumentControls = ({ canInteract, onHandlePointerDown, onRemove, rotate
         }}
         className={`absolute p-1 bg-red-500 text-white rounded-full shadow pointer-events-auto ${removeStyle ? '' : '-top-3 -left-3'}`}
         style={removeStyle}
+        data-remove-for={instId}
         aria-label="Retirer"
       >
         <X className="w-3 h-3" />
@@ -337,6 +338,7 @@ const GoodNotesRuler = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDra
         <BilateralRulerScale lengthCm={lengthCm} scale={scale} />
       </div>
       <InstrumentControls
+        instId={inst.id}
         canInteract={canInteract}
         onHandlePointerDown={onHandlePointerDown}
         onRemove={onRemove}
@@ -486,6 +488,7 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
           />
         </div>
         <InstrumentControls
+          instId={inst.id}
           canInteract={canInteract}
           onHandlePointerDown={onHandlePointerDown}
           onRemove={onRemove}
@@ -781,6 +784,7 @@ const Compass = ({
           }}
           className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
           style={{ left: (grip.x + perp.x * 18) * scale, top: (grip.y + perp.y * 18) * scale }}
+          data-remove-for={inst.id}
           aria-label="Retirer le compas"
         >
           <X className="h-3 w-3" />
@@ -1032,6 +1036,7 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
           }}
           className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
           style={{ left: removeAt.x * scale, top: removeAt.y * scale }}
+          data-remove-for={inst.id}
           aria-label="Retirer le rapporteur"
         >
           <X className="h-3 w-3" />

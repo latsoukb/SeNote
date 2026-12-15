@@ -33,7 +33,9 @@ import { strokeToSvgPath } from '../lib/strokeSvg';
 import { createInkSignal, isVariableStroke, roundPoint, variableStrokePath } from '../lib/inkOutline';
 import { markPressureSeen, strokePenFor, usePenStyle } from '../lib/penStyle';
 import InkSvgLayer from './InkSvgLayer';
-import { MIN_ZOOM, MAX_ZOOM } from './NoteCanvas';
+import { MAX_ZOOM } from './NoteCanvas';
+import InstrumentReach from './InstrumentReach';
+import { wheelZoomFactor } from '../lib/zoomRange';
 
 const PageSheet = ({
   page,
@@ -55,6 +57,8 @@ const PageSheet = ({
   penLock = false,
   onRequestActivate,
   onScrollChain,
+  /** Zoom minimum (sous 1 : dézoom, la vue parente rapetisse la page). */
+  minZoom = 1,
 }) => {
   const pointerLayerRef = useRef(null);
   const livePathRef = useRef(null);
@@ -94,6 +98,8 @@ const PageSheet = ({
   const writeZoomRef = useRef(writeZoom);
   const writePanRef = useRef(writePan);
   const onZoomRef = useRef(onWriteZoomChange);
+  const minZoomRef = useRef(minZoom);
+  minZoomRef.current = minZoom;
   const onPanRef = useRef(onWritePanChange);
   const stylusOnlyRef = useRef(stylusOnly);
   const penPointerRef = useRef(false);
@@ -209,8 +215,9 @@ const PageSheet = ({
       const onPan = onPanRef.current;
       if (!onZoom) return;
 
-      const clampedZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, newZoom));
+      const clampedZoom = Math.min(MAX_ZOOM, Math.max(minZoomRef.current, newZoom));
       if (clampedZoom <= 1) {
+        if (fromPinch && pinchRef.current) pinchRef.current.lastZoom = clampedZoom;
         onZoom(clampedZoom);
         onPan?.({ x: 0, y: 0 });
         return;
@@ -219,10 +226,16 @@ const PageSheet = ({
       const rect = el.getBoundingClientRect();
       const focalX = clientX - rect.left;
       const focalY = clientY - rect.top;
-      const prevZoom =
+      // Depuis le dézoom, la page reprend sa taille normale : on part de 100 %, sans décalage.
+      const fromZoom =
         fromPinch && pinchRef.current ? pinchRef.current.lastZoom : writeZoomRef.current;
+      const prevZoom = Math.max(1, fromZoom);
       const prevPan =
-        fromPinch && pinchRef.current ? pinchRef.current.pan : writePanRef.current;
+        fromZoom < 1
+          ? { x: 0, y: 0 }
+          : fromPinch && pinchRef.current
+            ? pinchRef.current.pan
+            : writePanRef.current;
       const rawPan = focalPan(focalX, focalY, prevPan, prevZoom, clampedZoom);
       const newPan = clampPan(rawPan, clampedZoom, rect.width, rect.height);
 
@@ -330,7 +343,7 @@ const PageSheet = ({
       const ratio = dist / pinchRef.current.dist;
       const next = Math.min(
         MAX_ZOOM,
-        Math.max(MIN_ZOOM, pinchRef.current.zoom * ratio)
+        Math.max(minZoomRef.current, pinchRef.current.zoom * ratio)
       );
       const cx = (t0.clientX + t1.clientX) / 2;
       const cy = (t0.clientY + t1.clientY) / 2;
@@ -383,10 +396,9 @@ const PageSheet = ({
       if (!wantsZoom(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      const delta = e.deltaY > 0 ? -0.1 : 0.1;
       const next = Math.min(
         MAX_ZOOM,
-        Math.max(MIN_ZOOM, writeZoomRef.current + delta)
+        Math.max(minZoomRef.current, writeZoomRef.current * wheelZoomFactor(e))
       );
       applyZoom(next, e.clientX, e.clientY, false);
     };
@@ -919,7 +931,8 @@ const PageSheet = ({
         ? 'canvas-text'
         : 'canvas-pen';
 
-  const effectiveZoom = isActive ? writeZoom : 1;
+  // Sous 100 %, c'est la vue parente qui rapetisse la page : ici, la page la remplit.
+  const effectiveZoom = isActive ? Math.max(1, writeZoom) : 1;
   const paperZoomStyle =
     bg.type === 'css' && !page?.pdfBackground
       ? getPaperZoomStyle(page?.template, effectiveZoom)
@@ -1066,6 +1079,15 @@ const PageSheet = ({
           {pageContent}
         </div>
       </div>
+      {isActive && instruments.length ? (
+        <InstrumentReach
+          viewportRef={viewportRef}
+          layerRef={pointerLayerRef}
+          instruments={instruments}
+          scale={visualScale}
+          onChange={(next) => onChange({ instruments: next })}
+        />
+      ) : null}
     </div>
   );
 };

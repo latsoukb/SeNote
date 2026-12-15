@@ -1,9 +1,11 @@
-import React, { useRef, useEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useCallback, useState } from 'react';
 import { motion } from 'framer-motion';
 import PageSheet from './PageSheet';
 import PullToAddIndicator from './editor/PullToAddIndicator';
 import { usePullToAddPage } from '../hooks/usePullToAddPage';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
+import { MAX_ZOOM } from './NoteCanvas';
+import { useMarginZoom } from '../lib/useMarginZoom';
 
 const GAP = 16;
 /** Durée laissée au défilement animé vers une page ajoutée (ms). */
@@ -71,6 +73,9 @@ const PdfDocumentView = ({
   stylusOnly = true,
   pageSyncRevision = 0,
   onRegisterScrollToPage,
+  minZoom = 1,
+  /** Zoom où une page tient en hauteur dans la colonne (« page entière »). */
+  onWholePageZoomChange,
 }) => {
   const scrollRef = useRef(null);
   const pageRefs = useRef([]);
@@ -87,6 +92,60 @@ const PdfDocumentView = ({
 
   currentPageIdxRef.current = currentPageIdx;
   writeZoomRef.current = writeZoom;
+
+  /* ── Dézoom (ticket .scratch/dezoom) : la colonne de pages rapetisse, centrée. ── */
+  const dz = Math.min(1, writeZoom);
+
+  // Page entière : la hauteur d'une page à 100 % comparée à la place disponible.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !onWholePageZoomChange) return undefined;
+    const update = () => {
+      const padTop = parseFloat(getComputedStyle(el).paddingTop) || 0;
+      const availH = el.clientHeight - padTop - 24;
+      const pageH100 = el.clientWidth * (PAGE_H / PAGE_W);
+      if (availH > 0 && pageH100 > 0) {
+        onWholePageZoomChange(Math.round(Math.min(1, availH / pageH100) * 1000) / 1000);
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onWholePageZoomChange, topInset]);
+
+  // On garde le même endroit au centre de l'écran quand la colonne change de taille.
+  const anchorRef = useRef(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const save = () => {
+      const v = isVerticalRef.current;
+      const pos = v ? el.scrollTop + el.clientHeight / 2 : el.scrollLeft + el.clientWidth / 2;
+      const size = v ? el.scrollHeight : el.scrollWidth;
+      anchorRef.current = size > 0 ? pos / size : null;
+    };
+    save();
+    el.addEventListener('scroll', save, { passive: true });
+    return () => el.removeEventListener('scroll', save);
+  }, []);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const a = anchorRef.current;
+    if (!el || a == null) return;
+    if (isVerticalRef.current) el.scrollTop = a * el.scrollHeight - el.clientHeight / 2;
+    else el.scrollLeft = a * el.scrollWidth - el.clientWidth / 2;
+  }, [dz]);
+
+  useMarginZoom(scrollRef, {
+    zoom: writeZoom,
+    minZoom,
+    maxZoom: MAX_ZOOM,
+    onZoom: (z) => {
+      onWriteZoomChange?.(z);
+      if (z <= 1 || writeZoomRef.current <= 1) onWritePanChange?.({ x: 0, y: 0 });
+    },
+  });
 
   const scrollToPage = useCallback((idx, smooth = true) => {
     const el = pageRefs.current[idx];
@@ -222,6 +281,7 @@ const PdfDocumentView = ({
     <div className="relative flex-1 flex flex-col min-h-0 min-w-0">
     <div
       ref={scrollRef}
+      data-reach-bounds
       className={`flex-1 thin-scroll bg-ui-canvas ${
         isVertical ? 'overflow-y-auto overflow-x-hidden' : 'overflow-x-auto overflow-y-hidden'
       }`}
@@ -240,7 +300,11 @@ const PdfDocumentView = ({
         className={`w-full min-w-0 py-2 px-0 sm:py-3 ${
           isVertical ? 'flex flex-col items-stretch' : 'flex flex-row items-start h-full'
         }`}
-        style={{ gap: GAP, ...(isVertical ? { y: shift } : { x: shift }) }}
+        style={{
+          gap: GAP,
+          ...(isVertical ? { y: shift } : { x: shift }),
+          ...(dz < 1 ? { width: `${dz * 100}%`, marginInline: 'auto' } : null),
+        }}
       >
         {pages.map((page, idx) => (
           <div
@@ -261,6 +325,7 @@ const PdfDocumentView = ({
               pushUndo={(snap) => pushUndo(page.id, snap)}
               isActive={idx === currentPageIdx}
               writeZoom={idx === currentPageIdx ? writeZoom : 1}
+              minZoom={minZoom}
               writePan={idx === currentPageIdx ? writePan : { x: 0, y: 0 }}
               onWritePanChange={idx === currentPageIdx ? onWritePanChange : undefined}
               onWriteZoomChange={idx === currentPageIdx ? onWriteZoomChange : undefined}

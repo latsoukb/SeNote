@@ -13,6 +13,9 @@ import {
   toLocal,
 } from '../lib/pageCurl';
 import PageSheet from './PageSheet';
+import { MAX_ZOOM } from './NoteCanvas';
+import { clampDezoomOffset } from '../lib/zoomRange';
+import { useMarginZoom } from '../lib/useMarginZoom';
 
 const RATIO = PAGE_H / PAGE_W;
 const PADDING = 8;
@@ -107,6 +110,7 @@ const NativeSinglePageView = ({
   pageSyncRevision,
   turnDirection = 'horizontal',
   topInset = 0,
+  minZoom = 1,
 }) => {
   const [penLock, setPenLock] = useState(false);
   const stageRef = useRef(null);
@@ -127,6 +131,10 @@ const NativeSinglePageView = ({
 
   const horizontal = turnDirection !== 'vertical';
   const zoomed = writeZoom > 1.01;
+  // Dézoom (ticket .scratch/dezoom) : la page rapetisse, centrée sur fond neutre,
+  // et le doigt la déplace ; `writePan` est alors son décalage depuis le centre.
+  const dezoomed = writeZoom < 0.995;
+  const dz = Math.min(1, writeZoom);
 
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -139,10 +147,23 @@ const NativeSinglePageView = ({
   }, []);
 
   // Au zoom par défaut, la page entière tient dans l'écran.
-  const pageW = Math.max(0, Math.min(stage.w - PADDING * 2, (stage.h - PADDING * 2) / RATIO));
+  const fullW = Math.max(0, Math.min(stage.w - PADDING * 2, (stage.h - PADDING * 2) / RATIO));
+  const fullH = fullW * RATIO;
+  const pageW = fullW * dz;
   const pageH = pageW * RATIO;
-  const pageLeft = (stage.w - pageW) / 2;
-  const pageTop = PADDING;
+  // Dézoomée : centrée dans la place de la page entière, puis décalée au doigt,
+  // sans jamais sortir de l'écran.
+  const baseLeft = (stage.w - pageW) / 2;
+  const baseTop = PADDING + (fullH - pageH) / 2;
+  const offsetLimits = {
+    minX: PADDING - baseLeft,
+    maxX: stage.w - PADDING - pageW - baseLeft,
+    minY: PADDING - baseTop,
+    maxY: stage.h - PADDING - pageH - baseTop,
+  };
+  const offset = dezoomed ? clampDezoomOffset(writePan || { x: 0, y: 0 }, offsetLimits).offset : { x: 0, y: 0 };
+  const pageLeft = baseLeft + offset.x;
+  const pageTop = baseTop + offset.y;
   const LW = horizontal ? pageW : pageH;
   const LH = horizontal ? pageH : pageW;
 
@@ -319,12 +340,33 @@ const NativeSinglePageView = ({
       };
       return;
     }
-    dragRef.current = { id: e.pointerId, f0, P0: null, s: 1, engaged: false, history: [] };
+    dragRef.current = {
+      id: e.pointerId,
+      f0,
+      P0: null,
+      s: 1,
+      engaged: false,
+      history: [],
+      c0: { x: e.clientX, y: e.clientY },
+      pan0: { ...offset },
+      excess: 0,
+    };
   };
 
   const onPointerMove = (e) => {
     const d = dragRef.current;
     if (!d || d.id !== e.pointerId || zoomed) return; // zoomée : le bord passe par onScrollChain
+    if (dezoomed) {
+      // Le doigt déplace la page ; tiré au-delà du bord, le surplus tourne la page.
+      const raw = { x: d.pan0.x + e.clientX - d.c0.x, y: d.pan0.y + e.clientY - d.c0.y };
+      const { offset: next, excess } = clampDezoomOffset(raw, offsetLimits);
+      const along = horizontal ? excess.x : excess.y;
+      const inc = along - d.excess;
+      d.excess = along;
+      if (inc) handleScrollChain(inc, inc);
+      if (next.x !== offset.x || next.y !== offset.y) onWritePanChange?.(next);
+      return;
+    }
     const f = local(e);
     const du = f.u - d.f0.u;
     const dv = f.v - d.f0.v;
@@ -364,7 +406,7 @@ const NativeSinglePageView = ({
     dragRef.current = null;
     const t = turnRef.current;
 
-    if (zoomed) {
+    if (zoomed || dezoomed) {
       const pulled = overshootRef.current;
       overshootRef.current = 0;
       if (!t || pulled === 0) return;
@@ -413,6 +455,24 @@ const NativeSinglePageView = ({
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
+  // Pincement dans les marges (la page dézoomée laisse du fond neutre autour).
+  useMarginZoom(stageRef, {
+    zoom: writeZoom,
+    minZoom,
+    maxZoom: MAX_ZOOM,
+    onZoom: (z) => {
+      onWriteZoomChange?.(z);
+      if (z > 1) onWritePanChange?.({ x: 0, y: 0 });
+    },
+  });
+
+  // Après un zoom ou un changement de taille, la page dézoomée reste dans l'écran.
+  useEffect(() => {
+    if (!dezoomed || !onWritePanChange) return;
+    const p = writePan || { x: 0, y: 0 };
+    if (p.x !== offset.x || p.y !== offset.y) onWritePanChange({ x: offset.x, y: offset.y });
+  }, [dezoomed, writePan, offset.x, offset.y, onWritePanChange]);
+
   if (!page) {
     return (
       <div className="flex-1 flex items-center justify-center text-ui-label-2 type-callout">
@@ -432,6 +492,7 @@ const NativeSinglePageView = ({
     >
       <div
         ref={stageRef}
+        data-reach-bounds
         className="relative flex-1 min-h-0 w-full overflow-hidden"
         style={{ touchAction: gestureEnabled && !penLock ? 'none' : 'pan-y' }}
         onPointerDown={onPointerDown}
@@ -465,6 +526,7 @@ const NativeSinglePageView = ({
                 pushUndo={(snap) => pushUndo(page.id, snap)}
                 isActive
                 writeZoom={writeZoom}
+                minZoom={minZoom}
                 writePan={writePan}
                 onWritePanChange={onWritePanChange}
                 onWriteZoomChange={onWriteZoomChange}
