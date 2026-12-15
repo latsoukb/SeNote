@@ -253,5 +253,14 @@ export const createSetSquare = (variant = '45', cx = 330, cy = 470) => ({
   rotation: 0,
 });
 
+export const createCompass = (cx = 450, cy = 620) => ({
+  id: makeId('inst'),
+  type: 'compass',
+  x: cx,
+  y: cy,
+  radius: cmToPx(4),
+  rotation: 0,
+});
+
 /** @deprecated utiliser createRuler */
 export const defaultRuler = () => createRuler(30);

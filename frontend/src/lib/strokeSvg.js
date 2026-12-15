@@ -20,8 +20,19 @@ export const pointsToSvgPath = (points) => {
   return d;
 };
 
+const arcToSvgPath = (sh) => {
+  const pt = (a) => `${(sh.cx + sh.r * Math.cos(a)).toFixed(2)} ${(sh.cy + sh.r * Math.sin(a)).toFixed(2)}`;
+  if (Math.abs(sh.end - sh.start) >= Math.PI * 2 - 1e-3) {
+    return `M ${pt(0)} A ${sh.r} ${sh.r} 0 1 1 ${pt(Math.PI)} A ${sh.r} ${sh.r} 0 1 1 ${pt(0)}`;
+  }
+  const sweep = sh.end - sh.start;
+  const large = Math.abs(sweep) > Math.PI ? 1 : 0;
+  return `M ${pt(sh.start)} A ${sh.r} ${sh.r} 0 ${large} ${sweep > 0 ? 1 : 0} ${pt(sh.end)}`;
+};
+
 export const shapeToSvgPath = (sh) => {
   if (!sh) return '';
+  if (sh.type === 'arc') return arcToSvgPath(sh);
   switch (sh.type) {
     case 'line':
       return `M ${sh.x1} ${sh.y1} L ${sh.x2} ${sh.y2}`;

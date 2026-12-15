@@ -2,6 +2,17 @@
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Arc de compas : { cx, cy, r, start, end, ccw }. Un tour complet est un cercle. */
+export const isFullArc = (sh) => Math.abs(sh.end - sh.start) >= Math.PI * 2 - 1e-3;
+export const arcPoints = (sh, step = Math.PI / 48) => {
+  const sweep = isFullArc(sh) ? Math.PI * 2 : sh.end - sh.start;
+  const n = Math.max(8, Math.ceil(Math.abs(sweep) / step));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = sh.start + (sweep * i) / n;
+    return { x: sh.cx + sh.r * Math.cos(a), y: sh.cy + sh.r * Math.sin(a) };
+  });
+};
+
 export const drawShape = (ctx, sh) => {
   if (!sh) return;
   ctx.beginPath();
@@ -25,6 +36,9 @@ export const drawShape = (ctx, sh) => {
     ctx.moveTo(sh.headLeft.x, sh.headLeft.y);
     ctx.lineTo(sh.x2, sh.y2);
     ctx.lineTo(sh.headRight.x, sh.headRight.y);
+  } else if (sh.type === 'arc') {
+    if (isFullArc(sh)) ctx.arc(sh.cx, sh.cy, sh.r, 0, Math.PI * 2);
+    else ctx.arc(sh.cx, sh.cy, sh.r, sh.start, sh.end, Boolean(sh.ccw));
   }
   ctx.stroke();
 };
@@ -173,6 +187,8 @@ export const moveStroke = (stroke, dx, dy) => {
       sh.x += dx; sh.y += dy;
     } else if (sh.type === 'triangle') {
       sh.x1 += dx; sh.y1 += dy; sh.x2 += dx; sh.y2 += dy; sh.x3 += dx; sh.y3 += dy;
+    } else if (sh.type === 'arc') {
+      sh.cx += dx; sh.cy += dy;
     }
     return { ...stroke, shape: sh, points: shapeToPoints(sh) };
   }
@@ -184,6 +200,13 @@ export const moveStroke = (stroke, dx, dy) => {
 
 export const hitTestShape = (sh, pos, threshold = 14) => {
   if (!sh) return false;
+  if (sh.type === 'arc') {
+    const pts = arcPoints(sh);
+    for (let i = 1; i < pts.length; i += 1) {
+      if (perpendicularDist(pos, pts[i - 1], pts[i]) < threshold) return true;
+    }
+    return false;
+  }
   if (sh.type === 'line') {
     return perpendicularDist(pos, { x: sh.x1, y: sh.y1 }, { x: sh.x2, y: sh.y2 }) < threshold;
   }
@@ -220,6 +243,7 @@ export const hitTestShape = (sh, pos, threshold = 14) => {
 
 export const shapeToPoints = (sh) => {
   if (!sh) return [];
+  if (sh.type === 'arc') return arcPoints(sh);
   if (sh.type === 'line') return [{ x: sh.x1, y: sh.y1 }, { x: sh.x2, y: sh.y2 }];
   if (sh.type === 'circle') {
     const rx = sh.rx ?? sh.r;

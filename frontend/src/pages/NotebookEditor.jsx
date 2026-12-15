@@ -24,7 +24,7 @@ import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { getNotebookSections } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
-import { createRuler, createSetSquare } from '../lib/instrumentSnap';
+import { createCompass, createRuler, createSetSquare } from '../lib/instrumentSnap';
 import { clampPan, focalPan } from '../lib/inkEngine';
 import {
   colorForTool,
@@ -381,13 +381,14 @@ const NotebookEditor = () => {
 
   const handleAddInstrument = (kind, sizeCm) => {
     pushUndo(currentPage.id, clonePageSnapshot(currentPage));
-    const existing = (currentPage.instruments || []).filter((i) => {
-      if (kind === 'ruler') return i.type !== 'ruler';
-      if (kind === 'setSquare') return i.type !== 'setSquare';
-      return true;
-    });
+    // Un seul instrument de chaque sorte par page (les deux équerres comptent pour une).
+    const existing = (currentPage.instruments || []).filter((i) => i.type !== kind);
     const inst =
-      kind === 'setSquare' ? createSetSquare(sizeCm) : createRuler(sizeCm); // équerre : sizeCm = variante
+      kind === 'setSquare'
+        ? createSetSquare(sizeCm) // équerre : sizeCm = variante ('45' ou '30-60')
+        : kind === 'compass'
+          ? createCompass()
+          : createRuler(sizeCm);
     handlePageUpdate(currentPage.id, { instruments: [...existing, inst] });
     setTool('pen');
   };

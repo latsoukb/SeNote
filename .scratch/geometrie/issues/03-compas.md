@@ -1,6 +1,6 @@
 # Compas : écartement, rayon à taper, pointe aimantée, arc au stylet
 
-Status: ready-for-agent
+Status: in-review
 
 Voir `spec.md`, sections 3 et 5. Dépend du ticket 01.
 

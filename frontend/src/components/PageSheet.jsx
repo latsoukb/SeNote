@@ -869,6 +869,23 @@ const PageSheet = ({
     }
   };
 
+  /** Trait fait avec un instrument (arc du compas) : une forme parfaite, annulable. */
+  const commitInstrumentStroke = (shape, points) => {
+    pushUndo(cloneUndoSnapshot());
+    const stroke = {
+      id: makeId('s'),
+      type: 'pen',
+      color,
+      thickness: pressureWidth(thickness, 0.5, 'pen'),
+      shape,
+      points,
+    };
+    const nextStrokes = [...(strokesRef.current || []), stroke];
+    strokesRef.current = nextStrokes;
+    onChange({ strokes: nextStrokes });
+    bumpInk();
+  };
+
   const eraseAt = (pos) => {
     const radius = eraserRadius();
     const path = eraserPathRef.current.length ? eraserPathRef.current : [pos];
@@ -963,6 +980,10 @@ const PageSheet = ({
         tool={tool}
         onChange={(next) => onChange({ instruments: next })}
         onDrawPointerDown={startDraw}
+        strokes={inkStrokes}
+        penColor={color}
+        penThickness={pressureWidth(thickness, 0.5, 'pen')}
+        onCommitStroke={commitInstrumentStroke}
       />
       <div
         className="absolute inset-0"

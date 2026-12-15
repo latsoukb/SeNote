@@ -24,6 +24,7 @@ const INSTRUMENTS = [
   { kind: 'ruler', size: 10, label: 'Règle 10 cm' },
   { kind: 'setSquare', size: '45', label: 'Équerre 45°' },
   { kind: 'setSquare', size: '30-60', label: 'Équerre 30°/60°' },
+  { kind: 'compass', size: null, label: 'Compas' },
 ];
 
 /** La zone des favoris garde toujours la place de 6 éléments de 44 px. */

@@ -104,6 +104,10 @@ const drawStroke = (ctx, s, sx, sy) => {
       ctx.lineTo(sh.x2 * sx, sh.y2 * sy);
       ctx.lineTo(sh.x3 * sx, sh.y3 * sy);
       ctx.closePath();
+    } else if (sh.type === 'arc') {
+      const full = Math.abs(sh.end - sh.start) >= Math.PI * 2 - 1e-3;
+      ctx.moveTo((sh.cx + sh.r * Math.cos(full ? 0 : sh.start)) * sx, (sh.cy + sh.r * Math.sin(full ? 0 : sh.start)) * sy);
+      ctx.arc(sh.cx * sx, sh.cy * sy, sh.r * sx, full ? 0 : sh.start, full ? Math.PI * 2 : sh.end, !full && Boolean(sh.ccw));
     } else if (sh.type === 'arrow') {
       ctx.moveTo(sh.x1 * sx, sh.y1 * sy);
       ctx.lineTo(sh.x2 * sx, sh.y2 * sy);

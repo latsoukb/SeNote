@@ -9,6 +9,10 @@ import {
   setSquareVariant,
   stickSetSquareToRuler,
 } from '../lib/instrumentSnap';
+import { collectSnapPoints, nearestSnapPoint } from '../lib/geometrySnapPoints';
+import { arcPoints } from '../lib/shapeGeometry';
+import { beginPenSession, endPenSession } from '../lib/pointerInput';
+import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
 
 /** Graduations symétriques : 0 au centre, ticks vers les 2 bords (haut + bas) */
 const BilateralRulerScale = ({ lengthCm, scale }) => {
@@ -80,6 +84,7 @@ const BilateralRulerScale = ({ lengthCm, scale }) => {
 const SNAP = {
   ruler: { angles: [0, 90, 180, 270], within: 5 },
   setSquare: { angles: Array.from({ length: 24 }, (_, i) => i * 15), within: 3 },
+  compass: { angles: [], within: 0 },
 };
 
 const norm360 = (deg) => ((deg % 360) + 360) % 360;
@@ -473,7 +478,311 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
   );
 };
 
-const GeometryInstruments = ({ instruments = [], scale, tool, onChange, onDrawPointerDown }) => {
+/* ── Compas (géométrie, spec section 3) ──────────────────────────────── */
+
+const COMPASS_LEG = cmToPx(9); // longueur d'une branche
+const MM = cmToPx(0.1);
+const MIN_RADIUS = cmToPx(0.5);
+const MAX_RADIUS = COMPASS_LEG * 1.96;
+const clampRadius = (r) => Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, r));
+const formatCm = (px) => `${(px / cmToPx(1)).toFixed(1).replace('.', ',')} cm`;
+
+/** Pointe, mine et charnière d'un compas (coordonnées de page). */
+const compassParts = (inst) => {
+  const rad = ((inst.rotation || 0) * Math.PI) / 180;
+  const r = inst.radius;
+  const N = { x: inst.x, y: inst.y };
+  const P = { x: N.x + r * Math.cos(rad), y: N.y + r * Math.sin(rad) };
+  const half = Math.min(r / 2, COMPASS_LEG * 0.98);
+  const h = Math.sqrt(COMPASS_LEG * COMPASS_LEG - half * half);
+  const perp = { x: Math.sin(rad), y: -Math.cos(rad) };
+  const M = { x: (N.x + P.x) / 2, y: (N.y + P.y) / 2 };
+  const H = { x: M.x + perp.x * h, y: M.y + perp.y * h };
+  return { N, P, H, M, perp, rad };
+};
+
+/**
+ * Compas : on règle l'écartement en tirant la mine (au millimètre, ou en
+ * tapant la valeur), on pose la pointe (elle s'aimante aux points d'accroche),
+ * puis on fait tourner la mine au stylet : l'arc devient une forme parfaite.
+ * Un doigt sur la charnière déplace tout le compas ; deux doigts le font pivoter.
+ */
+const Compass = ({
+  inst,
+  scale,
+  tool,
+  onUpdate,
+  onRemove,
+  layerRef,
+  onDrawPointerDown,
+  strokes,
+  penColor,
+  penThickness,
+  onCommitStroke,
+}) => {
+  const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
+  const instRef = useRef(inst);
+  instRef.current = inst;
+  const strokesRef = useRef(strokes);
+  strokesRef.current = strokes;
+  const [snapRing, setSnapRing] = useState(null);
+  const [preview, setPreview] = useState(null); // arc en cours { start, sweep }
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  const toPage = (cx, cy) => {
+    const r = layerRef.current?.getBoundingClientRect();
+    return { x: (cx - (r?.left || 0)) / scale, y: (cy - (r?.top || 0)) / scale };
+  };
+
+  // Charnière : déplacement (la pointe s'aimante) et rotation à deux doigts.
+  const constrainMove = (candidate, finger, st) => {
+    st.snapPts = st.snapPts || collectSnapPoints(strokesRef.current);
+    const hit = nearestSnapPoint(candidate, st.snapPts);
+    setSnapRing(hit);
+    return hit ? { x: hit.x, y: hit.y } : candidate;
+  };
+  const { onBodyPointerDown, angle } = useInstrumentGesture({
+    inst,
+    scale,
+    layerRef,
+    onUpdate,
+    onDrawPointerDown,
+    constrainMove,
+  });
+
+  const startPart = (e, part) => {
+    if (!canInteract) return;
+    const pen = e.pointerType === 'pen';
+    if (pen && part === 'needle') {
+      onDrawPointerDown?.(e);
+      return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+    const cur = instRef.current;
+    const { N, P, rad } = compassParts(cur);
+    const st = { id: e.pointerId, mode: pen ? 'arc' : part, N0: N, P0: P };
+    if (st.mode === 'needle') st.snapPts = collectSnapPoints(strokesRef.current);
+    if (st.mode === 'arc') {
+      st.a0 = rad;
+      st.prev = rad;
+      st.sweep = 0;
+      beginPenSession();
+      setPreview({ start: rad, sweep: 0 });
+    }
+    const move = (ev) => {
+      if (ev.pointerId !== st.id) return;
+      const p = toPage(ev.clientX, ev.clientY);
+      if (st.mode === 'needle') {
+        const hit = nearestSnapPoint(p, st.snapPts);
+        const n = hit || p;
+        setSnapRing(hit);
+        const r = clampRadius(Math.hypot(st.P0.x - n.x, st.P0.y - n.y));
+        const rotation = (Math.atan2(st.P0.y - n.y, st.P0.x - n.x) * 180) / Math.PI;
+        onUpdate({ x: n.x, y: n.y, radius: r, rotation });
+      } else if (st.mode === 'pencil') {
+        const r = clampRadius(Math.round(Math.hypot(p.x - st.N0.x, p.y - st.N0.y) / MM) * MM);
+        const rotation = (Math.atan2(p.y - st.N0.y, p.x - st.N0.x) * 180) / Math.PI;
+        onUpdate({ radius: r, rotation });
+      } else if (st.mode === 'arc') {
+        const a = Math.atan2(p.y - st.N0.y, p.x - st.N0.x);
+        let d = a - st.prev;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        if (d < -Math.PI) d += 2 * Math.PI;
+        st.prev = a;
+        st.sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, st.sweep + d));
+        onUpdate({ rotation: ((st.a0 + st.sweep) * 180) / Math.PI });
+        setPreview({ start: st.a0, sweep: st.sweep });
+      }
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== st.id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (st.mode === 'arc') {
+        endPenSession();
+        if (Math.abs(st.sweep) > 0.03 && ev.type !== 'pointercancel') {
+          const c = instRef.current;
+          const shape = {
+            type: 'arc',
+            cx: st.N0.x,
+            cy: st.N0.y,
+            r: c.radius,
+            start: st.a0,
+            end: st.a0 + st.sweep,
+            ccw: st.sweep < 0,
+          };
+          onCommitStroke?.(shape, arcPoints(shape));
+        }
+        setPreview(null);
+      }
+      setSnapRing(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const onHingeDown = (e) => {
+    if (!canInteract) return;
+    setSnapRing(null);
+    onBodyPointerDown(e);
+  };
+  const clearRingSoon = () => setTimeout(() => setSnapRing(null), 0);
+
+  const { N, P, H, M, perp } = compassParts(inst);
+  const pill = { x: M.x - perp.x * 26, y: M.y - perp.y * 26 };
+  const grip = { x: H.x + perp.x * 26, y: H.y + perp.y * 26 };
+  const toward = (from, to, len) => {
+    const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: from.x + ((to.x - from.x) / d) * len, y: from.y + ((to.y - from.y) / d) * len };
+  };
+  const needleTop = toward(N, H, 14);
+  const pencilTop = toward(P, H, 18);
+  const hit = canInteract ? { pointerEvents: 'auto' } : undefined;
+
+  const applyDraft = () => {
+    const v = parseFloat(String(draft).replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) onUpdate({ radius: clampRadius(cmToPx(v)) });
+    setEditing(false);
+  };
+
+  let previewPath = null;
+  if (preview && Math.abs(preview.sweep) > 0.001) {
+    previewPath = arcPoints({ cx: N.x, cy: N.y, r: inst.radius, start: preview.start, end: preview.start + preview.sweep })
+      .map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+  }
+
+  return (
+    <>
+      <svg
+        data-instrument
+        aria-label="Compas"
+        className={`absolute left-0 top-0 overflow-visible ${canInteract ? 'z-30' : 'z-10'}`}
+        width={PAGE_W * scale}
+        height={PAGE_H * scale}
+        viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}
+        style={{ pointerEvents: 'none' }}
+        onPointerUp={clearRingSoon}
+      >
+        {previewPath ? (
+          <path d={previewPath} fill="none" stroke={penColor} strokeWidth={penThickness} strokeLinecap="round" />
+        ) : null}
+        {/* Branches */}
+        <line x1={N.x} y1={N.y} x2={H.x} y2={H.y} stroke="#94a3b8" strokeWidth={5} strokeLinecap="round" />
+        <line x1={P.x} y1={P.y} x2={H.x} y2={H.y} stroke="#94a3b8" strokeWidth={5} strokeLinecap="round" />
+        <line x1={N.x} y1={N.y} x2={H.x} y2={H.y} stroke="#475569" strokeWidth={1.2} />
+        <line x1={P.x} y1={P.y} x2={H.x} y2={H.y} stroke="#475569" strokeWidth={1.2} />
+        {/* Pointe */}
+        <line x1={N.x} y1={N.y} x2={needleTop.x} y2={needleTop.y} stroke="#111827" strokeWidth={2.2} strokeLinecap="round" />
+        {/* Mine, à la couleur du stylo */}
+        <line x1={P.x} y1={P.y} x2={pencilTop.x} y2={pencilTop.y} stroke={penColor} strokeWidth={6} strokeLinecap="round" />
+        <circle cx={P.x} cy={P.y} r={2.6} fill={penColor} />
+        {/* Charnière et poignée */}
+        <line x1={H.x} y1={H.y} x2={grip.x} y2={grip.y} stroke="#475569" strokeWidth={8} strokeLinecap="round" />
+        <circle cx={H.x} cy={H.y} r={10} fill="#e2e8f0" stroke="#475569" strokeWidth={1.5} />
+        {snapRing ? <circle cx={snapRing.x} cy={snapRing.y} r={9} fill="none" stroke="#2563eb" strokeWidth={2} /> : null}
+
+        {/* Zones de prise (invisibles) */}
+        {canInteract ? (
+          <>
+            <line
+              x1={N.x} y1={N.y} x2={H.x} y2={H.y}
+              stroke="transparent" strokeWidth={22} style={hit} className="touch-none cursor-grab"
+              onPointerDown={onHingeDown}
+            />
+            <line
+              x1={P.x} y1={P.y} x2={H.x} y2={H.y}
+              stroke="transparent" strokeWidth={22} style={hit} className="touch-none cursor-grab"
+              onPointerDown={onHingeDown}
+            />
+            <circle cx={H.x} cy={H.y} r={24} fill="transparent" style={hit} className="touch-none cursor-grab" onPointerDown={onHingeDown} />
+            <line
+              x1={H.x} y1={H.y} x2={grip.x} y2={grip.y}
+              stroke="transparent" strokeWidth={26} style={hit} className="touch-none cursor-grab"
+              onPointerDown={onHingeDown}
+            />
+            <circle cx={N.x} cy={N.y} r={20} fill="transparent" style={hit} className="touch-none cursor-move" onPointerDown={(e) => startPart(e, 'needle')} />
+            <circle cx={P.x} cy={P.y} r={22} fill="transparent" style={hit} className="touch-none cursor-crosshair" onPointerDown={(e) => startPart(e, 'pencil')} />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Rayon : toucher pour taper la valeur exacte */}
+      <div
+        className="absolute z-40 -translate-x-1/2 -translate-y-1/2"
+        style={{ left: pill.x * scale, top: pill.y * scale, pointerEvents: canInteract ? 'auto' : 'none' }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {editing ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              applyDraft();
+            }}
+            className="flex items-center gap-1 rounded-full bg-ui-label px-2 py-1 text-ui-canvas shadow-md"
+          >
+            <input
+              autoFocus
+              id={`rayon-${inst.id}`}
+              inputMode="decimal"
+              aria-label="Rayon en centimètres"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={applyDraft}
+              className="w-14 bg-transparent text-right type-footnote font-semibold tabular-nums outline-none"
+            />
+            <span className="type-footnote">cm</span>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft((inst.radius / cmToPx(1)).toFixed(1).replace('.', ','));
+              setEditing(true);
+            }}
+            className="rounded-full bg-ui-label px-2.5 py-1 type-footnote font-semibold tabular-nums text-ui-canvas shadow-md"
+            aria-label={`Rayon ${formatCm(inst.radius)} : toucher pour taper la valeur`}
+          >
+            {formatCm(inst.radius)}
+          </button>
+        )}
+      </div>
+
+      {canInteract ? (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
+          style={{ left: (grip.x + perp.x * 18) * scale, top: (grip.y + perp.y * 18) * scale }}
+          aria-label="Retirer le compas"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      ) : null}
+      <AnglePill inst={{ x: H.x, y: H.y }} scale={scale} angle={angle} />
+    </>
+  );
+};
+
+const GeometryInstruments = ({
+  instruments = [],
+  scale,
+  tool,
+  onChange,
+  onDrawPointerDown,
+  strokes,
+  penColor,
+  penThickness,
+  onCommitStroke,
+}) => {
   const layerRef = useRef(null);
   if (!instruments.length) return null;
 
@@ -510,6 +819,24 @@ const GeometryInstruments = ({ instruments = [], scale, tool, onChange, onDrawPo
               onRemove={remove}
               layerRef={layerRef}
               onDrawPointerDown={onDrawPointerDown}
+            />
+          );
+        }
+        if (inst.type === 'compass') {
+          return (
+            <Compass
+              key={inst.id}
+              inst={inst}
+              scale={scale}
+              tool={tool}
+              onUpdate={update}
+              onRemove={remove}
+              layerRef={layerRef}
+              onDrawPointerDown={onDrawPointerDown}
+              strokes={strokes}
+              penColor={penColor}
+              penThickness={penThickness}
+              onCommitStroke={onCommitStroke}
             />
           );
         }
