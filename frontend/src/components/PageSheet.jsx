@@ -3,7 +3,7 @@ import { makeId } from '../lib/id';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { getPageBackground, getPaperZoomStyle } from '../lib/pageTemplates';
 import { usePageImageSrc } from '../lib/pageImages';
-import { snapToInstruments, instrumentEdgeKey } from '../lib/instrumentSnap';
+import { snapToInstruments, instrumentEdgeKey, setSquareCorner, guidedPolyline } from '../lib/instrumentSnap';
 import {
   eraseStrokes,
   eraseTextBoxes,
@@ -73,6 +73,8 @@ const PageSheet = ({
   const currentStrokeRef = useRef(null);
   const instrumentStartRef = useRef(null);
   const instrumentEdgeRef = useRef(null);
+  /** Coins déjà tournés le long de l'équerre (le trait continue sans lever le stylet). */
+  const instrumentCornersRef = useRef([]);
   const [editingTextId, setEditingTextId] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [dragFrame, setDragFrame] = useState(0);
@@ -623,6 +625,7 @@ const PageSheet = ({
     currentStrokeRef.current = null;
     instrumentStartRef.current = null;
     instrumentEdgeRef.current = null;
+    instrumentCornersRef.current = [];
     if (livePathRef.current) livePathRef.current.setAttribute('d', '');
   };
   cancelDrawRef.current = cancelActiveDraw;
@@ -713,6 +716,7 @@ const PageSheet = ({
     if (pos.onRuler) {
       instrumentStartRef.current = { x: pos.x, y: pos.y };
       instrumentEdgeRef.current = instrumentEdgeKey(pos);
+      instrumentCornersRef.current = [];
     }
 
     currentStrokeRef.current = stroke;
@@ -750,12 +754,30 @@ const PageSheet = ({
       const hit = snapToInstruments(pos, instruments, 36);
       if (hit?.onRuler) {
         const key = instrumentEdgeKey(hit);
+        const corner =
+          key === instrumentEdgeRef.current
+            ? null
+            : setSquareCorner(instrumentEdgeRef.current, key, instruments);
+        if (corner) {
+          // Côté voisin de l'équerre : on tourne au sommet, coin net, sans lever le stylet.
+          instrumentCornersRef.current = [...instrumentCornersRef.current, instrumentStartRef.current];
+          instrumentStartRef.current = { x: corner.x, y: corner.y };
+          instrumentEdgeRef.current = key;
+          const s = currentStrokeRef.current;
+          if (s.pen) {
+            // Épaisseur régulière, comme les arcs du compas : le lissage du stylo arrondirait le coin.
+            delete s.pen;
+            s.thickness = pressureWidth(thickness, 0.5, 'pen');
+          }
+        }
         if (key === instrumentEdgeRef.current) {
-          currentStrokeRef.current.points = [
+          currentStrokeRef.current.points = guidedPolyline([
+            ...instrumentCornersRef.current,
             instrumentStartRef.current,
             { x: hit.x, y: hit.y },
-          ];
+          ]);
         } else {
+          instrumentCornersRef.current = [];
           instrumentStartRef.current = { x: hit.x, y: hit.y };
           instrumentEdgeRef.current = key;
           currentStrokeRef.current.points = [
@@ -864,6 +886,7 @@ const PageSheet = ({
     if (livePathRef.current) livePathRef.current.setAttribute('d', '');
     instrumentStartRef.current = null;
     instrumentEdgeRef.current = null;
+    instrumentCornersRef.current = [];
 
     if (!stroke) return;
 

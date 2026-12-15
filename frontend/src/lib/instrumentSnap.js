@@ -306,3 +306,27 @@ export const createCompass = (cx = 450, cy = 620) => ({
 
 /** @deprecated utiliser createRuler */
 export const defaultRuler = () => createRuler(30);
+
+/**
+ * Sommet commun de deux côtés de l'équerre (clés de bord « a-line », « b-line »,
+ * « h-line ») : le trait guidé y tourne sans lever le stylet. null si les deux
+ * bords ne sont pas deux côtés voisins de l'équerre.
+ */
+export const setSquareCorner = (fromKey, toKey, instruments) => {
+  const sq = instruments?.find((i) => i.type === 'setSquare');
+  if (!sq || !fromKey || !toKey || fromKey === toKey) return null;
+  const side = (key) => (/^[abh]-/.test(key) ? key[0] : null);
+  const from = side(fromKey);
+  const to = side(toKey);
+  if (!from || !to) return null;
+  const { O, A, B } = setSquareVertices(sq);
+  const ends = { a: [O, A], b: [O, B], h: [A, B] };
+  return ends[from].find((v) => ends[to].includes(v)) || null;
+};
+
+/**
+ * Points d'un trait guidé qui a tourné des coins : chaque sommet est doublé,
+ * pour que le lissage du tracé garde un coin net.
+ */
+export const guidedPolyline = (vertices) =>
+  vertices.flatMap((v, i) => (i > 0 && i < vertices.length - 1 ? [v, v] : [v]));
