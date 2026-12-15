@@ -14,6 +14,7 @@ import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateIn
 import {
   syncToGoogleDrive,
   mergeWithGoogleDrive,
+  restoreMissingPdfSources,
   getDriveStatus,
 } from '../lib/googleDriveSync';
 
@@ -93,6 +94,8 @@ export const NotesProvider = ({ children }) => {
         if (driveStatus.connected) {
           const merged = await mergeWithGoogleDrive(local);
           if (!cancelled) applyWorkspace(merged);
+          // Après les cahiers : originaux PDF absents de la tablette (export net).
+          restoreMissingPdfSources(merged).catch((e) => console.warn('Originaux Drive non restaurés', e));
         }
       } catch (e) {
         console.warn('Sync Drive au démarrage ignorée', e);

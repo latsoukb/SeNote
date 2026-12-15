@@ -1,5 +1,13 @@
 import { isNativeApp } from './platform';
-import { collectPageImageRefs, exportPageImages, importPageImages } from './pageImages';
+import {
+  collectPageImageRefs,
+  collectPdfSourceIds,
+  exportPageImages,
+  getPdfSource,
+  importPageImages,
+  listPdfSourceIds,
+  putPdfSource,
+} from './pageImages';
 import { shouldSyncNotebookToDrive } from './notebookSections';
 import { unwrapWorkspace, wrapWorkspace } from './dataStore';
 import {
@@ -19,6 +27,8 @@ const PREFS = {
   PDF_MAP: 'senote_drive_pdf_map',
   APP_FOLDER_MAP: 'senote_drive_app_folder_map',
   WORKSPACE_FILE_ID: 'senote_drive_workspace_file_id',
+  /** Originaux PDF déjà envoyés : identifiant d'original → identifiant Drive. */
+  SOURCE_MAP: 'senote_drive_source_map',
 };
 
 const FOLDER_NAME = 'SeNote';
@@ -1005,6 +1015,129 @@ export const syncNotebookPdfsToDrive = async (workspaceData) => {
   };
 };
 
+/* ── PDF d'origine des documents importés (spec export-pdf, section 3) ── */
+
+const SOURCES_FOLDER_NAME = 'sources';
+const SOURCES_APP_PROP = 'senoteSources';
+const sourceFileName = (id) => `${id}.pdf`;
+
+const getSourceMap = async () => {
+  try {
+    return JSON.parse((await prefGet(PREFS.SOURCE_MAP)) || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+
+/** Dossier `sources` dans le dossier SeNote (repéré par sa propriété, pas son nom). */
+const findSourcesFolder = async (token, rootId, { create = false } = {}) => {
+  const q = encodeURIComponent(
+    `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='${SOURCES_APP_PROP}' and value='1' }`
+  );
+  const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id)`, token);
+  const found = (await list.json()).files?.[0]?.id;
+  if (found || !create) return found || null;
+  const res = await driveFetch('/files', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: SOURCES_FOLDER_NAME,
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: [rootId],
+      appProperties: { [SOURCES_APP_PROP]: '1', [FOLDER_APP_PROP]: '1' },
+    }),
+  });
+  return (await res.json()).id;
+};
+
+const base64ToBytes = (b64) => {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/** Contenu binaire d'un fichier Drive (sur Android, fetch abîmerait le binaire). */
+const driveDownloadBytes = async (token, fileId) => {
+  const url = `${DRIVE_API}/files/${fileId}?alt=media`;
+  if (isNativeApp()) {
+    const { CapacitorHttp } = await import('@capacitor/core');
+    const res = await CapacitorHttp.get({
+      url,
+      headers: { Authorization: `Bearer ${token}` },
+      responseType: 'blob',
+    });
+    if (res.status < 200 || res.status >= 300) throw new Error(`Drive API ${res.status}`);
+    return typeof res.data === 'string' ? base64ToBytes(res.data) : new Uint8Array(res.data);
+  }
+  const res = await driveFetch(`/files/${fileId}?alt=media`, token);
+  return new Uint8Array(await res.arrayBuffer());
+};
+
+/**
+ * Envoie chaque original référencé une seule fois, dans `sources/<id>.pdf`.
+ * L'identifiant Drive est mémorisé : les synchronisations suivantes n'envoient rien.
+ */
+const syncPdfSourcesToDrive = async (token, rootId, workspaceData) => {
+  const map = await getSourceMap();
+  const pending = [...collectPdfSourceIds(workspaceData)].filter((id) => !map[id]);
+  if (!pending.length) return 0;
+  const folderId = await findSourcesFolder(token, rootId, { create: true });
+  let sent = 0;
+  for (const id of pending) {
+    const name = sourceFileName(id);
+    // Déjà envoyé par une autre tablette du même compte ?
+    let fileId = await findFileInFolder(token, folderId, name, 'application/pdf');
+    if (!fileId) {
+      const blob = await getPdfSource(id);
+      if (!blob) continue; // import sans original : rien à envoyer
+      fileId = await uploadFileResumable(token, await pdfBytes(blob), {
+        fileName: name,
+        folderId,
+        mimeType: 'application/pdf',
+      });
+      sent += 1;
+    }
+    map[id] = fileId;
+    await prefSet(PREFS.SOURCE_MAP, JSON.stringify(map));
+  }
+  return sent;
+};
+
+/**
+ * Restauration : télécharge les originaux référencés mais absents de la
+ * tablette. Un original introuvable sur Drive laisse la page sur ses images.
+ */
+export const restoreMissingPdfSources = async (workspaceData) => {
+  const wanted = collectPdfSourceIds(workspaceData);
+  if (!wanted.size) return 0;
+  const present = new Set(await listPdfSourceIds());
+  const missing = [...wanted].filter((id) => !present.has(id));
+  if (!missing.length) return 0;
+  const token = await getAccessToken();
+  if (!token) return 0;
+  const rootId = await findOrCreateFolder(token);
+  const folderId = await findSourcesFolder(token, rootId);
+  if (!folderId) return 0;
+  const map = await getSourceMap();
+  let restored = 0;
+  for (const id of missing) {
+    try {
+      const fileId = await findFileInFolder(token, folderId, sourceFileName(id), 'application/pdf');
+      if (!fileId) continue;
+      const bytes = await driveDownloadBytes(token, fileId);
+      if (bytes.length < 5 || String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') continue;
+      await putPdfSource(id, new Blob([bytes], { type: 'application/pdf' }));
+      map[id] = fileId;
+      restored += 1;
+    } catch (e) {
+      console.warn(`Original ${id} non restauré`, e);
+    }
+  }
+  await prefSet(PREFS.SOURCE_MAP, JSON.stringify(map));
+  return restored;
+};
+
 /* ── Sauvegarde du workspace complet (JSON restaurable) ── */
 
 /** Upload du JSON complet du workspace dans le dossier SeNote. */
@@ -1030,6 +1163,12 @@ export const syncWorkspaceToDrive = async (workspaceData) => {
   const token = await getAccessToken();
   if (!token) throw new Error('Non connecté à Google Drive');
   const rootFolderId = await findOrCreateFolder(token);
+  try {
+    await syncPdfSourcesToDrive(token, rootFolderId, workspaceData);
+  } catch (e) {
+    // Le fichier des cahiers part quand même ; les originaux retenteront au prochain cycle.
+    console.warn('Envoi des originaux Drive échoué', e);
+  }
   await uploadWorkspaceJson(token, rootFolderId, workspaceData);
   await prefSet(PREFS.LAST_SYNC, String(Date.now()));
   return { ok: true };
