@@ -1,6 +1,6 @@
 # Équerre : vrai triangle 45° et 30°/60°, trois bords, contre la règle
 
-Status: in-review
+Status: done
 
 Voir `spec.md`, section 2. Dépend du ticket 01.
 
