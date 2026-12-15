@@ -1,61 +1,174 @@
-import { jsPDF } from 'jspdf';
-import { PAGE_W, PAGE_H } from './pageDimensions';
+import { PDFDocument, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { PAGE_W, PAGE_H, TEMPLATE_IMAGE_FILES } from './pageDimensions';
 import { getAllNotebookPages } from './notebookSections';
-import { drawPageToCanvas, preloadTemplateImages, seyesLoad } from './drawPage';
+import { normalizeTemplateId } from './pageTemplates';
+import { getPdfSource, isPageImageRef, resolvePageImage } from './pageImages';
+import { isNativeApp } from './platform';
+import { PDF_H, PDF_SCALE, PDF_W, writePage } from './pdfPageWriter';
 
-/** A4 en points — canvas plus petit = export fiable sur WebView Android. */
-const PDF_W = 595;
-const PDF_H = 842;
-const SCALE_X = PDF_W / PAGE_W;
-const SCALE_Y = PDF_H / PAGE_H;
+/**
+ * Export PDF vectoriel (spec .scratch/export-pdf, section 1) : une page de
+ * cahier → une page A4. Fond (original importé, image, modèle), traits en
+ * chemins et zones de texte en vrai texte. Aucun canvas : la mémoire reste
+ * bornée aux ressources partagées (police, modèles, originaux en cache).
+ */
 
-const canvasToJpegDataUrl = (canvas) =>
-  new Promise((resolve, reject) => {
-    if (typeof canvas.toBlob === 'function') {
-      canvas.toBlob(
-        (blob) => {
-          if (!blob || blob.size < 100) {
-            reject(new Error('Export page vide'));
-            return;
-          }
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error('Lecture export impossible'));
-          reader.readAsDataURL(blob);
-        },
-        'image/jpeg',
-        0.92
-      );
-      return;
+const base = process.env.PUBLIC_URL || '';
+const assetUrl = (rel) => `${base}/${rel}`.replace(/\/+/g, '/');
+
+const fetchBytes = async (url) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Chargement impossible : ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+};
+
+const base64ToBytes = (b64) => {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/** Octets d'une image de fond (magasin IndexedDB, `data:` ou URL distante). */
+const loadImageBytes = async (src) => {
+  if (isPageImageRef(src)) {
+    const url = await resolvePageImage(src);
+    return url ? fetchBytes(url) : null;
+  }
+  if (isNativeApp() && /^https?:/i.test(src)) {
+    try {
+      const { CapacitorHttp } = await import('@capacitor/core');
+      const res = await CapacitorHttp.get({ url: src, responseType: 'arraybuffer' });
+      if (res.status >= 200 && res.status < 300 && res.data) {
+        return typeof res.data === 'string' ? base64ToBytes(res.data) : new Uint8Array(res.data);
+      }
+    } catch {
+      /* repli sur fetch */
     }
-    const data = canvas.toDataURL('image/jpeg', 0.92);
-    if (!data || data.length < 200) {
-      reject(new Error('Export page vide'));
-      return;
-    }
-    resolve(data);
-  });
+  }
+  return fetchBytes(src);
+};
 
-const renderPageToCanvas = async (page) => {
-  await seyesLoad;
-  await preloadTemplateImages();
+const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+const isPng = (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+
+/** Format que pdf-lib n'intègre pas (WebP, GIF…) : conversion en PNG. */
+const toPngBytes = async (bytes) => {
+  const bitmap = await createImageBitmap(new Blob([bytes]));
   const canvas = document.createElement('canvas');
-  canvas.width = PDF_W;
-  canvas.height = PDF_H;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  await drawPageToCanvas(ctx, page, PDF_W, PDF_H, { forExport: true });
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  canvas.width = 0;
+  canvas.height = 0;
+  return new Uint8Array(await blob.arrayBuffer());
+};
 
-  (page.textBoxes || []).forEach((t) => {
-    const size = (t.size || 16) * SCALE_X;
-    ctx.fillStyle = t.color || '#0F172A';
-    ctx.font = `${size}px Inter, sans-serif`;
-    const lines = (t.text || '').split('\n');
-    lines.forEach((line, i) => {
-      ctx.fillText(line, t.x * SCALE_X, (t.y + (i + 1) * (t.size || 16) * 1.1) * SCALE_Y);
-    });
-  });
+/** Modèles en CSS (lignes, points) : petite page vectorielle générée une fois. */
+const buildCssTemplatePdf = async (id) => {
+  const doc = await PDFDocument.create();
+  const p = doc.addPage([PDF_W, PDF_H]);
+  const grey = rgb(148 / 255, 163 / 255, 184 / 255);
+  if (id === 'lined') {
+    for (let y = 32; y < PAGE_H; y += 32) {
+      p.drawRectangle({ x: 0, y: PDF_H - (y + 1) * PDF_SCALE, width: PDF_W, height: PDF_SCALE, color: grey, opacity: 0.35 });
+    }
+  } else if (id === 'dotted') {
+    for (let y = 22; y < PAGE_H; y += 22) {
+      for (let x = 22; x < PAGE_W; x += 22) {
+        p.drawCircle({ x: x * PDF_SCALE, y: PDF_H - y * PDF_SCALE, size: 1.2 * PDF_SCALE, color: grey, opacity: 0.5 });
+      }
+    }
+  } else {
+    return null;
+  }
+  return doc.save();
+};
 
-  return canvas;
+/** Ressources partagées d'un export, chargées une fois et réutilisées. */
+const createResources = (doc) => {
+  const templates = new Map();
+  const sources = new Map();
+  const images = new Map();
+  let font = null;
+
+  const once = (map, key, load) => {
+    if (!map.has(key)) map.set(key, load().catch(() => null));
+    return map.get(key);
+  };
+
+  return {
+    font: () => {
+      if (!font) {
+        font = fetchBytes(assetUrl('fonts/Inter-Regular.ttf')).then((bytes) =>
+          doc.embedFont(bytes, { subset: true })
+        );
+      }
+      return font;
+    },
+
+    /** Modèle de page vectoriel (PDF source de public/templates), ou null. */
+    template: (templateId) => {
+      const id = normalizeTemplateId(templateId || 'seyes');
+      return once(templates, id, async () => {
+        const file = TEMPLATE_IMAGE_FILES[id];
+        const bytes = file
+          ? await fetchBytes(assetUrl(`templates/${file === 'seyes' ? 'seyes' : `${file}-source`}.pdf`))
+          : await buildCssTemplatePdf(id);
+        if (!bytes) return null;
+        const [page] = await doc.embedPdf(bytes, [0]);
+        return page;
+      });
+    },
+
+    /** Page `n` (à partir de 1) du PDF d'origine conservé, ou null. */
+    sourcePage: async ({ id, page }) => {
+      const src = await once(sources, id, async () => {
+        const blob = await getPdfSource(id);
+        if (!blob) return null;
+        const pdf = await PDFDocument.load(await blob.arrayBuffer(), { ignoreEncryption: true });
+        return pdf.isEncrypted ? null : pdf;
+      });
+      if (!src || !(page >= 1 && page <= src.getPageCount())) return null;
+      const p = src.getPage(page - 1);
+      // Une page tournée s'affiche autrement que son contenu brut : on garde l'image.
+      if (p.getRotation().angle % 360 !== 0) return null;
+      const crop = p.getCropBox();
+      return doc.embedPage(p, {
+        left: crop.x,
+        bottom: crop.y,
+        right: crop.x + crop.width,
+        top: crop.y + crop.height,
+      });
+    },
+
+    /** Image de fond intégrée telle quelle (JPEG, PNG), ou null. */
+    image: (src) =>
+      once(images, src, async () => {
+        const bytes = await loadImageBytes(src);
+        if (!bytes?.length) return null;
+        if (isJpeg(bytes)) return doc.embedJpg(bytes);
+        if (isPng(bytes)) return doc.embedPng(bytes);
+        return doc.embedPng(await toPngBytes(bytes));
+      }),
+  };
+};
+
+/** Fond d'une page : original, sinon image, sinon modèle ; null pour une page blanche. */
+const pageBackground = async (page, res) => {
+  if (page?.pdfSource?.id) {
+    const original = await res.sourcePage(page.pdfSource).catch(() => null);
+    if (original) return { page: original };
+  }
+  if (page?.pdfBackground) {
+    const image = await res.image(page.pdfBackground);
+    if (image) return { image };
+  }
+  const template = await res.template(page?.template);
+  return template ? { page: template } : null;
 };
 
 export const pdfFileName = (notebook) => {
@@ -68,37 +181,46 @@ export const pdfFileName = (notebook) => {
 };
 
 export const buildNotebookPdf = async (notebook) => {
-  const pdf = new jsPDF({
-    orientation: 'portrait',
-    unit: 'pt',
-    format: 'a4',
-  });
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  doc.setTitle(notebook?.title || 'Cahier');
+  doc.setCreator('SeNote');
+  doc.setProducer('SeNote');
+  const res = createResources(doc);
+  const font = await res.font();
 
   const pages = getAllNotebookPages(notebook);
   if (!pages.length) {
-    pdf.text(notebook?.title || 'Cahier', 40, 60);
+    doc.addPage([PDF_W, PDF_H]).drawText(notebook?.title || 'Cahier', { x: 40, y: PDF_H - 60, size: 12, font });
   }
 
-  for (let i = 0; i < pages.length; i++) {
-    if (i > 0) pdf.addPage();
-    const canvas = await renderPageToCanvas(pages[i]);
-    const data = await canvasToJpegDataUrl(canvas);
-    pdf.addImage(data, 'JPEG', 0, 0, PDF_W, PDF_H);
+  // Une page à la fois : seules les ressources partagées restent en mémoire.
+  for (const page of pages) {
+    const pdfPage = doc.addPage([PDF_W, PDF_H]);
+    const background = await pageBackground(page, res);
+    writePage(pdfPage, page, { background, font });
   }
 
-  return pdf;
+  return doc;
 };
 
 export const notebookToPdfBlob = async (notebook) => {
-  const pdf = await buildNotebookPdf(notebook);
-  const buf = pdf.output('arraybuffer');
-  if (!buf || buf.byteLength < 800) {
+  const doc = await buildNotebookPdf(notebook);
+  const bytes = await doc.save();
+  if (!bytes || bytes.byteLength < 800) {
     throw new Error('PDF généré vide');
   }
-  return new Blob([buf], { type: 'application/pdf' });
+  return new Blob([bytes], { type: 'application/pdf' });
 };
 
 export const exportNotebookToPdf = async (notebook) => {
-  const pdf = await buildNotebookPdf(notebook);
-  pdf.save(pdfFileName(notebook));
+  const blob = await notebookToPdfBlob(notebook);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = pdfFileName(notebook);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };

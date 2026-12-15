@@ -13,9 +13,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="%PUBLIC_URL%/icons/icon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/icons/icon-180.png" />
     <link rel="apple-touch-icon" sizes="152x152" href="%PUBLIC_URL%/icons/icon-152.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- Inter livrée avec l'application (OFL, public/fonts) : même rendu hors ligne et dans le PDF exporté -->
+    <style>
+      @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('%PUBLIC_URL%/fonts/Inter-Regular.ttf') format('truetype'); }
+      @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('%PUBLIC_URL%/fonts/Inter-SemiBold.ttf') format('truetype'); }
+    </style>
     <title>SeNote</title>
   </head>
   <body>

@@ -2,7 +2,7 @@ import React from 'react';
 import { PEN_COLORS } from '../mock/mock';
 
 export const TEXT_FONTS = [
-  { id: 'sans', label: 'Sans', family: 'system-ui, -apple-system, sans-serif' },
+  { id: 'sans', label: 'Sans', family: 'Inter, system-ui, -apple-system, sans-serif' },
   { id: 'serif', label: 'Serif', family: 'Georgia, "Times New Roman", serif' },
   { id: 'mono', label: 'Mono', family: 'ui-monospace, "SF Mono", monospace' },
   { id: 'hand', label: 'Écriture', family: '"Segoe Print", "Comic Sans MS", cursive' },
