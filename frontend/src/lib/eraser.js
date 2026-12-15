@@ -124,13 +124,10 @@ export const eraseTextBoxes = (boxes, eraserPts, radius) => {
   return (boxes || []).filter((b) => !boxHitByEraser(b, eraserPts, radius));
 };
 
+/** La gomme ne touche plus les instruments : seul « Retirer » les enlève (géométrie, décision 5). */
+// eslint-disable-next-line no-unused-vars
 export const eraseInstruments = (instruments, eraserPts, radius) => {
-  return (instruments || []).filter((inst) => {
-    if (inst.type === 'ruler' || inst.type === 'setSquare') {
-      return !eraserPts.some((p) => dist(p, { x: inst.x, y: inst.y }) < radius + 40);
-    }
-    return true;
-  });
+  return instruments || [];
 };
 
 export const isScribbleGesture = (points) => {

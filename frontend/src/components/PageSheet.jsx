@@ -85,6 +85,7 @@ const PageSheet = ({
   const viewportRef = useRef(null);
   const [layoutWidth, setLayoutWidth] = useState(displayWidth);
   const pinchRef = useRef(null);
+  const instrumentTouchRef = useRef(false);
   const touchPanRef = useRef(null);
   const activeTouchCountRef = useRef(0);
   const isDrawingRef = useRef(false);
@@ -233,7 +234,14 @@ const PageSheet = ({
       onPan?.(newPan);
     };
 
+    // Doigts posés sur un instrument : c'est l'instrument qui les gère (déplacer, pivoter),
+    // ni pincement ni déplacement de la page.
+    const onInstrument = (t) => Boolean(t.target?.closest?.('[data-instrument]'));
     const onTouchStart = (e) => {
+      if (instrumentTouchRef.current || [...e.touches].some(onInstrument)) {
+        instrumentTouchRef.current = true;
+        return;
+      }
       activeTouchCountRef.current = e.touches.length;
       if (e.touches.length >= 2) {
         cancelDrawRef.current?.(e);
@@ -270,6 +278,7 @@ const PageSheet = ({
     };
 
     const onTouchMove = (e) => {
+      if (instrumentTouchRef.current) return;
       if (isPenSessionActive()) {
         e.preventDefault();
         return;
@@ -329,6 +338,10 @@ const PageSheet = ({
     };
 
     const onTouchEnd = (e) => {
+      if (instrumentTouchRef.current) {
+        if (e.touches.length === 0) instrumentTouchRef.current = false;
+        return;
+      }
       activeTouchCountRef.current = e.touches.length;
       if (e.touches.length === 0) touchPanRef.current = null;
       if (e.touches.length < 2) pinchRef.current = null;
@@ -947,9 +960,9 @@ const PageSheet = ({
       <GeometryInstruments
         instruments={instruments}
         scale={visualScale}
-        zoom={1}
         tool={tool}
         onChange={(next) => onChange({ instruments: next })}
+        onDrawPointerDown={startDraw}
       />
       <div
         className="absolute inset-0"
