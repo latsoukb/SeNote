@@ -505,6 +505,7 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
 
 const COMPASS_LEG = cmToPx(9); // longueur d'une branche
 const MM = cmToPx(0.1);
+const VIEW_TILT = 0.62; // raccourci des hauteurs en vue plongeante
 const MIN_RADIUS = cmToPx(0.5);
 const MAX_RADIUS = COMPASS_LEG * 1.96;
 const clampRadius = (r) => Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, r));
@@ -517,10 +518,13 @@ const compassParts = (inst) => {
   const N = { x: inst.x, y: inst.y };
   const P = { x: N.x + r * Math.cos(rad), y: N.y + r * Math.sin(rad) };
   const half = Math.min(r / 2, COMPASS_LEG * 0.98);
+  // Le compas est debout (90° par rapport à la feuille) : la charnière est à la hauteur h
+  // au-dessus du milieu M. Vue plongeante, la hauteur est raccourcie (VIEW_TILT) et se
+  // projette droit vers le haut de l'écran, quel que soit l'angle du compas sur la feuille.
   const h = Math.sqrt(COMPASS_LEG * COMPASS_LEG - half * half);
-  const perp = { x: Math.sin(rad), y: -Math.cos(rad) };
+  const perp = { x: 0, y: -1 };
   const M = { x: (N.x + P.x) / 2, y: (N.y + P.y) / 2 };
-  const H = { x: M.x + perp.x * h, y: M.y + perp.y * h };
+  const H = { x: M.x, y: M.y - h * VIEW_TILT };
   return { N, P, H, M, perp, rad };
 };
 
@@ -846,14 +850,16 @@ const Compass = ({
   const pill = inst.locked
     ? { x: N.x, y: below < PAGE_H - barGap ? below : N.y - inst.radius - barGap }
     : { x: M.x - perp.x * 26, y: M.y - perp.y * 26 };
-  const lockOff = 26 + 26 / scale;
-  const lockPos = { x: M.x - perp.x * lockOff, y: M.y - perp.y * lockOff };
-  const grip = { x: H.x + perp.x * 26, y: H.y + perp.y * 26 };
   const toward = (from, to, len) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     return { x: from.x + ((to.x - from.x) / d) * len, y: from.y + ((to.y - from.y) / d) * len };
   };
-  // Silhouettes vues de haut : une branche est une bande qui s'affine vers le bout.
+  // Cadenas : au niveau de la pointe, du côté opposé à la mine ; assez loin pour laisser la pointe libre.
+  const needleDir = toward(P, N, 1);
+  const needleSide = { x: needleDir.x - P.x, y: needleDir.y - P.y };
+  const lockPos = { x: N.x + needleSide.x * (46 / scale), y: N.y + needleSide.y * (46 / scale) };
+  const grip = { x: H.x, y: H.y - 26 }; // poignée au-dessus de la charnière
+  // Silhouettes : une branche est une bande qui s'affine vers le bout.
   const taper = (from, to, wFrom, wTo, off = 0) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const nx = -(to.y - from.y) / d;
@@ -861,9 +867,12 @@ const Compass = ({
     const pt = (o, w) => `${(o.x + nx * (off + w)).toFixed(1)},${(o.y + ny * (off + w)).toFixed(1)}`;
     return `${pt(from, wFrom)} ${pt(to, wTo)} ${pt(to, -wTo)} ${pt(from, -wFrom)}`;
   };
-  const needleKnee = toward(N, H, 20);
-  const holderTop = toward(P, H, 40);
-  const holderBase = toward(P, H, 24);
+  const legLen = (a) => Math.hypot(a.x - H.x, a.y - H.y);
+  const tipLen = Math.min(20, legLen(N) * 0.35);
+  const holderLen = Math.min(40, legLen(P) * 0.6);
+  const needleKnee = toward(N, H, tipLen);
+  const holderTop = toward(P, H, holderLen);
+  const holderBase = toward(P, H, holderLen * 0.6);
   const legNeedle = taper(H, needleKnee, 5.2, 3.2);
   const legNeedleShine = taper(H, needleKnee, 1.6, 1, -1.2);
   const needleTip = taper(needleKnee, N, 2.6, 0.35);
@@ -871,7 +880,15 @@ const Compass = ({
   const legPencilShine = taper(H, holderTop, 1.6, 1, -1.2);
   const holder = taper(holderTop, holderBase, 5.4, 4.6);
   const leadShape = taper(holderBase, P, 3.2, 0.6);
-  const stem = taper(H, toward(H, grip, 16), 3, 3);
+  const stem = taper(H, grip, 3, 3);
+  // Ombre portée sur la feuille : la lumière vient d'en haut à gauche, l'ombre de la charnière
+  // tombe sur la feuille, décalée vers la droite et le bas, et rejoint la pointe et la mine.
+  const rise = M.y - H.y;
+  const S = { x: M.x + rise * 0.3, y: M.y + rise * 0.3 };
+  const shadowNeedle = taper(S, N, 5, 1.6);
+  const shadowPencil = taper(S, P, 5, 1.6);
+  // La branche la plus loin (en haut à l'écran) se dessine d'abord.
+  const needleFirst = N.y <= P.y;
   const hit = canInteract ? { pointerEvents: 'auto' } : undefined;
 
   const applyDraft = () => {
@@ -915,34 +932,48 @@ const Compass = ({
         {previewPath ? (
           <path d={previewPath} fill="none" stroke={penColor} strokeWidth={penThickness} strokeLinecap="round" />
         ) : null}
-        {/* Compas vu de haut : ombre, deux branches, charnière, poignée */}
-        <g aria-hidden="true" transform="translate(3.5 5)" fill="#0f172a" opacity={0.16}>
-          <polygon points={legNeedle} />
-          <polygon points={legPencil} />
-          <polygon points={needleTip} />
-          <polygon points={holder} />
-          <polygon points={leadShape} />
-          <polygon points={stem} />
-          <circle cx={H.x} cy={H.y} r={11} />
-          <circle cx={grip.x} cy={grip.y} r={8.5} />
+        {/* Compas debout, vu de dessus en plongée : ombre sur la feuille, deux branches, charnière haute */}
+        <g aria-hidden="true" fill="#0f172a" opacity={0.24}>
+          <polygon points={shadowNeedle} />
+          <polygon points={shadowPencil} />
+          <ellipse cx={S.x} cy={S.y} rx={9} ry={5} />
+          <ellipse cx={N.x} cy={N.y} rx={3.5} ry={2} />
+          <ellipse cx={P.x} cy={P.y} rx={3.5} ry={2} />
         </g>
-        {/* Branche de la pointe */}
-        <polygon points={legNeedle} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
-        <polygon points={legNeedleShine} fill="#f8fafc" opacity={0.85} />
-        <polygon points={needleTip} fill="#475569" stroke="#1e293b" strokeWidth={0.6} strokeLinejoin="round" />
-        {/* Branche de la mine */}
-        <polygon points={legPencil} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
-        <polygon points={legPencilShine} fill="#f8fafc" opacity={0.85} />
-        <polygon points={holder} fill="#94a3b8" stroke="#475569" strokeWidth={0.9} strokeLinejoin="round" />
-        <polygon points={leadShape} fill={penColor} stroke="#0f172a" strokeOpacity={0.4} strokeWidth={0.6} strokeLinejoin="round" />
+        {needleFirst ? (
+          <>
+        <g key="n">
+          <polygon points={legNeedle} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={legNeedleShine} fill="#f8fafc" opacity={0.85} />
+          <polygon points={needleTip} fill="#475569" stroke="#1e293b" strokeWidth={0.6} strokeLinejoin="round" />
+        </g>
+        <g key="p">
+          <polygon points={legPencil} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={legPencilShine} fill="#f8fafc" opacity={0.85} />
+          <polygon points={holder} fill="#94a3b8" stroke="#475569" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={leadShape} fill={penColor} stroke="#0f172a" strokeOpacity={0.4} strokeWidth={0.6} strokeLinejoin="round" />
+        </g>
+          </>
+        ) : (
+          <>
+        <g key="p">
+          <polygon points={legPencil} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={legPencilShine} fill="#f8fafc" opacity={0.85} />
+          <polygon points={holder} fill="#94a3b8" stroke="#475569" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={leadShape} fill={penColor} stroke="#0f172a" strokeOpacity={0.4} strokeWidth={0.6} strokeLinejoin="round" />
+        </g>
+        <g key="n">
+          <polygon points={legNeedle} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.9} strokeLinejoin="round" />
+          <polygon points={legNeedleShine} fill="#f8fafc" opacity={0.85} />
+          <polygon points={needleTip} fill="#475569" stroke="#1e293b" strokeWidth={0.6} strokeLinejoin="round" />
+        </g>
+          </>
+        )}
         {/* Charnière et poignée moletée */}
         <polygon points={stem} fill="#94a3b8" stroke="#475569" strokeWidth={0.9} strokeLinejoin="round" />
         <circle cx={H.x} cy={H.y} r={11} fill="#94a3b8" stroke="#475569" strokeWidth={1.2} />
         <circle cx={H.x} cy={H.y} r={6.5} fill="#e2e8f0" stroke="#64748b" strokeWidth={0.9} />
-        <line
-          x1={H.x - perp.y * 5} y1={H.y + perp.x * 5} x2={H.x + perp.y * 5} y2={H.y - perp.x * 5}
-          stroke="#64748b" strokeWidth={1.4} strokeLinecap="round"
-        />
+        <line x1={H.x - 5} y1={H.y} x2={H.x + 5} y2={H.y} stroke="#64748b" strokeWidth={1.4} strokeLinecap="round" />
         <circle cx={grip.x} cy={grip.y} r={8.5} fill="#cbd5e1" stroke="#475569" strokeWidth={1.2} />
         <circle cx={grip.x} cy={grip.y} r={6.2} fill="none" stroke="#64748b" strokeWidth={2.4} strokeDasharray="1.4 1.4" />
         <circle cx={grip.x} cy={grip.y} r={3} fill="#f1f5f9" />
@@ -1040,20 +1071,25 @@ const Compass = ({
         )}
       </div>
 
-      {/* Cadenas ouvert : discret, à côté du rayon ; zone tactile de 36 px. Fermé, il s'affiche dans la barre. */}
-      {!locked && !editing && canInteract ? (
+      {/* Cadenas : petit rond au niveau de la pointe (zone tactile de 40 px). Vert = déverrouillé,
+          rouge = verrouillé ; toucher le cadenas rouge termine, comme Terminer. */}
+      {canInteract ? (
         <button
           type="button"
           data-compass-ui
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={lock}
-          className="pointer-events-auto absolute z-40 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-ui-label/70"
+          onClick={locked ? finish : lock}
+          className="pointer-events-auto absolute z-40 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
           style={{ left: lockPos.x * scale, top: lockPos.y * scale }}
-          aria-label="Verrouiller le centre et le rayon"
-          title="Verrouiller"
+          aria-label={locked ? 'Déverrouiller le compas (terminer)' : 'Verrouiller le centre et le rayon'}
+          title={locked ? 'Déverrouiller' : 'Verrouiller'}
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ui-canvas/90 shadow-sm ring-1 ring-black/10">
-            <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          <span
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-white shadow-md ring-1 ring-black/15 ${
+              locked ? 'bg-red-600' : 'bg-green-600'
+            }`}
+          >
+            {locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />}
           </span>
         </button>
       ) : null}
@@ -1068,7 +1104,7 @@ const Compass = ({
           }}
           data-compass-ui
           className="pointer-events-auto absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
-          style={{ left: (grip.x + perp.x * 30) * scale, top: (grip.y + perp.y * 30) * scale }}
+          style={{ left: (grip.x + 30) * scale, top: grip.y * scale }}
           data-remove-for={inst.id}
           aria-label="Retirer le compas"
         >
