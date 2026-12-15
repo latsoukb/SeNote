@@ -21,7 +21,7 @@ On commence par un prototype séparé, à essayer au doigt dans les deux sens. S
   - Courbure (défaut) : pli le long de la médiatrice entre le point saisi et le doigt, dos de la page réfléchi avec l'encre en transparence, ombres dessinées sur un canvas ;
   - Retournement 3D : la page rigide pivote ; c'est l'alternative la plus proche si la courbure n'est pas fluide ;
   - Glissement : c'est le geste actuel.
-- **Deux sens** : horizontal par défaut, vertical en option (carnet à spirale, reliure en haut).
+- **Deux sens** : horizontal par défaut, vertical en option (reliure en haut, la page tourne vers le haut, sans décoration de spirale : demande de l’utilisateur du 2026-12-14).
 - **Geste** :
   - le point du papier touché reste sous le doigt ;
   - on peut revenir en arrière en plein geste, et rattraper la page pendant qu'elle retombe ;
