@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { X, RotateCw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, RotateCw, Lock, Check } from 'lucide-react';
 import { cmToPx } from '../lib/pageDimensions';
 import {
   RULER_THICKNESS,
@@ -13,7 +13,8 @@ import {
 } from '../lib/instrumentSnap';
 import { collectSegments, collectSnapPoints, nearestSnapPoint } from '../lib/geometrySnapPoints';
 import { arcPoints } from '../lib/shapeGeometry';
-import { beginPenSession, endPenSession } from '../lib/pointerInput';
+import { beginPenSession, endPenSession, isPenSessionActive } from '../lib/pointerInput';
+import { arcCoverage, fullCircleShape, isFullCoverage, lockedArcs } from '../lib/compassLock';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
 
 /** Graduations symétriques : 0 au centre, ticks vers les 2 bords (haut + bas) */
@@ -528,6 +529,9 @@ const compassParts = (inst) => {
  * tapant la valeur), on pose la pointe (elle s'aimante aux points d'accroche),
  * puis on fait tourner la mine au stylet : l'arc devient une forme parfaite.
  * Un doigt sur la charnière déplace tout le compas ; deux doigts le font pivoter.
+ * Verrouillé (.scratch/compas-verrouille) : centre et rayon figés, chaque geste,
+ * n'importe où sur la page, ajoute un arc au même cercle ; Terminer déverrouille
+ * et, si le cercle est couvert, remplace les arcs par un cercle parfait.
  */
 const Compass = ({
   inst,
@@ -541,8 +545,10 @@ const Compass = ({
   penColor,
   penThickness,
   onCommitStroke,
+  onMergeLockedArcs,
 }) => {
   const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
+  const locked = inst.locked || null; // identifiant du verrouillage, ou null
   const instRef = useRef(inst);
   instRef.current = inst;
   const strokesRef = useRef(strokes);
@@ -584,7 +590,7 @@ const Compass = ({
    * - le stylet sur la mine trace de la même façon, rayon verrouillé.
    */
   const startPart = (e, part) => {
-    if (!canInteract) return;
+    if (!canInteract || instRef.current.locked) return;
     const pen = e.pointerType === 'pen';
     if (pen && part === 'needle') {
       onDrawPointerDown?.(e);
@@ -716,15 +722,132 @@ const Compass = ({
     }
   };
 
+  /* ── Verrouillé : chaque geste, n'importe où sur la page, ajoute un arc au cercle ── */
+  const liveRef = useRef(null);
+  liveRef.current = { onUpdate, onCommitStroke, scale };
+  useEffect(() => {
+    if (!locked || !canInteract) return undefined;
+    let arc = null; // { id, touch, pen, a0, prev, sweep }
+    const center = () => compassParts(instRef.current).N;
+    const angleAt = (ev) => {
+      const r = layerRef.current?.getBoundingClientRect();
+      const s = liveRef.current.scale;
+      const c = center();
+      return Math.atan2((ev.clientY - (r?.top || 0)) / s - c.y, (ev.clientX - (r?.left || 0)) / s - c.x);
+    };
+    const onPage = (ev) => {
+      if (ev.target?.closest?.('[data-compass-ui]')) return false;
+      const vp = layerRef.current?.closest('[data-page-viewport]') || layerRef.current;
+      const r = vp?.getBoundingClientRect();
+      return Boolean(r) && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+    };
+    const end = (commit) => {
+      const a = arc;
+      arc = null;
+      if (!a) return;
+      if (a.pen) endPenSession();
+      setPreview(null);
+      if (commit && Math.abs(a.sweep) > 0.03) {
+        const c = center();
+        const shape = {
+          type: 'arc',
+          cx: c.x,
+          cy: c.y,
+          r: instRef.current.radius,
+          start: a.a0,
+          end: a.a0 + a.sweep,
+          ccw: a.sweep < 0,
+          lockId: instRef.current.locked,
+        };
+        liveRef.current.onCommitStroke?.(shape, arcPoints(shape));
+      }
+    };
+    const down = (ev) => {
+      if (arc) {
+        if (ev.pointerType === 'touch' && arc.touch) {
+          end(false); // second doigt : c'est un pincement, l'arc est abandonné
+          return;
+        }
+        ev.stopPropagation();
+        ev.preventDefault();
+        return;
+      }
+      if (!onPage(ev)) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (ev.pointerType === 'touch' && isPenSessionActive()) return; // paume pendant le stylet
+      const a0 = angleAt(ev);
+      const pen = ev.pointerType !== 'touch';
+      if (pen) beginPenSession();
+      arc = { id: ev.pointerId, touch: !pen, pen, a0, prev: a0, sweep: 0 };
+      liveRef.current.onUpdate({ rotation: (a0 * 180) / Math.PI });
+      setPreview({ start: a0, sweep: 0 });
+    };
+    const move = (ev) => {
+      if (!arc || ev.pointerId !== arc.id) return;
+      const a = angleAt(ev);
+      let d = a - arc.prev;
+      if (d > Math.PI) d -= 2 * Math.PI;
+      if (d < -Math.PI) d += 2 * Math.PI;
+      arc.prev = a;
+      arc.sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, arc.sweep + d));
+      liveRef.current.onUpdate({ rotation: ((arc.a0 + arc.sweep) * 180) / Math.PI });
+      setPreview({ start: arc.a0, sweep: arc.sweep });
+    };
+    const up = (ev) => {
+      if (arc && ev.pointerId === arc.id) end(ev.type !== 'pointercancel');
+    };
+    // Un seul doigt qui trace : ni défilement ni tourne de page.
+    const touchMove = (ev) => {
+      if (arc?.touch && ev.touches.length === 1) {
+        ev.stopPropagation();
+        if (ev.cancelable) ev.preventDefault();
+      }
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('touchmove', touchMove, { capture: true, passive: false });
+    return () => {
+      end(false);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('touchmove', touchMove, { capture: true });
+    };
+  }, [locked, canInteract, layerRef]);
+
+  // Progression : part du cercle couverte par les arcs de ce verrouillage (annuler un arc la fait reculer).
+  const coverage = locked ? arcCoverage(lockedArcs(strokes, locked).map((st) => st.shape)) : 0;
+  const complete = locked && isFullCoverage(coverage);
+  const lock = () => onUpdate({ locked: `lock-${Date.now().toString(36)}` });
+  const finish = () => {
+    if (complete) {
+      const { N: c } = compassParts(inst);
+      onMergeLockedArcs?.(locked, fullCircleShape({ cx: c.x, cy: c.y, r: inst.radius }));
+    }
+    onUpdate({ locked: null });
+  };
+
   const onHingeDown = (e) => {
-    if (!canInteract) return;
+    if (!canInteract || instRef.current.locked) return;
     setSnapRing(null);
     onBodyPointerDown(e);
   };
   const clearRingSoon = () => setTimeout(() => setSnapRing(null), 0);
 
   const { N, P, H, M, perp } = compassParts(inst);
-  const pill = { x: M.x - perp.x * 26, y: M.y - perp.y * 26 };
+  // Verrouillé : la barre (progression, Terminer) reste fixe, hors du cercle, pour ne pas
+  // se trouver sous le doigt qui trace ; sous le cercle, ou au-dessus faute de place.
+  const barGap = 26 / scale; // en pixels d'écran, quel que soit le zoom
+  const below = N.y + inst.radius + barGap;
+  const pill = inst.locked
+    ? { x: N.x, y: below < PAGE_H - barGap ? below : N.y - inst.radius - barGap }
+    : { x: M.x - perp.x * 26, y: M.y - perp.y * 26 };
+  const lockOff = 26 + 30 / scale;
+  const lockPos = { x: M.x - perp.x * lockOff, y: M.y - perp.y * lockOff };
   const grip = { x: H.x + perp.x * 26, y: H.y + perp.y * 26 };
   const toward = (from, to, len) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -759,6 +882,19 @@ const Compass = ({
         style={{ pointerEvents: 'none' }}
         onPointerUp={clearRingSoon}
       >
+        {locked ? (
+          // Cercle guide : ce qui reste à tracer.
+          <circle
+            cx={N.x}
+            cy={N.y}
+            r={inst.radius}
+            fill="none"
+            stroke="#2563eb"
+            strokeOpacity={0.45}
+            strokeWidth={1.2}
+            strokeDasharray="6 6"
+          />
+        ) : null}
         {previewPath ? (
           <path d={previewPath} fill="none" stroke={penColor} strokeWidth={penThickness} strokeLinecap="round" />
         ) : null}
@@ -777,8 +913,9 @@ const Compass = ({
         <circle cx={H.x} cy={H.y} r={10} fill="#e2e8f0" stroke="#475569" strokeWidth={1.5} />
         {snapRing ? <circle cx={snapRing.x} cy={snapRing.y} r={9} fill="none" stroke="#2563eb" strokeWidth={2} /> : null}
 
-        {/* Zones de prise (invisibles) */}
-        {canInteract ? (
+        {locked ? <circle cx={N.x} cy={N.y} r={4} fill="#2563eb" /> : null}
+        {/* Zones de prise (invisibles) ; verrouillé, plus rien ne bouge */}
+        {canInteract && !locked ? (
           <>
             <line
               x1={N.x} y1={N.y} x2={H.x} y2={H.y}
@@ -804,11 +941,36 @@ const Compass = ({
 
       {/* Rayon : toucher pour taper la valeur exacte */}
       <div
-        className="absolute z-40 -translate-x-1/2 -translate-y-1/2"
+        data-compass-ui
+        className="absolute z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1"
         style={{ left: pill.x * scale, top: pill.y * scale, pointerEvents: canInteract ? 'auto' : 'none' }}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        {editing ? (
+        {locked ? (
+          <>
+            <span
+              role="status"
+              className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 type-footnote font-semibold tabular-nums shadow-md ${
+                complete ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'
+              }`}
+              aria-label={complete ? 'Cercle complet' : `Cercle tracé à ${Math.round((coverage * 180) / Math.PI)} degrés sur 360`}
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {formatCm(inst.radius)} · {complete ? 'Cercle complet' : `${Math.round((coverage * 180) / Math.PI)}° / 360°`}
+            </span>
+            {canInteract ? (
+              <button
+                type="button"
+                onClick={finish}
+                className="flex items-center gap-1 whitespace-nowrap rounded-full bg-ui-label px-2.5 py-1 type-footnote font-semibold text-ui-canvas shadow-md"
+                aria-label="Terminer et déverrouiller le compas"
+              >
+                <Check className="h-3 w-3" aria-hidden="true" />
+                Terminer
+              </button>
+            ) : null}
+          </>
+        ) : editing ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -843,6 +1005,22 @@ const Compass = ({
         )}
       </div>
 
+      {/* Verrouiller : un cran plus loin que le rayon, pour laisser la pointe et la mine libres. */}
+      {!locked && !editing && canInteract ? (
+        <button
+          type="button"
+          data-compass-ui
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={lock}
+          className="pointer-events-auto absolute z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-1 type-footnote font-semibold text-white shadow-md"
+          style={{ left: lockPos.x * scale, top: lockPos.y * scale }}
+          aria-label="Verrouiller le centre et le rayon"
+        >
+          <Lock className="h-3 w-3" aria-hidden="true" />
+          Verrouiller
+        </button>
+      ) : null}
+
       {canInteract ? (
         <button
           type="button"
@@ -851,6 +1029,7 @@ const Compass = ({
             e.stopPropagation();
             onRemove();
           }}
+          data-compass-ui
           className="pointer-events-auto absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
           style={{ left: (grip.x + perp.x * 18) * scale, top: (grip.y + perp.y * 18) * scale }}
           data-remove-for={inst.id}
@@ -1126,6 +1305,7 @@ const GeometryInstruments = ({
   penColor,
   penThickness,
   onCommitStroke,
+  onMergeLockedArcs,
 }) => {
   const layerRef = useRef(null);
   if (!instruments.length) return null;
@@ -1196,6 +1376,7 @@ const GeometryInstruments = ({
               penColor={penColor}
               penThickness={penThickness}
               onCommitStroke={onCommitStroke}
+              onMergeLockedArcs={onMergeLockedArcs}
             />
           );
         }

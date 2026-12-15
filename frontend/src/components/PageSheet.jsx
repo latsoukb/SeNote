@@ -973,6 +973,28 @@ const PageSheet = ({
     bumpInk();
   };
 
+  /** Compas verrouillé terminé, cercle couvert : ses arcs deviennent un seul cercle parfait. */
+  const mergeLockedArcs = (lockId, shape) => {
+    const cur = strokesRef.current || [];
+    const parts = cur.filter((st) => st.shape?.lockId === lockId);
+    if (!parts.length) return;
+    // Arcs de couleurs ou d'épaisseurs différentes : on les laisse tels quels.
+    if (parts.some((st) => st.color !== parts[0].color || st.thickness !== parts[0].thickness)) return;
+    pushUndo(cloneUndoSnapshot());
+    const circle = {
+      id: makeId('s'),
+      type: 'pen',
+      color: parts[0].color,
+      thickness: parts[0].thickness,
+      shape,
+      points: arcPoints(shape),
+    };
+    const nextStrokes = [...cur.filter((st) => st.shape?.lockId !== lockId), circle];
+    strokesRef.current = nextStrokes;
+    onChange({ strokes: nextStrokes });
+    bumpInk();
+  };
+
   const eraseAt = (pos) => {
     const radius = eraserRadius();
     const path = eraserPathRef.current.length ? eraserPathRef.current : [pos];
@@ -1075,6 +1097,7 @@ const PageSheet = ({
         penColor={color}
         penThickness={pressureWidth(thickness, 0.5, 'pen')}
         onCommitStroke={commitInstrumentStroke}
+        onMergeLockedArcs={mergeLockedArcs}
       />
       <div
         className="absolute inset-0"
