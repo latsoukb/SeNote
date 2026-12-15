@@ -1,6 +1,6 @@
 # Rapporteur : double graduation, aiguille, angle à taper
 
-Status: in-review
+Status: done
 
 Voir `spec.md`, section 4. Dépend des tickets 01 et 03 (points d'accroche).
 
