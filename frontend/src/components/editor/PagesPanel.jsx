@@ -130,7 +130,7 @@ const PagesPanel = ({
       dragMomentum={false}
       onDragEnd={(_, info) => settle(info.velocity.x)}
       style={{ x, width, top: top + GAP, left: GAP, bottom: GAP, touchAction: 'pan-y' }}
-      className="material-panel absolute z-30 flex flex-col rounded-2xl"
+      className="material-panel pages-panel absolute z-30 flex flex-col rounded-2xl"
     >
       <div className="flex h-11 shrink-0 items-center justify-between px-4">
         <p className="type-footnote font-semibold text-ui-label">Pages</p>

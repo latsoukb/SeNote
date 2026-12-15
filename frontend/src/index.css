@@ -228,3 +228,16 @@ html[data-transparency="off"] .material-panel { background-color: hsl(var(--ui-p
 svg.lucide {
     stroke-width: 1.75;
 }
+
+/* Panneau des pages, mode clair : fond gris léger, bordure et ombre marquées,
+   pour qu'il flotte au-dessus de la page comme en mode sombre. */
+html:not(.dark) .pages-panel {
+    background-color: hsl(240 6% 93% / 0.94);
+    box-shadow:
+        0 0 0 1px hsl(240 6% 78%),
+        0 2px 6px rgb(0 0 0 / 0.08),
+        0 18px 48px -10px rgb(0 0 0 / 0.30);
+}
+html[data-transparency="off"]:not(.dark) .pages-panel {
+    background-color: hsl(240 6% 93%);
+}
