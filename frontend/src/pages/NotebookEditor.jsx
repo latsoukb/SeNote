@@ -25,7 +25,8 @@ import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { getNotebookSections } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
 import { createCompass, createProtractor, createRuler, createSetSquare } from '../lib/instrumentSnap';
-import { clampPan, focalPan } from '../lib/inkEngine';
+import { visibleRectOf } from '../components/InstrumentReach';
+import { PAGE_W } from '../lib/pageDimensions';
 import {
   colorForTool,
   loadColorFavorites,
@@ -381,39 +382,36 @@ const NotebookEditor = () => {
   };
 
   const adjustWriteZoom = (delta) => {
-    const viewport = document.querySelector('[data-page-viewport]');
-    const viewW = viewport?.clientWidth || 700;
-    const viewH = viewport?.clientHeight || 990;
-    const focalX = viewW / 2;
-    const focalY = viewH / 2;
+    // Zoom de toute la scène, tablette et web : la vue garde le centre de l'écran en place.
+    // Sur tablette, writePan est le décalage de la feuille depuis sa place : il suit l'échelle.
     const next = Math.min(MAX_ZOOM, Math.max(minZoom, writeZoom + delta));
-    if (tabletView) {
-      // Zoom de toute la scène : writePan est le décalage de la feuille depuis sa place ;
-      // zoomer autour de cette place le met simplement à l'échelle.
-      const r = next / writeZoom;
-      setWriteZoom(next);
-      setWritePan((p) => ({ x: p.x * r, y: p.y * r }));
-      return;
-    }
-    if (next <= 1) {
-      setWriteZoom(next);
-      setWritePan({ x: 0, y: 0 });
-      return;
-    }
-    // Depuis le dézoom, on repart de 100 % sans décalage (writePan y est le décalage de la page).
-    const fromDezoom = writeZoom < 1;
-    const rawPan = focalPan(
-      focalX,
-      focalY,
-      fromDezoom ? { x: 0, y: 0 } : writePan,
-      Math.max(1, writeZoom),
-      next
-    );
-    setWritePan(clampPan(rawPan, next, viewW, viewH));
+    const r = next / writeZoom;
     setWriteZoom(next);
+    if (tabletView) setWritePan((p) => ({ x: p.x * r, y: p.y * r }));
   };
 
   const instrumentsActive = (currentPage?.instruments || []).length > 0;
+
+  /** Instrument dont l'ancre est hors de la partie visible de la page courante : recentré sur celle-ci. */
+  const placeInView = (inst) => {
+    const els = [...document.querySelectorAll('[data-page-viewport]')];
+    const el =
+      els.find((e) => e.closest('[data-page-idx]')?.getAttribute('data-page-idx') === String(currentPageIdx)) ||
+      (els.length === 1 ? els[0] : null);
+    if (!el) return inst;
+    const r = el.getBoundingClientRect();
+    const v = visibleRectOf(el);
+    const s = r.width / PAGE_W;
+    if (!s || v.right - v.left < 40 || v.bottom - v.top < 40) return inst;
+    const ax = r.left + inst.x * s;
+    const ay = r.top + inst.y * s;
+    if (ax > v.left + 40 && ax < v.right - 40 && ay > v.top + 40 && ay < v.bottom - 40) return inst;
+    return {
+      ...inst,
+      x: Math.round(((v.left + v.right) / 2 - r.left) / s),
+      y: Math.round(((v.top + v.bottom) / 2 - r.top) / s),
+    };
+  };
 
   const handleAddInstrument = (kind, sizeCm) => {
     pushUndo(currentPage.id, clonePageSnapshot(currentPage));
@@ -427,7 +425,9 @@ const NotebookEditor = () => {
           : kind === 'protractor'
             ? createProtractor()
             : createRuler(sizeCm);
-    handlePageUpdate(currentPage.id, { instruments: [...existing, inst] });
+    // Scène zoomée : un instrument posé hors de la partie visible y est ramené.
+    const placed = placeInView(inst);
+    handlePageUpdate(currentPage.id, { instruments: [...existing, placed] });
     setTool('pen');
   };
 
@@ -580,8 +580,6 @@ const NotebookEditor = () => {
               pushUndo={pushUndo}
               writeZoom={writeZoom}
               onWriteZoomChange={setWriteZoom}
-              writePan={writePan}
-              onWritePanChange={setWritePan}
               stylusOnly={settings.stylusOnly !== false}
               pageSyncRevision={pageSyncRevision}
               topInset={barsHeight}

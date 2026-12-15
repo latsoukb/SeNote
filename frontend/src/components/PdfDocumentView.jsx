@@ -5,9 +5,15 @@ import PullToAddIndicator from './editor/PullToAddIndicator';
 import { usePullToAddPage } from '../hooks/usePullToAddPage';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { MAX_ZOOM } from './NoteCanvas';
-import { useMarginZoom } from '../lib/useMarginZoom';
+import { pinchDistance, wheelZoomFactor } from '../lib/zoomRange';
+import { isPenSessionActive } from '../lib/pointerInput';
 
 const GAP = 16;
+/** Marge verticale de la colonne à 100 % (px) : elle grossit avec la scène. */
+const COLUMN_PAD = 10;
+/** Ctrl + molette (ou pincement du pavé tactile) : la mise en page nette arrive après cette pause (ms). */
+const WHEEL_SETTLE_MS = 140;
+const NO_PAN = { x: 0, y: 0 };
 /** Durée laissée au défilement animé vers une page ajoutée (ms). */
 const SMOOTH_SCROLL_MS = 900;
 
@@ -68,8 +74,6 @@ const PdfDocumentView = ({
   topInset = 0,
   writeZoom = 1,
   onWriteZoomChange,
-  writePan = { x: 0, y: 0 },
-  onWritePanChange,
   stylusOnly = true,
   pageSyncRevision = 0,
   onRegisterScrollToPage,
@@ -84,17 +88,34 @@ const PdfDocumentView = ({
   const scrollSyncRef = useRef(false);
   const scrollSyncReadyRef = useRef(false);
   const currentPageIdxRef = useRef(currentPageIdx);
-  const writeZoomRef = useRef(writeZoom);
   const [penLock, setPenLock] = useState(false);
   const isVertical = scrollDirection !== 'horizontal';
   const isVerticalRef = useRef(isVertical);
   isVerticalRef.current = isVertical;
 
   currentPageIdxRef.current = currentPageIdx;
-  writeZoomRef.current = writeZoom;
 
-  /* ── Dézoom (ticket .scratch/dezoom) : la colonne de pages rapetisse, centrée. ── */
-  const dz = Math.min(1, writeZoom);
+  /*
+   * Zoom de toute la scène (ticket .scratch/zoom-scene) : la colonne de pages,
+   * marges et espaces compris, prend `zoom × 100 %` de la largeur ; plus étroite,
+   * elle est centrée ; plus large, on défile dans les deux sens. Pendant un geste,
+   * la mise en page reste figée (`frozen`) et la colonne est agrandie comme une
+   * image (caméra) ; à la fin, elle est redessinée nette au nouveau zoom.
+   */
+  const [frozen, setFrozen] = useState(null); // zoom figé pendant un geste
+  const layoutZoom = frozen ?? writeZoom;
+  const cameraRef = useRef(null);
+  // Largeur de la zone des pages : chaque feuille reçoit sa largeur exacte (zone × zoom).
+  const [areaW, setAreaW] = useState(0);
+  const sceneRef = useRef(null);
+  // Position de défilement à jour (lue avant qu'un changement de zoom ne la borne).
+  const scrollStateRef = useRef({ left: 0, top: 0, zoom: writeZoom });
+  // Point à garder sous le pointeur (ou les doigts) au prochain changement de zoom.
+  const focalRef = useRef(null);
+  // Geste de zoom en cours : la page visible n'est pas recalculée (la caméra fausse les positions).
+  const gestureActiveRef = useRef(false);
+  // Page devenue courante parce qu'on y est déjà (défilement, stylet) : on ne s'y recale pas.
+  const followedPageRef = useRef(false);
 
   // Page entière : la hauteur d'une page à 100 % comparée à la place disponible.
   useEffect(() => {
@@ -114,38 +135,158 @@ const PdfDocumentView = ({
     return () => ro.disconnect();
   }, [onWholePageZoomChange, topInset]);
 
-  // On garde le même endroit au centre de l'écran quand la colonne change de taille.
-  const anchorRef = useRef(null);
+  /** Coin haut-gauche de la colonne dans le contenu défilant, au zoom z. */
+  const columnOrigin = (el, z) => {
+    const padTop = parseFloat(getComputedStyle(el).paddingTop) || 0;
+    return { x: Math.max(0, (el.clientWidth * (1 - z)) / 2), y: padTop };
+  };
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
     const save = () => {
-      const v = isVerticalRef.current;
-      const pos = v ? el.scrollTop + el.clientHeight / 2 : el.scrollLeft + el.clientWidth / 2;
-      const size = v ? el.scrollHeight : el.scrollWidth;
-      anchorRef.current = size > 0 ? pos / size : null;
+      scrollStateRef.current = { left: el.scrollLeft, top: el.scrollTop, zoom: scrollStateRef.current.zoom };
     };
-    save();
     el.addEventListener('scroll', save, { passive: true });
     return () => el.removeEventListener('scroll', save);
   }, []);
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    const a = anchorRef.current;
-    if (!el || a == null) return;
-    if (isVerticalRef.current) el.scrollTop = a * el.scrollHeight - el.clientHeight / 2;
-    else el.scrollLeft = a * el.scrollWidth - el.clientWidth / 2;
-  }, [dz]);
+    if (!el) return undefined;
+    const update = () => setAreaW(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-  useMarginZoom(scrollRef, {
-    zoom: writeZoom,
-    minZoom,
-    maxZoom: MAX_ZOOM,
-    onZoom: (z) => {
-      onWriteZoomChange?.(z);
-      if (z <= 1 || writeZoomRef.current <= 1) onWritePanChange?.({ x: 0, y: 0 });
-    },
-  });
+  // Nouveau zoom : le point visé (pointeur, doigts, ou centre de l'écran) reste à sa place.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const prev = scrollStateRef.current;
+    const z0 = prev.zoom;
+    const z1 = layoutZoom;
+    if (Math.abs(z1 - z0) < 1e-4) return;
+    const f = focalRef.current || { x: el.clientWidth / 2, y: el.clientHeight / 2, z: z0 };
+    focalRef.current = null;
+    // Point de la colonne (à son zoom) sous le point visé, avant le changement.
+    const o0 = columnOrigin(el, f.z ?? z0);
+    const u = (f.colX ?? prev.left + f.x - o0.x) / (f.z ?? z0);
+    const v = (f.colY ?? prev.top + f.y - o0.y) / (f.z ?? z0);
+    const o1 = columnOrigin(el, z1);
+    el.scrollLeft = o1.x + u * z1 - f.x;
+    el.scrollTop = o1.y + v * z1 - f.y;
+    scrollStateRef.current = { left: el.scrollLeft, top: el.scrollTop, zoom: z1 };
+  }, [layoutZoom]);
+
+  sceneRef.current = { writeZoom, minZoom, onWriteZoomChange, columnOrigin };
+
+  /* ── Pincement (écran tactile) et Ctrl + molette (souris, pavé tactile) ── */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(sceneRef.current.minZoom, z));
+    const local = (cx, cy) => {
+      const r = el.getBoundingClientRect();
+      return { x: cx - r.left, y: cy - r.top };
+    };
+    let gesture = null; // { z0, f0 (écran), c0 (colonne), s }
+    let wheelTimer = 0;
+
+    const begin = (f) => {
+      const sc = sceneRef.current;
+      const o = sc.columnOrigin(el, sc.writeZoom);
+      gesture = {
+        z0: sc.writeZoom,
+        f0: f,
+        c0: { x: el.scrollLeft + f.x - o.x, y: el.scrollTop + f.y - o.y },
+        z: sc.writeZoom,
+        f,
+      };
+      gestureActiveRef.current = true;
+      setFrozen(sc.writeZoom);
+    };
+    const update = (z, f) => {
+      const g = gesture;
+      g.z = z;
+      g.f = f;
+      const s = z / g.z0;
+      // Dans la colonne : p ↦ (point visé) + (p − c0)·s ; le point sous le pointeur y reste.
+      const o = sceneRef.current.columnOrigin(el, g.z0);
+      const fx = el.scrollLeft + f.x - o.x;
+      const fy = el.scrollTop + f.y - o.y;
+      const cam = cameraRef.current;
+      if (cam) cam.style.transform = `translate(${fx - g.c0.x * s}px, ${fy - g.c0.y * s}px) scale(${s})`;
+      if (Math.abs(z - sceneRef.current.writeZoom) > 0.001) sceneRef.current.onWriteZoomChange?.(z);
+    };
+    const finish = () => {
+      const g = gesture;
+      gesture = null;
+      gestureActiveRef.current = false;
+      if (!g) return;
+      // Le point de la colonne c0 (au zoom z0) doit finir sous le pointeur f.
+      focalRef.current = { x: g.f.x, y: g.f.y, colX: g.c0.x, colY: g.c0.y, z: g.z0 };
+      scrollStateRef.current = { ...scrollStateRef.current, zoom: g.z0 };
+      setFrozen(null);
+      sceneRef.current.onWriteZoomChange?.(g.z);
+      // Même zoom qu'avant : rien ne change, on efface juste l'image agrandie.
+      if (Math.abs(g.z - g.z0) < 1e-4 && cameraRef.current) cameraRef.current.style.transform = '';
+    };
+
+    const onInstrument = (t) => Boolean(t?.target?.closest?.('[data-instrument]'));
+    const midpoint = (t) => local((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+    let pinchDist0 = 0;
+    const tStart = (e) => {
+      if (e.touches.length !== 2 || gesture) return;
+      if ([...e.touches].some(onInstrument) || isPenSessionActive()) return;
+      if (!sceneRef.current.onWriteZoomChange) return;
+      pinchDist0 = Math.max(1, pinchDistance(e.touches));
+      begin(midpoint(e.touches));
+    };
+    const tMove = (e) => {
+      if (!gesture || e.touches.length !== 2) return;
+      e.preventDefault();
+      update(clampZoom((gesture.z0 * pinchDistance(e.touches)) / pinchDist0), midpoint(e.touches));
+    };
+    const tEnd = (e) => {
+      if (gesture && e.touches.length < 2 && !wheelTimer) finish();
+    };
+    const wheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!sceneRef.current.onWriteZoomChange) return;
+      const f = local(e.clientX, e.clientY);
+      if (!gesture) begin(f);
+      update(clampZoom(gesture.z * wheelZoomFactor(e)), f);
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        wheelTimer = 0;
+        finish();
+      }, WHEEL_SETTLE_MS);
+    };
+
+    el.addEventListener('touchstart', tStart, { passive: true });
+    el.addEventListener('touchmove', tMove, { passive: false });
+    el.addEventListener('touchend', tEnd, { passive: true });
+    el.addEventListener('touchcancel', tEnd, { passive: true });
+    el.addEventListener('wheel', wheel, { passive: false, capture: true });
+    return () => {
+      clearTimeout(wheelTimer);
+      el.removeEventListener('touchstart', tStart);
+      el.removeEventListener('touchmove', tMove);
+      el.removeEventListener('touchend', tEnd);
+      el.removeEventListener('touchcancel', tEnd);
+      el.removeEventListener('wheel', wheel, { capture: true });
+    };
+  }, []);
+
+  // Fin du geste : la mise en page nette remplace l'image agrandie, sans clignotement.
+  useLayoutEffect(() => {
+    if (frozen == null && cameraRef.current) cameraRef.current.style.transform = '';
+  }, [frozen]);
 
   const scrollToPage = useCallback((idx, smooth = true) => {
     const el = pageRefs.current[idx];
@@ -185,30 +326,19 @@ const PdfDocumentView = ({
 
   const syncPageFromViewport = useCallback(() => {
     const root = scrollRef.current;
-    if (!root || scrollSyncRef.current || !scrollSyncReadyRef.current) return;
+    if (!root || scrollSyncRef.current || !scrollSyncReadyRef.current || gestureActiveRef.current) return;
 
     const bestIdx = pickVisiblePageIndex(root, pageRefs.current, isVertical);
     if (bestIdx !== currentPageIdxRef.current) {
       scrollSyncRef.current = true;
-      onPageChange(bestIdx, {
-        resetZoom: writeZoomRef.current > 1.01,
-      });
+      // La colonne entière est zoomée : changer de page garde le zoom, et on reste où l'on est.
+      followedPageRef.current = true;
+      onPageChange(bestIdx);
       requestAnimationFrame(() => {
         scrollSyncRef.current = false;
       });
     }
   }, [isVertical, onPageChange]);
-
-  const handleScrollChain = useCallback(
-    (dx, dy) => {
-      const root = scrollRef.current;
-      if (!root) return;
-      if (isVertical) root.scrollTop -= dy;
-      else root.scrollLeft -= dx;
-      syncPageFromViewport();
-    },
-    [isVertical, syncPageFromViewport]
-  );
 
   useEffect(() => {
     scrollSyncReadyRef.current = false;
@@ -218,6 +348,12 @@ const PdfDocumentView = ({
     let smoothTimer = null;
     const restore = () => {
       if (cancelled) return;
+      if (followedPageRef.current) {
+        // On y est déjà : pas de recalage sur le haut de la page.
+        followedPageRef.current = false;
+        scrollSyncReadyRef.current = true;
+        return;
+      }
       const smooth = smoothNextRestoreRef.current;
       smoothNextRestoreRef.current = false;
       scrollToPage(currentPageIdx, smooth);
@@ -283,10 +419,14 @@ const PdfDocumentView = ({
       ref={scrollRef}
       data-reach-bounds
       className={`flex-1 thin-scroll bg-ui-canvas ${
-        isVertical ? 'overflow-y-auto overflow-x-hidden' : 'overflow-x-auto overflow-y-hidden'
+        layoutZoom > 1.001
+          ? 'overflow-auto'
+          : isVertical
+            ? 'overflow-y-auto overflow-x-hidden'
+            : 'overflow-x-auto overflow-y-hidden'
       }`}
       style={{
-        touchAction: penLock ? 'none' : isVertical ? 'pan-y' : 'pan-x',
+        touchAction: penLock ? 'none' : layoutZoom > 1.001 ? 'pan-x pan-y' : isVertical ? 'pan-y' : 'pan-x',
         overflow: penLock ? 'hidden' : undefined,
         overscrollBehavior: 'contain',
         // Les barres translucides sont posées par-dessus : la page commence
@@ -296,14 +436,26 @@ const PdfDocumentView = ({
         scrollPaddingTop: topInset,
       }}
     >
+      {/* Caméra : pendant un geste, toute la colonne est agrandie d'un bloc. */}
+      <div
+        ref={cameraRef}
+        style={{
+          transformOrigin: '0 0',
+          width: `${layoutZoom * 100}%`,
+          marginInline: layoutZoom < 1 ? 'auto' : undefined,
+          height: isVertical ? undefined : '100%',
+        }}
+      >
       <motion.div
-        className={`w-full min-w-0 py-2 px-0 sm:py-3 ${
+        className={`w-full min-w-0 px-0 ${
           isVertical ? 'flex flex-col items-stretch' : 'flex flex-row items-start h-full'
         }`}
         style={{
-          gap: GAP,
+          // Espaces et marges grossissent avec la scène ; dézoomée, ils restent lisibles (8 px au moins).
+          gap: GAP * Math.max(0.5, layoutZoom),
+          paddingTop: COLUMN_PAD * Math.max(0.5, layoutZoom),
+          paddingBottom: COLUMN_PAD * Math.max(0.5, layoutZoom),
           ...(isVertical ? { y: shift } : { x: shift }),
-          ...(dz < 1 ? { width: `${dz * 100}%`, marginInline: 'auto' } : null),
         }}
       >
         {pages.map((page, idx) => (
@@ -317,31 +469,33 @@ const PdfDocumentView = ({
           >
             <PageSheet
               page={page}
-              displayWidth={0}
+              displayWidth={areaW * layoutZoom}
               tool={tool}
               color={color}
               thickness={thickness}
               onChange={(patch) => onPageUpdate(page.id, patch)}
               pushUndo={(snap) => pushUndo(page.id, snap)}
               isActive={idx === currentPageIdx}
-              writeZoom={idx === currentPageIdx ? writeZoom : 1}
-              minZoom={minZoom}
-              writePan={idx === currentPageIdx ? writePan : { x: 0, y: 0 }}
-              onWritePanChange={idx === currentPageIdx ? onWritePanChange : undefined}
-              onWriteZoomChange={idx === currentPageIdx ? onWriteZoomChange : undefined}
+              // La colonne entière est zoomée : chaque page la remplit, sans zoom interne.
+              writeZoom={1}
+              writePan={NO_PAN}
+              paperZoom={layoutZoom}
+              panBothAxes={layoutZoom > 1.001}
               stylusOnly={stylusOnly}
               pageSyncRevision={pageSyncRevision}
               scrollDirection={scrollDirection}
               onPenActiveChange={setPenLock}
               penLock={penLock}
               onRequestActivate={() => {
-                if (idx !== currentPageIdxRef.current) onPageChange(idx);
+                if (idx === currentPageIdxRef.current) return;
+                followedPageRef.current = true; // le stylet écrit déjà dessus : ne pas défiler
+                onPageChange(idx);
               }}
-              onScrollChain={idx === currentPageIdx ? handleScrollChain : undefined}
             />
           </div>
         ))}
       </motion.div>
+      </div>
     </div>
     {autoAddPage ? <PullToAddIndicator progress={progress} shift={shift} armed={armed} vertical={isVertical} /> : null}
     </div>

@@ -62,6 +62,8 @@ const PageSheet = ({
   stylusOnly = true,
   pageSyncRevision = 0,
   scrollDirection = 'vertical',
+  /** La vue défile dans les deux sens (colonne zoomée sur le web) : le doigt aussi. */
+  panBothAxes = false,
   onPenActiveChange,
   penLock = false,
   onRequestActivate,
@@ -452,9 +454,12 @@ const PageSheet = ({
     [onPenActiveChange]
   );
 
-  const baseW = layoutWidth;
-  const displayHeight = layoutWidth * (PAGE_H / PAGE_W);
-  const scale = layoutWidth / PAGE_W;
+  // Largeur fournie par la vue (zoom de la scène) : prise telle quelle, dans le même rendu,
+  // pour que la hauteur suive sans attendre la mesure (sinon le défilement se borne à tort).
+  const sheetWidth = displayWidth > 0 ? displayWidth : layoutWidth;
+  const baseW = sheetWidth;
+  const displayHeight = sheetWidth * (PAGE_H / PAGE_W);
+  const scale = sheetWidth / PAGE_W;
   const instruments = erasePreview?.instruments ?? page.instruments ?? [];
   const displayTextBoxes = erasePreview?.textBoxes ?? page.textBoxes ?? [];
   const hasSnapInstruments = instruments.some(
@@ -1004,7 +1009,7 @@ const PageSheet = ({
       ? getPaperZoomStyle(page?.template, paperZoom ?? effectiveZoom)
       : undefined;
   const baseH = displayHeight;
-  const contentW = layoutWidth * effectiveZoom;
+  const contentW = sheetWidth * effectiveZoom;
   const contentH = displayHeight * effectiveZoom;
   const visualScale = scale * effectiveZoom;
   const panX = isActive && effectiveZoom > 1 ? writePan.x : 0;
@@ -1016,9 +1021,11 @@ const PageSheet = ({
   const pageTouchAction =
     penLock || isPenSessionActive() || isZoomedForPan
       ? 'none'
-      : scrollDirection === 'horizontal'
-        ? 'pan-x'
-        : 'pan-y';
+      : panBothAxes
+        ? 'pan-x pan-y'
+        : scrollDirection === 'horizontal'
+          ? 'pan-x'
+          : 'pan-y';
   const pageContent = (
     <>
       {bg.type === 'image' ? (
