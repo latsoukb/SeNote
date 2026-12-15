@@ -8,7 +8,7 @@ import { isPdfPage } from '../lib/pageTemplates';
 import Toolbar from '../components/Toolbar';
 import PdfDocumentView from '../components/PdfDocumentView';
 import NativeSinglePageView from '../components/NativeSinglePageView';
-import { isNativeApp, isKioskApp } from '../lib/platform';
+import { isKioskApp, isTabletView } from '../lib/platform';
 import { useSettingsLauncher } from '../components/TabletShell';
 import EditorBars from '../components/editor/EditorBars';
 import FloatingPills from '../components/editor/FloatingPills';
@@ -419,11 +419,7 @@ const NotebookEditor = () => {
     }
   };
 
-  // Vue tablette (une page à la fois) : APK, ou ?vue-tablette en développement pour la tester.
-  const tabletView =
-    isNativeApp() ||
-    (process.env.NODE_ENV !== 'production' &&
-      new URLSearchParams(window.location.search).has('vue-tablette'));
+  const tabletView = isTabletView();
 
   const toolbar = (
     <Toolbar
@@ -522,7 +518,7 @@ const NotebookEditor = () => {
               onWritePanChange={setWritePan}
               stylusOnly={settings.stylusOnly !== false}
               pageSyncRevision={pageSyncRevision}
-              scrollDirection={settings.scrollDirection}
+              turnDirection={settings.pageTurnDirection}
               topInset={barsHeight}
             />
           ) : (

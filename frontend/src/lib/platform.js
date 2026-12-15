@@ -20,3 +20,10 @@ export const isAndroid = () => {
 /** Mode tablette dédiée : pas de PIN, stockage natif, ou kiosk web */
 export const isKioskApp = () =>
   isNativeApp() || process.env.REACT_APP_KIOSK_MODE === 'true';
+
+/** Vue tablette (une page à la fois, page qui tourne) : APK, ou ?vue-tablette en développement pour la tester. */
+export const isTabletView = () =>
+  isNativeApp() ||
+  (process.env.NODE_ENV !== 'production' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('vue-tablette'));

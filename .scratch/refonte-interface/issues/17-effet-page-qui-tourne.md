@@ -1,6 +1,6 @@
 # Effet de page qui tourne ; horizontal par défaut
 
-Status: needs-info (prototype à essayer au doigt)
+Status: in-review (intégré, captures à valider)
 Priorité : file de travail n° 5
 
 - **Mode horizontal par défaut**, comme un cahier normal : la page tourne sur le côté, de droite à gauche.

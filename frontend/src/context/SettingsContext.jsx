@@ -4,7 +4,8 @@ const SettingsContext = createContext(null);
 const SETTINGS_KEY = 'senote-settings-v1';
 
 const DEFAULT_SETTINGS = {
-  scrollDirection: 'vertical', // 'vertical' | 'horizontal'
+  scrollDirection: 'vertical', // web, défilement continu : 'vertical' | 'horizontal'
+  pageTurnDirection: 'horizontal', // tablette, page qui tourne : 'horizontal' | 'vertical'
   autoAddPage: true,
   stylusOnly: true, // stylet écrit, doigt déplace (GoodNotes)
   googleDriveAutoSync: true,

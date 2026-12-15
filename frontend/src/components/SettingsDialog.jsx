@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -30,7 +31,7 @@ import { ACCENT_OPTIONS } from '../lib/accentThemes';
 import { useStudentClass } from '../context/StudentClassContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
-import { isNativeApp } from '../lib/platform';
+import { isNativeApp, isTabletView } from '../lib/platform';
 import GoogleDriveSettings from './GoogleDriveSettings';
 import AppUpdateSettings from './AppUpdateSettings';
 import StudentWifiSettings from './StudentWifiSettings';
@@ -209,19 +210,38 @@ const WritingSection = () => {
           }
         />
       </Group>
-      <Group title="Sens de défilement des pages" footer="Les nouvelles pages suivent la même direction.">
-        <div className="p-3">
-          <Segmented
-            label="Sens de défilement"
-            value={settings.scrollDirection}
-            onChange={(v) => updateSettings({ scrollDirection: v })}
-            options={[
-              { id: 'vertical', label: 'Vers le bas', icon: ArrowDown },
-              { id: 'horizontal', label: 'Vers la gauche', icon: ArrowLeft },
-            ]}
-          />
-        </div>
-      </Group>
+      {isTabletView() ? (
+        <Group
+          title="Tourner les pages"
+          footer="Au doigt, la page se replie comme dans un vrai cahier. Le stylet écrit sans tourner la page."
+        >
+          <div className="p-3">
+            <Segmented
+              label="Sens pour tourner la page"
+              value={settings.pageTurnDirection}
+              onChange={(v) => updateSettings({ pageTurnDirection: v })}
+              options={[
+                { id: 'horizontal', label: 'Vers la gauche', icon: ArrowLeft },
+                { id: 'vertical', label: 'Vers le haut', icon: ArrowUp },
+              ]}
+            />
+          </div>
+        </Group>
+      ) : (
+        <Group title="Sens de défilement des pages" footer="Les nouvelles pages suivent la même direction.">
+          <div className="p-3">
+            <Segmented
+              label="Sens de défilement"
+              value={settings.scrollDirection}
+              onChange={(v) => updateSettings({ scrollDirection: v })}
+              options={[
+                { id: 'vertical', label: 'Vers le bas', icon: ArrowDown },
+                { id: 'horizontal', label: 'Vers la gauche', icon: ArrowLeft },
+              ]}
+            />
+          </div>
+        </Group>
+      )}
     </>
   );
 };
