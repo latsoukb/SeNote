@@ -20,7 +20,7 @@ import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
 import { notifyUndo } from '../lib/notify';
-import { parsePdfFile, prepareImportedBackgrounds } from '../lib/pdfImport';
+import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
 import ActionButton from '../components/ui/action-button';
 import EmptyState from '../components/ui/empty-state';
@@ -328,7 +328,8 @@ const Library = () => {
     try {
       const parsed = await parsePdfFile(file);
       const { title } = parsed;
-      const backgrounds = await prepareImportedBackgrounds(parsed.backgrounds);
+      const backgrounds = await prepareImportedBackgrounds(parsed.backgrounds, file);
+      if (backgrounds?.sourceDropped) toast.warning(SOURCE_DROPPED_MESSAGE);
       if (!backgrounds) {
         toast.error('Plus assez de place sur la tablette', {
           id: toastId,

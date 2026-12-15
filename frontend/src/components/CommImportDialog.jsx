@@ -10,6 +10,7 @@ import { useNotes } from '../context/NotesContext';
 import { getNotebookSections } from '../lib/notebookSections';
 import { fetchCommunicationDetail } from '../lib/classSync';
 import { getCommBackgrounds } from '../lib/commImport';
+import { SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import { commNeedsDetailFetch } from '../lib/commAttachments';
 import { toast } from 'sonner';
 
@@ -34,6 +35,7 @@ const CommImportDialog = ({ comm, open, onOpenChange }) => {
         source = await fetchCommunicationDetail(source.classId, source.id);
       }
       const backgrounds = await getCommBackgrounds(source);
+      if (backgrounds?.sourceDropped) toast.warning(SOURCE_DROPPED_MESSAGE);
       if (!backgrounds?.length) {
         throw new Error('Document non importable');
       }

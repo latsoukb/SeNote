@@ -10,7 +10,7 @@ import {
 import { ensureNotebookSections, notebookHasContent } from '../lib/notebookSections';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, BACKUP_KEY } from '../lib/dataStore';
-import { cleanupPageImages, collectPageImageRefs, migrateInlinePageImages } from '../lib/pageImages';
+import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
   mergeWithGoogleDrive,
@@ -139,13 +139,15 @@ export const NotesProvider = ({ children }) => {
     if (!bootSyncDone) return undefined;
     const timer = setTimeout(() => {
       const keep = collectPageImageRefs(workspaceRef.current);
+      const keepSources = collectPdfSourceIds(workspaceRef.current);
       try {
         const backup = JSON.parse(localStorage.getItem(BACKUP_KEY) || 'null');
         collectPageImageRefs(backup?.data || backup).forEach((r) => keep.add(r));
+        collectPdfSourceIds(backup?.data || backup).forEach((id) => keepSources.add(id));
       } catch {
         return; // copie de secours illisible : on ne supprime rien
       }
-      cleanupPageImages(keep).catch(() => {});
+      cleanupPageImages(keep, keepSources).catch(() => {});
     }, 15000);
     return () => clearTimeout(timer);
   }, [bootSyncDone]);
@@ -544,7 +546,7 @@ export const NotesProvider = ({ children }) => {
   }, []);
 
   const setPageTemplate = useCallback((notebookId, sectionId, pageId, template) => {
-    updatePage(notebookId, sectionId, pageId, { template, pdfBackground: undefined });
+    updatePage(notebookId, sectionId, pageId, { template, pdfBackground: undefined, pdfSource: undefined });
   }, [updatePage]);
 
   const setNotebookTemplate = useCallback((notebookId, template) => {

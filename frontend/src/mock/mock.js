@@ -65,10 +65,12 @@ export const HIGHLIGHTER_COLORS = [
 
 export const newPage = makePage;
 
-export const newPdfPage = (pdfBackground) => ({
+/** `bg` : fond de page (référence ou image), ou { src, pdfSource } quand l'original est gardé. */
+export const newPdfPage = (bg) => ({
   id: `page-${Math.random().toString(36).slice(2, 10)}`,
   template: 'pdf',
-  pdfBackground,
+  pdfBackground: typeof bg === 'object' && bg ? bg.src : bg,
+  ...(typeof bg === 'object' && bg?.pdfSource ? { pdfSource: bg.pdfSource } : {}),
   strokes: [],
   textBoxes: [],
   createdAt: Date.now(),

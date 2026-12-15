@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react';
  */
 const DB_NAME = 'senote-page-images';
 const STORE = 'images';
+/** PDF d'origine des documents importés (export PDF net, décision 1). */
+const SOURCES = 'sources';
 const REF_PREFIX = 'img:';
 /** Place gardée libre sur l'appareil après un import (octets). */
 const SAFETY_MARGIN = 30 * 1024 * 1024;
@@ -22,8 +24,12 @@ const openDb = () => {
       reject(new Error('IndexedDB indisponible'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(SOURCES)) db.createObjectStore(SOURCES);
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   }).catch((e) => {
@@ -33,11 +39,11 @@ const openDb = () => {
   return dbPromise;
 };
 
-const tx = async (mode, fn) => {
+const tx = async (mode, fn, storeName = STORE) => {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const store = t.objectStore(STORE);
+    const t = db.transaction(storeName, mode);
+    const store = t.objectStore(storeName);
     let result;
     Promise.resolve(fn(store)).then((r) => {
       result = r;
@@ -135,6 +141,36 @@ export const usePageImageSrc = (src) => {
   return resolved;
 };
 
+/* ── PDF d'origine ── */
+
+/** Enregistre le PDF d'origine d'un document importé ; renvoie son identifiant. */
+export const storePdfSource = async (blob) => {
+  const id = makeId();
+  await tx('readwrite', (store) => store.put(blob, id), SOURCES);
+  return id;
+};
+
+/** Le PDF d'origine (Blob), ou null s'il n'est plus là. */
+export const getPdfSource = async (id) => {
+  try {
+    return (await tx('readonly', (store) => reqValue(store.get(id)), SOURCES)) || null;
+  } catch {
+    return null;
+  }
+};
+
+/** Identifiants des originaux présents sur la tablette. */
+export const listPdfSourceIds = async () => {
+  try {
+    return (await tx('readonly', (store) => reqValue(store.getAllKeys()), SOURCES)) || [];
+  } catch {
+    return [];
+  }
+};
+
+/** Réécrit un original (restauration Google Drive). */
+export const putPdfSource = (id, blob) => tx('readwrite', (store) => store.put(blob, id), SOURCES);
+
 /* ── Parcours des données ── */
 
 const forEachPage = (data, fn) => {
@@ -152,6 +188,15 @@ export const collectPageImageRefs = (data) => {
     if (isPageImageRef(p?.pdfBackground)) refs.add(p.pdfBackground);
   });
   return refs;
+};
+
+/** Identifiants des PDF d'origine utilisés (corbeille comprise). */
+export const collectPdfSourceIds = (data) => {
+  const ids = new Set();
+  forEachPage(data, (p) => {
+    if (p?.pdfSource?.id) ids.add(p.pdfSource.id);
+  });
+  return ids;
 };
 
 const mapPages = (data, fn) => {
@@ -195,15 +240,25 @@ export const migrateInlinePageImages = async (data) => {
   return { data: next, migrated: unique.length };
 };
 
-/** Supprime les images que plus rien ne référence. `keep` : ensemble de références. */
-export const cleanupPageImages = async (keep) => {
+/**
+ * Supprime les images et les PDF d'origine que plus rien ne référence.
+ * `keep` : références d'images ; `keepSources` : identifiants d'originaux.
+ */
+export const cleanupPageImages = async (keep, keepSources = null) => {
   if (!(await pageImagesAvailable())) return 0;
   const keepIds = new Set([...keep].map(refId));
   const keys = await tx('readonly', (store) => reqValue(store.getAllKeys()));
   const stale = (keys || []).filter((k) => !keepIds.has(k));
-  if (!stale.length) return 0;
-  await tx('readwrite', (store) => stale.forEach((k) => store.delete(k)));
-  return stale.length;
+  if (stale.length) await tx('readwrite', (store) => stale.forEach((k) => store.delete(k)));
+  let staleSources = [];
+  if (keepSources) {
+    const srcKeys = await listPdfSourceIds();
+    staleSources = srcKeys.filter((k) => !keepSources.has(k));
+    if (staleSources.length) {
+      await tx('readwrite', (store) => staleSources.forEach((k) => store.delete(k)), SOURCES);
+    }
+  }
+  return stale.length + staleSources.length;
 };
 
 /** Images référencées, en `data:`, pour une sauvegarde (Google Drive). */

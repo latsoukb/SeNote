@@ -40,11 +40,13 @@ export const downloadDocumentPages = async (doc, onStep) => {
     throw new Error('Pas de connexion : le téléchargement reprendra quand la tablette sera en ligne.');
   }
   const buffer = await fetchWithProgress(documentUrl(doc), (p) => onStep?.({ phase: 'download', progress: p }));
+  // L'original est copié avant la lecture : le lecteur PDF s'approprie les données qu'on lui donne.
+  const original = new Blob([buffer.slice(0)], { type: 'application/pdf' });
   const { backgrounds } = await parsePdfArrayBuffer(buffer, doc.titre, (i, n) =>
     onStep?.({ phase: 'convert', progress: i / n })
   );
   onStep?.({ phase: 'store', progress: 1 });
-  const refs = await prepareImportedBackgrounds(backgrounds);
+  const refs = await prepareImportedBackgrounds(backgrounds, original);
   if (!refs) throw new Error('Plus assez de place sur la tablette : supprime des documents importés avant.');
   return refs;
 };

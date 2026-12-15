@@ -1,7 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist/webpack.mjs';
 import { PAGE_W, PAGE_H } from './pageDimensions';
 import { wouldExceedWorkspaceLimit } from './dataStore';
-import { hasRoomForPageImages, pageImagesAvailable, storePageImages } from './pageImages';
+import { hasRoomForPageImages, pageImagesAvailable, storePageImages, storePdfSource } from './pageImages';
 
 const MAX_PAGES = 80;
 const JPEG_QUALITY = 0.82;
@@ -18,15 +18,31 @@ export const checkPdfImportFits = (backgrounds) => {
  * garde les images intégrées sous le plafond de 2 Mo. Renvoie null s'il n'y a
  * pas la place.
  */
-export const prepareImportedBackgrounds = async (backgrounds) => {
+export const prepareImportedBackgrounds = async (backgrounds, sourceBlob = null) => {
   const list = backgrounds || [];
   if (await pageImagesAvailable()) {
     const bytes = list.reduce((n, bg) => n + (bg?.length || 0), 0);
     if (!(await hasRoomForPageImages(bytes))) return null;
-    return storePageImages(list);
+    const refs = await storePageImages(list);
+    if (!sourceBlob) return refs;
+    // PDF d'origine (export net) : seulement s'il reste la place, sinon l'import se fait sans lui.
+    if (!(await hasRoomForPageImages(sourceBlob.size || 0))) {
+      refs.sourceDropped = true;
+      return refs;
+    }
+    try {
+      const id = await storePdfSource(sourceBlob);
+      return refs.map((src, i) => ({ src, pdfSource: { id, page: i + 1 } }));
+    } catch {
+      refs.sourceDropped = true;
+      return refs;
+    }
   }
   return checkPdfImportFits(list) ? list : null;
 };
+
+/** Message quand l'original n'a pas pu être gardé (place insuffisante). */
+export const SOURCE_DROPPED_MESSAGE = 'Ce document sera exporté en image (moins net) : la tablette manque de place.';
 
 const renderPdfPageToDataUrl = async (pdfPage) => {
   const baseVp = pdfPage.getViewport({ scale: 1 });

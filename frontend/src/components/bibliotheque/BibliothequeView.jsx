@@ -28,6 +28,7 @@ import {
   useCatalogue,
 } from '../../lib/bibliotheque/catalogue';
 import { downloadDocumentPages, originOf } from '../../lib/bibliotheque/download';
+import { SOURCE_DROPPED_MESSAGE } from '../../lib/pdfImport';
 import { getNotebookSections } from '../../lib/notebookSections';
 import { formatRelativeDate } from '../library/LibraryCards';
 import { coverColor, NotebookCover } from '../library/Covers';
@@ -105,6 +106,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
     setStep({ phase: 'download', progress: 0 });
     try {
       const refs = await downloadDocumentPages(doc, setStep);
+      if (refs.sourceDropped) toast.warning(SOURCE_DROPPED_MESSAGE);
       const origine = originOf(doc);
       if (mode === 'new') {
         const nb = importPdfNotebook(doc.titre, refs, coverForColor(matiere?.couleur), folder?.id || null);
