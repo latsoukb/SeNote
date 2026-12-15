@@ -166,7 +166,7 @@ const PinMarks = ({ pin, ring, scale }) => (
 );
 
 /** Punaise : petit rond (zone tactile de 40 px). Vert = libre, rouge = planté. */
-const PinButton = ({ pos, scale, pinned, onToggle, label }) => (
+const PinButton = ({ pos, offset, scale, pinned, onToggle, label }) => (
   <button
     type="button"
     data-instrument-ui
@@ -176,7 +176,7 @@ const PinButton = ({ pos, scale, pinned, onToggle, label }) => (
       onToggle();
     }}
     className="pointer-events-auto absolute z-40 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
-    style={{ left: pos.x * scale, top: pos.y * scale }}
+    style={{ left: pos.x * scale + offset.x, top: pos.y * scale + offset.y }}
     aria-label={pinned ? `Libérer ${label}` : `Planter ${label}`}
     aria-pressed={pinned}
     title={pinned ? 'Libérer' : 'Planter'}
@@ -447,16 +447,15 @@ const GoodNotesRuler = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDra
   };
   const rad = ((inst.rotation || 0) * Math.PI) / 180;
   const along = { x: Math.cos(rad), y: Math.sin(rad) };
-  const pinBtn = {
-    x: inst.x - along.x * (len / 2 + 44 / scale),
-    y: inst.y - along.y * (len / 2 + 44 / scale),
-  };
+  // Le décalage est en pixels d'écran (l'échelle peut valoir 0 avant la mesure de la page).
+  const pinBtn = { x: inst.x - along.x * (len / 2), y: inst.y - along.y * (len / 2) };
+  const pinOff = { x: -along.x * 44, y: -along.y * 44 };
 
   return (
     <>
     <AnglePill inst={inst.pin || inst} scale={scale} angle={angle} />
     <PinMarks pin={inst.pin} ring={ring} scale={scale} />
-    {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="la règle" /> : null}
+    {canInteract ? <PinButton pos={pinBtn} offset={pinOff} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="la règle" /> : null}
     <div
       data-instrument
       className={`absolute ${canInteract ? 'pointer-events-none z-30' : 'pointer-events-none z-10'}`}
@@ -594,10 +593,11 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
     onUpdate({ pin: inst.pin ? null : { x: inst.x, y: inst.y } });
   };
   const sqRad = ((inst.rotation || 0) * Math.PI) / 180;
-  const out = (44 / scale) * Math.SQRT1_2; // en diagonale, hors de l'équerre
-  const pinBtn = {
-    x: inst.x + (-out * Math.cos(sqRad) + out * Math.sin(sqRad)),
-    y: inst.y + (-out * Math.sin(sqRad) - out * Math.cos(sqRad)),
+  const out = 44 * Math.SQRT1_2; // en pixels d'écran, en diagonale hors de l'équerre
+  const pinBtn = { x: inst.x, y: inst.y };
+  const pinOff = {
+    x: -out * Math.cos(sqRad) + out * Math.sin(sqRad),
+    y: -out * Math.sin(sqRad) - out * Math.cos(sqRad),
   };
 
   // Évidement intérieur, comme une vraie équerre en plastique.
@@ -611,7 +611,7 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
     <>
       <AnglePill inst={inst} scale={scale} angle={angle} />
       <PinMarks pin={inst.pin} ring={ring} scale={scale} />
-      {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="l'équerre" /> : null}
+      {canInteract ? <PinButton pos={pinBtn} offset={pinOff} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="l'équerre" /> : null}
       <div
         data-instrument
         aria-label={variant === '45' ? 'Équerre 45°' : 'Équerre 30°/60°'}
@@ -1012,7 +1012,7 @@ const Compass = ({
   const { N, P, H, M, perp } = compassParts(inst);
   // Verrouillé : la barre (progression, Terminer) reste fixe, hors du cercle, pour ne pas
   // se trouver sous le doigt qui trace ; sous le cercle, ou au-dessus faute de place.
-  const barGap = 26 / scale; // en pixels d'écran, quel que soit le zoom
+  const barGap = 26 / (scale || 1); // en pixels d'écran, quel que soit le zoom
   const below = N.y + inst.radius + barGap;
   const pill = inst.locked
     ? { x: N.x, y: below < PAGE_H - barGap ? below : N.y - inst.radius - barGap }
@@ -1024,7 +1024,8 @@ const Compass = ({
   // Cadenas : au niveau de la pointe, du côté opposé à la mine ; assez loin pour laisser la pointe libre.
   const needleDir = toward(P, N, 1);
   const needleSide = { x: needleDir.x - P.x, y: needleDir.y - P.y };
-  const lockPos = { x: N.x + needleSide.x * (46 / scale), y: N.y + needleSide.y * (46 / scale) };
+  const lockPos = { x: N.x, y: N.y };
+  const lockOff = { x: needleSide.x * 46, y: needleSide.y * 46 }; // pixels d'écran
   const grip = { x: H.x, y: H.y - 26 }; // poignée au-dessus de la charnière
   // Silhouettes : une branche est une bande qui s'affine vers le bout.
   const taper = (from, to, wFrom, wTo, off = 0) => {
@@ -1247,7 +1248,7 @@ const Compass = ({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={locked ? finish : lock}
           className="pointer-events-auto absolute z-40 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
-          style={{ left: lockPos.x * scale, top: lockPos.y * scale }}
+          style={{ left: lockPos.x * scale + lockOff.x, top: lockPos.y * scale + lockOff.y }}
           aria-label={locked ? 'Déverrouiller le compas (terminer)' : 'Verrouiller le centre et le rayon'}
           title={locked ? 'Déverrouiller' : 'Verrouiller'}
         >
@@ -1406,8 +1407,9 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
     x: inst.x - base.x * (R + 14) + down.x * 14,
     y: inst.y - base.y * (R + 14) + down.y * 14,
   };
-  const downOff = cmToPx(0.7) + 34 / scale; // sous la bande de base
+  const downOff = cmToPx(0.7); // sous la bande de base, puis 34 px d'écran de plus
   const pinBtn = { x: inst.x + down.x * downOff, y: inst.y + down.y * downOff };
+  const pinOff = { x: down.x * 34, y: down.y * 34 };
   const hit = canInteract ? { pointerEvents: 'auto' } : undefined;
   const fmt = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}°`;
   const baseH = cmToPx(0.7);
@@ -1415,7 +1417,7 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
   return (
     <>
       <PinMarks pin={inst.pin} scale={scale} />
-      {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="le rapporteur" /> : null}
+      {canInteract ? <PinButton pos={pinBtn} offset={pinOff} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="le rapporteur" /> : null}
       <svg
         data-instrument
         aria-label="Rapporteur"
