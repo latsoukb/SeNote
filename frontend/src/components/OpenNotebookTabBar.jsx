@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Library as LibraryIcon, X } from 'lucide-react';
+import { NotebookTabs as MesCahiersIcon, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
@@ -47,7 +47,7 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
             : 'text-ui-label-2 active:bg-ui-fill/15'
         )}
       >
-        <Icon icon={LibraryIcon} size="menu" />
+        <Icon icon={MesCahiersIcon} size="menu" />
       </button>
 
       {openTabs.map((id) => {

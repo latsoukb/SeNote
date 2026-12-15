@@ -579,6 +579,23 @@ export const NotesProvider = ({ children }) => {
     return section;
   }, []);
 
+  /** Nouvel intercalaire fait de pages importées (Bibliothèque : « Ajouter à un cahier existant »). */
+  const addPdfSection = useCallback((notebookId, title, pdfBackgrounds, extra = {}) => {
+    const section = {
+      ...createSection(title || 'Document', 'blank'),
+      pages: pdfBackgrounds.map((bg) => createPdfPage(bg)),
+      ...extra,
+    };
+    setNotebooks((prev) =>
+      prev.map((n) =>
+        n.id === notebookId
+          ? { ...n, sections: [...n.sections, section], updatedAt: Date.now() }
+          : n
+      )
+    );
+    return section;
+  }, []);
+
   const updateSection = useCallback((notebookId, sectionId, patch) => {
     setNotebooks((prev) =>
       prev.map((n) =>
@@ -651,6 +668,7 @@ export const NotesProvider = ({ children }) => {
         setPageTemplate,
         setNotebookTemplate,
         addSection,
+        addPdfSection,
         updateSection,
         deleteSection,
         getNotebook,

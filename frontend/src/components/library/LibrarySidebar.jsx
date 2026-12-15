@@ -6,6 +6,7 @@ import {
   Folder,
   Inbox,
   Library as LibraryIcon,
+  NotebookTabs,
   LogIn,
   LogOut,
   MessageCircleQuestion,
@@ -177,9 +178,18 @@ const LibrarySidebar = ({
         />
       ) : null}
 
+      <div className="pt-4">
+        <SidebarRow
+          icon={LibraryIcon}
+          label="Bibliothèque"
+          active={view === 'bibliotheque'}
+          onClick={() => onNavigate('bibliotheque')}
+        />
+      </div>
+
       <GroupTitle>Mes cahiers</GroupTitle>
       <SidebarRow
-        icon={LibraryIcon}
+        icon={NotebookTabs}
         label="Tous les cahiers"
         active={view === 'all'}
         onClick={() => onNavigate('all')}

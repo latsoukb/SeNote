@@ -63,7 +63,7 @@ export const parsePdfFile = async (file) => {
   return parsePdfBuffer(buffer, (file.name || 'Document').replace(/\.pdf$/i, '').trim() || 'Document PDF');
 };
 
-const parsePdfBuffer = async (buffer, defaultTitle = 'Document PDF') => {
+const parsePdfBuffer = async (buffer, defaultTitle = 'Document PDF', onPage) => {
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const pageCount = pdf.numPages;
 
@@ -75,10 +75,14 @@ const parsePdfBuffer = async (buffer, defaultTitle = 'Document PDF') => {
   for (let i = 1; i <= pageCount; i++) {
     const page = await pdf.getPage(i);
     backgrounds.push(await renderPdfPageToDataUrl(page));
+    onPage?.(i, pageCount);
   }
 
   return { title: defaultTitle, backgrounds };
 };
+
+/** Pages d'un PDF déjà téléchargé (Bibliothèque) ; `onPage(i, n)` suit la conversion. */
+export const parsePdfArrayBuffer = (buffer, title, onPage) => parsePdfBuffer(buffer, title, onPage);
 
 /** Importe un PDF depuis une data URL (envoi prof JokkoNote). */
 export const parsePdfDataUrl = async (dataUrl, title = 'Document PDF') => {

@@ -35,6 +35,7 @@ import StudentLogin from '../components/StudentLogin';
 import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
 import SeniaLibraryView from '../components/senia/SeniaLibraryView';
+import BibliothequeView from '../components/bibliotheque/BibliothequeView';
 import { useSeniaEnabled } from '../lib/senia/access';
 import LibrarySidebar from '../components/library/LibrarySidebar';
 import SidebarDrawer from '../components/library/SidebarDrawer';
@@ -161,7 +162,9 @@ const Library = () => {
         ? 'deadlines'
         : viewParam === 'senia' && seniaEnabled
           ? 'senia'
-          : 'library';
+          : viewParam === 'bibliotheque'
+            ? 'bibliotheque'
+            : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
 
   const [itAdminOpen, setItAdminOpen] = useState(false);
@@ -193,6 +196,7 @@ const Library = () => {
     if (target === 'inbox') setSearchParams({ view: 'reception' }, { replace: true });
     else if (target === 'deadlines') setSearchParams({ view: 'echeances' }, { replace: true });
     else if (target === 'senia') setSearchParams({ view: 'senia' }, { replace: true });
+    else if (target === 'bibliotheque') setSearchParams({ view: 'bibliotheque' }, { replace: true });
     else {
       setSearchParams({}, { replace: true });
       setSelectedFolder(target);
@@ -264,6 +268,8 @@ const Library = () => {
         ? 'Échéances'
         : view === 'senia'
           ? 'SenIA'
+        : view === 'bibliotheque'
+          ? 'Bibliothèque'
         : view === 'trash'
           ? 'Corbeille'
           : view === 'pinned'
@@ -288,6 +294,8 @@ const Library = () => {
               : null
           : view === 'senia'
             ? 'Ton répétiteur : il t’aide à trouver la réponse, sans la donner'
+          : view === 'bibliotheque'
+            ? 'Fascicules, livres, devoirs et annales à télécharger dans tes cahiers'
           : view === 'deadlines'
             ? deadlinePendingCount > 0
               ? `${plural(deadlinePendingCount, 'travail en cours', 'travaux en cours')}`
@@ -558,6 +566,7 @@ const Library = () => {
     }
     if (view === 'deadlines') return enrolled ? <DeadlineView /> : <StudentWaiting />;
     if (view === 'senia') return <SeniaLibraryView />;
+    if (view === 'bibliotheque') return <BibliothequeView />;
     return null;
   };
 

@@ -1,6 +1,6 @@
 # Écran Bibliothèque et téléchargement dans les cahiers
 
-Status: ready-for-agent
+Status: in-review
 
 Voir `spec.md`, section 4. Dépend des tickets 01 et 02.
 

@@ -1,6 +1,6 @@
 # Dépôt SeNote-bibliotheque : catalogue, validation, exemples
 
-Status: ready-for-agent
+Status: in-review
 
 Voir `spec.md`, section 3. Création du dépôt public autorisée par l'utilisateur (décision 9).
 

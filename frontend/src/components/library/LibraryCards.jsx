@@ -34,6 +34,7 @@ import {
 import { MoveSubmenuItems } from './MoveItems';
 import { FolderCover, NewCover, NotebookCover, SelectionCheck, coverColor } from './Covers';
 import { countNotebookPages } from '../../lib/notebookSections';
+import { licenceLabel } from '../../lib/bibliotheque/catalogue';
 
 const COVER_SWATCHES = COVER_TEMPLATES.map(({ id, color, name }) => ({ id, color, name }));
 const FOLDER_SWATCHES = FOLDER_COLORS.map((c, i) => ({ id: c, color: c, name: `Couleur ${i + 1}` }));
@@ -146,6 +147,12 @@ export const NotebookCard = ({
                 <MenuHeader>
                   {plural(pages, 'page', 'pages')}
                   {created}
+                  {notebook.origine ? (
+                    <span className="mt-1 block font-normal normal-case">
+                      Bibliothèque · {notebook.origine.source}
+                      {licenceLabel(notebook.origine.licence) ? ` · ${licenceLabel(notebook.origine.licence)}` : ''}
+                    </span>
+                  ) : null}
                 </MenuHeader>
                 <MenuItem icon={Pencil} onSelect={() => onRename(notebook)}>
                   Renommer

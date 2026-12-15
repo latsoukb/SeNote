@@ -10,8 +10,8 @@ import {
   CloudUpload,
   Copy,
   Download,
+  GraduationCap,
   Info,
-  MessageCircleQuestion,
   Moon,
   Palette,
   PenLine,
@@ -226,12 +226,13 @@ const WritingSection = () => {
   );
 };
 
-const SeniaSection = () => {
+const LevelSection = () => {
   const { level, setLevel } = useSenia();
+  const seniaEnabled = useSeniaEnabled();
   return (
     <Group
       title="Ton niveau"
-      footer="SenIA adapte ses explications et ses indices à ton niveau. Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte."
+      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SenIA adapte ses explications et ses indices' : ''}. Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte.`}
     >
       <div className="p-4">
         <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />
@@ -322,7 +323,7 @@ const AboutSection = ({ onClose }) => {
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
-  { id: 'senia', label: 'SenIA', icon: MessageCircleQuestion, seniaOnly: true, render: () => <SeniaSection /> },
+  { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, render: () => <TabletSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
@@ -377,10 +378,7 @@ const SettingsDialog = ({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const seniaEnabled = useSeniaEnabled();
-  const sections = SECTIONS.filter(
-    (s) => (!s.nativeOnly || isNativeApp()) && (!s.seniaOnly || seniaEnabled)
-  );
+  const sections = SECTIONS.filter((s) => !s.nativeOnly || isNativeApp());
   const [current, setCurrent] = useState(null);
 
   // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.
