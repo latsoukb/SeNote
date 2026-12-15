@@ -1,6 +1,6 @@
 # Effet de page qui tourne ; horizontal par défaut
 
-Status: in-review (intégré, captures à valider)
+Status: done (une vérification au doigt reste à faire, voir plus bas)
 Priorité : file de travail n° 5
 
 - **Mode horizontal par défaut**, comme un cahier normal : la page tourne sur le côté, de droite à gauche.
@@ -30,3 +30,7 @@ On commence par un prototype séparé, à essayer au doigt dans les deux sens. S
   - seuil de 10 px avant de choisir le sens, comme le geste actuel.
 - **Vérifié dans Chrome** (toucher simulé) : avancer, revenir à mi-geste, tourner, rattraper, page précédente, dans les trois effets et les deux sens. Avec le processeur ralenti 6 fois : 60 images par seconde et 17 ms pour la pire image. Cette mesure ne remplace pas un essai sur la tablette.
 - **Décision attendue** : l'essai au doigt de l'utilisateur sur la tablette, avant toute intégration.
+
+## À vérifier au doigt sur une vraie tablette (2026-12-14)
+
+- **Page zoomée** : tirer au-delà du bord doit replier la page et la tourner (au-delà de `PAGE_TURN.edgePull`), ou la laisser revenir à plat. Ce cas n'a pas été joué dans les tests automatiques, faute de pouvoir simuler un pincement dans Chrome.
