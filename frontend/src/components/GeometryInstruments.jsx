@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, RotateCw, Lock, LockOpen, Check } from 'lucide-react';
+import { X, RotateCw, Lock, LockOpen, Check, Pin, PinOff } from 'lucide-react';
 import { cmToPx } from '../lib/pageDimensions';
 import {
   RULER_THICKNESS,
@@ -111,12 +111,94 @@ const rotateAround = (p, c, rad) => {
   return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
 };
 
+/** Écart signé entre deux angles, en degrés, dans ]-180, 180]. */
+const angleDiff = (a, b) => ((((a - b) % 360) + 540) % 360) - 180;
+const PIN_SNAP = cmToPx(0.3); // le bord passe à moins de 3 mm d'un sommet : il s'y cale
+
+/**
+ * Instrument planté (inst.pin) : le point planté reste fixe, seul le reste tourne autour.
+ * Cale la rotation pour qu'un bord (direction rotation + offset) passe par un sommet.
+ * Retourne { rotation, ring } ou null.
+ */
+const snapEdgesToVertices = (deg, pin, points, offsets) => {
+  let best = null;
+  points.forEach((q) => {
+    const dist = Math.hypot(q.x - pin.x, q.y - pin.y);
+    if (dist < cmToPx(1)) return;
+    const toward = (Math.atan2(q.y - pin.y, q.x - pin.x) * 180) / Math.PI;
+    offsets.forEach((o) => {
+      const diff = angleDiff(toward - o, deg);
+      if (Math.abs(diff) >= 90) return; // le sommet est devant le bord, pas derrière
+      const off = dist * Math.abs(Math.sin((diff * Math.PI) / 180));
+      if (off <= PIN_SNAP && (!best || Math.abs(diff) < Math.abs(best.diff))) best = { diff, ring: q };
+    });
+  });
+  return best ? { rotation: Math.round((deg + best.diff) * 100) / 100, ring: best.ring } : null;
+};
+
+/** Points d'accroche de la page, recalculés seulement quand les traits changent. */
+const useSnapPoints = (strokes) => {
+  const cache = useRef({ strokes: null, pts: [] });
+  return () => {
+    if (cache.current.strokes !== strokes) cache.current = { strokes, pts: collectSnapPoints(strokes || []) };
+    return cache.current.pts;
+  };
+};
+
+/** Marque du point planté et anneau bleu du sommet visé. */
+const PinMarks = ({ pin, ring, scale }) => (
+  <>
+    {pin ? (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute z-40 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-600 ring-2 ring-white"
+        style={{ left: pin.x * scale, top: pin.y * scale }}
+      />
+    ) : null}
+    {ring ? (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute z-40 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-600"
+        style={{ left: ring.x * scale, top: ring.y * scale }}
+      />
+    ) : null}
+  </>
+);
+
+/** Punaise : petit rond (zone tactile de 40 px). Vert = libre, rouge = planté. */
+const PinButton = ({ pos, scale, pinned, onToggle, label }) => (
+  <button
+    type="button"
+    data-instrument-ui
+    onPointerDown={(e) => e.stopPropagation()}
+    onClick={(e) => {
+      e.stopPropagation();
+      onToggle();
+    }}
+    className="pointer-events-auto absolute z-40 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+    style={{ left: pos.x * scale, top: pos.y * scale }}
+    aria-label={pinned ? `Libérer ${label}` : `Planter ${label}`}
+    aria-pressed={pinned}
+    title={pinned ? 'Libérer' : 'Planter'}
+  >
+    <span
+      className={`flex h-7 w-7 items-center justify-center rounded-full text-white shadow-md ring-1 ring-black/15 ${
+        pinned ? 'bg-red-600' : 'bg-green-600'
+      }`}
+    >
+      {pinned ? <PinOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Pin className="h-3.5 w-3.5" aria-hidden="true" />}
+    </span>
+  </button>
+);
+
 /**
  * Gestes sur un instrument (décision 1) :
  * - le stylet trace toujours : son appui est confié à la page (onDrawPointerDown) ;
  * - un doigt (ou la souris) déplace l'instrument ;
  * - deux doigts le font pivoter autour de leur milieu, avec aimantation et angle affiché ;
- * - le bouton de rotation reste (souris, habitudes) : rotation autour du point d'ancrage.
+ * - le bouton de rotation reste (souris, habitudes) : rotation autour du point d'ancrage ;
+ * - planté (inst.pin) : un doigt, n'importe où, fait tourner l'instrument autour du point planté,
+ *   qui ne bouge pas ; le bouton de rotation aussi.
  */
 const useInstrumentGesture = ({
   inst,
@@ -127,6 +209,8 @@ const useInstrumentGesture = ({
   constrainMove,
   snapRotation,
   pivotAtAnchor = false,
+  pivotSnap,
+  onRing,
 }) => {
   const snapFn = (deg, type) => (snapRotation ? snapRotation(deg) : snapAngle(deg, type));
   const instRef = useRef(inst);
@@ -143,7 +227,16 @@ const useInstrumentGesture = ({
     const st = g.current;
     const cur = instRef.current;
     const pts = [...st.pointers.values()];
-    if (pts.length >= 2) {
+    st.pin = null;
+    if (cur.pin && pts.length >= 1) {
+      st.mode = 'pivot';
+      st.pin = { ...cur.pin };
+      st.orig = { x: cur.x, y: cur.y, rotation: cur.rotation || 0 };
+      const r = layerRef.current?.getBoundingClientRect();
+      st.pivotClient = { x: (r?.left || 0) + cur.pin.x * scale, y: (r?.top || 0) + cur.pin.y * scale };
+      st.a0 = (Math.atan2(pts[0].y - st.pivotClient.y, pts[0].x - st.pivotClient.x) * 180) / Math.PI;
+      setAngle(norm360(st.orig.rotation));
+    } else if (pts.length >= 2) {
       const [a, b] = pts;
       st.mode = 'twofinger';
       st.orig = { x: cur.x, y: cur.y, rotation: cur.rotation || 0 };
@@ -187,11 +280,21 @@ const useInstrumentGesture = ({
       const moved = rotateAround({ x: st.orig.x, y: st.orig.y }, st.m0, delta);
       onUpdate({ x: moved.x + (m1.x - st.m0.x), y: moved.y + (m1.y - st.m0.y), rotation });
       setAngle(norm360(rotation));
-    } else if (st.mode === 'handle') {
+    } else if (st.mode === 'pivot' || st.mode === 'handle') {
       const pivot = st.pivotClient;
       const a1 = (Math.atan2(ev.clientY - pivot.y, ev.clientX - pivot.x) * 180) / Math.PI;
-      const rotation = snapFn(st.orig.rotation + (a1 - st.a0), type);
-      onUpdate({ rotation });
+      const raw = st.orig.rotation + (a1 - st.a0);
+      let rotation = snapFn(raw, type);
+      if (st.pin) {
+        // Planté : le sommet visé attire le bord ; le point planté ne bouge pas.
+        const v = pivotSnap?.(raw, st.pin);
+        rotation = v ? v.rotation : rotation;
+        onRing?.(v ? v.ring : null);
+        const moved = rotateAround({ x: st.orig.x, y: st.orig.y }, st.pin, ((rotation - st.orig.rotation) * Math.PI) / 180);
+        onUpdate({ x: moved.x, y: moved.y, rotation });
+      } else {
+        onUpdate({ rotation });
+      }
       setAngle(norm360(rotation));
     }
   };
@@ -204,6 +307,7 @@ const useInstrumentGesture = ({
       st.pointers.clear();
       st.mode = null;
       setAngle(null);
+      onRing?.(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -241,8 +345,10 @@ const useInstrumentGesture = ({
     if (st.pointers.size) return;
     const cur = instRef.current;
     const r = layerRef.current?.getBoundingClientRect();
-    st.pivotClient = { x: (r?.left || 0) + cur.x * scale, y: (r?.top || 0) + cur.y * scale };
-    st.orig = { rotation: cur.rotation || 0 };
+    const center = cur.pin || cur;
+    st.pin = cur.pin ? { ...cur.pin } : null;
+    st.pivotClient = { x: (r?.left || 0) + center.x * scale, y: (r?.top || 0) + center.y * scale };
+    st.orig = { x: cur.x, y: cur.y, rotation: cur.rotation || 0 };
     st.a0 = (Math.atan2(e.clientY - st.pivotClient.y, e.clientX - st.pivotClient.x) * 180) / Math.PI;
     st.mode = 'handle';
     st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -296,22 +402,61 @@ const InstrumentControls = ({ instId, canInteract, onHandlePointerDown, onRemove
   );
 };
 
-const GoodNotesRuler = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown }) => {
+const GoodNotesRuler = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown, strokes }) => {
   const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
   const len = getRulerLengthPx(inst);
   const lengthCm = inst.lengthCm ?? 30;
   const thick = RULER_THICKNESS;
+  const instRef = useRef(inst);
+  instRef.current = inst;
+  const snapPoints = useSnapPoints(strokes);
+  const [ring, setRing] = useState(null);
+
+  // Le bout planté est le coin du bord gradué côté croix (en haut à gauche de la règle).
+  const cornerOf = (c, rotationDeg) => {
+    const t = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(t);
+    const sin = Math.sin(t);
+    const lx = -len / 2;
+    const ly = -thick / 2;
+    return { x: c.x + lx * cos - ly * sin, y: c.y + lx * sin + ly * cos };
+  };
+  const corner = cornerOf(inst, inst.rotation || 0);
+
+  // Posée près d'un sommet, la règle y cale son coin planté.
+  const constrainMove = (candidate) => {
+    const rot = instRef.current.rotation || 0;
+    const c = cornerOf(candidate, rot);
+    const hit = nearestSnapPoint(c, snapPoints());
+    setRing(hit);
+    return hit ? { x: candidate.x + (hit.x - c.x), y: candidate.y + (hit.y - c.y) } : candidate;
+  };
   const { onBodyPointerDown, onHandlePointerDown, angle } = useInstrumentGesture({
     inst,
     scale,
     layerRef,
     onUpdate,
     onDrawPointerDown,
+    constrainMove,
+    pivotSnap: (deg, pin) => snapEdgesToVertices(deg, pin, snapPoints(), [0]),
+    onRing: setRing,
   });
+  const togglePin = () => {
+    setRing(null);
+    onUpdate({ pin: inst.pin ? null : { x: corner.x, y: corner.y } });
+  };
+  const rad = ((inst.rotation || 0) * Math.PI) / 180;
+  const along = { x: Math.cos(rad), y: Math.sin(rad) };
+  const pinBtn = {
+    x: inst.x - along.x * (len / 2 + 44 / scale),
+    y: inst.y - along.y * (len / 2 + 44 / scale),
+  };
 
   return (
     <>
-    <AnglePill inst={inst} scale={scale} angle={angle} />
+    <AnglePill inst={inst.pin || inst} scale={scale} angle={angle} />
+    <PinMarks pin={inst.pin} ring={ring} scale={scale} />
+    {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="la règle" /> : null}
     <div
       data-instrument
       className={`absolute ${canInteract ? 'pointer-events-none z-30' : 'pointer-events-none z-10'}`}
@@ -394,7 +539,7 @@ const LegScale = ({ lengthCm, vertical }) => {
  * rotation, le côté B est à +90°. Le stylo s'accroche aux trois côtés
  * (lib/instrumentSnap). En la déplaçant près de la règle, elle s'y colle.
  */
-const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown, ruler }) => {
+const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown, ruler, strokes }) => {
   const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
   const variant = setSquareVariant(inst);
   const { a, b } = setSquareLegsCm(inst);
@@ -404,6 +549,8 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
   rulerRef.current = ruler;
   const instRef = useRef(inst);
   instRef.current = inst;
+  const snapPoints = useSnapPoints(strokes);
+  const [ring, setRing] = useState(null);
 
   /** Contre la règle : collée, elle ne fait que glisser le long du bord ; tirée de plus de 8 mm, elle se décolle. */
   const constrainMove = (candidate, finger, st) => {
@@ -421,7 +568,13 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
     }
     const cur = instRef.current;
     const stuck = stickSetSquareToRuler(cur, { ...candidate, rotation: cur.rotation || 0 }, rulerRef.current);
-    if (!stuck) return candidate;
+    if (!stuck) {
+      // Loin de la règle : le sommet de l'angle droit s'aimante aux sommets du dessin.
+      const hit = nearestSnapPoint(candidate, snapPoints());
+      setRing(hit);
+      return hit ? { x: hit.x, y: hit.y } : candidate;
+    }
+    setRing(null);
     st.stick = { pos: { x: stuck.x, y: stuck.y }, rotation: stuck.rotation, f: finger, d: stuck.d, n: stuck.n };
     return { x: stuck.x, y: stuck.y, rotation: stuck.rotation };
   };
@@ -433,7 +586,19 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
     onUpdate,
     onDrawPointerDown,
     constrainMove,
+    pivotSnap: (deg, pin) => snapEdgesToVertices(deg, pin, snapPoints(), [0, 90]),
+    onRing: setRing,
   });
+  const togglePin = () => {
+    setRing(null);
+    onUpdate({ pin: inst.pin ? null : { x: inst.x, y: inst.y } });
+  };
+  const sqRad = ((inst.rotation || 0) * Math.PI) / 180;
+  const out = (44 / scale) * Math.SQRT1_2; // en diagonale, hors de l'équerre
+  const pinBtn = {
+    x: inst.x + (-out * Math.cos(sqRad) + out * Math.sin(sqRad)),
+    y: inst.y + (-out * Math.sin(sqRad) - out * Math.cos(sqRad)),
+  };
 
   // Évidement intérieur, comme une vraie équerre en plastique.
   const inset = cmToPx(variant === '45' ? 2.2 : 1.25);
@@ -445,6 +610,8 @@ const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoin
   return (
     <>
       <AnglePill inst={inst} scale={scale} angle={angle} />
+      <PinMarks pin={inst.pin} ring={ring} scale={scale} />
+      {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="l'équerre" /> : null}
       <div
         data-instrument
         aria-label={variant === '45' ? 'Équerre 45°' : 'Équerre 30°/60°'}
@@ -1180,7 +1347,12 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
     constrainMove,
     snapRotation,
     pivotAtAnchor: true,
+    onRing: setSnapRing,
   });
+  const togglePin = () => {
+    setSnapRing(null);
+    onUpdate({ pin: inst.pin ? null : { x: inst.x, y: inst.y } });
+  };
 
   const onKnobDown = (e) => {
     if (!canInteract) return;
@@ -1234,12 +1406,16 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
     x: inst.x - base.x * (R + 14) + down.x * 14,
     y: inst.y - base.y * (R + 14) + down.y * 14,
   };
+  const downOff = cmToPx(0.7) + 34 / scale; // sous la bande de base
+  const pinBtn = { x: inst.x + down.x * downOff, y: inst.y + down.y * downOff };
   const hit = canInteract ? { pointerEvents: 'auto' } : undefined;
   const fmt = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}°`;
   const baseH = cmToPx(0.7);
 
   return (
     <>
+      <PinMarks pin={inst.pin} scale={scale} />
+      {canInteract ? <PinButton pos={pinBtn} scale={scale} pinned={Boolean(inst.pin)} onToggle={togglePin} label="le rapporteur" /> : null}
       <svg
         data-instrument
         aria-label="Rapporteur"
@@ -1401,6 +1577,7 @@ const GeometryInstruments = ({
               onRemove={remove}
               layerRef={layerRef}
               onDrawPointerDown={onDrawPointerDown}
+              strokes={strokes}
             />
           );
         }
@@ -1416,6 +1593,7 @@ const GeometryInstruments = ({
               onRemove={remove}
               layerRef={layerRef}
               onDrawPointerDown={onDrawPointerDown}
+              strokes={strokes}
             />
           );
         }
