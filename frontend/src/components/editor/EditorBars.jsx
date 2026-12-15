@@ -3,10 +3,10 @@ import {
   Download,
   FileStack,
   Hash,
-  NotebookTabs as MesCahiersIcon,
+  House,
+  LayoutGrid,
   MessageCircleQuestion,
   MoreHorizontal,
-  PanelLeft,
   Plus,
   Redo2,
   Settings,
@@ -100,8 +100,9 @@ const EditorBars = ({
 
   const nav = (
     <div className="flex min-w-0 shrink items-center gap-0.5">
-      <IconButton icon={MesCahiersIcon} label="Mes cahiers" onClick={onBack} />
-      <IconButton icon={PanelLeft} label="Pages" active={pagesOpen} onClick={onTogglePages} />
+      {/* Maison : retour à la bibliothèque ; grille : panneau des pages. Deux formes bien distinctes. */}
+      <IconButton icon={House} label="Bibliothèque" onClick={onBack} />
+      <IconButton icon={LayoutGrid} label="Pages" active={pagesOpen} onClick={onTogglePages} />
       <NotebookTitle
         key={title}
         title={title}

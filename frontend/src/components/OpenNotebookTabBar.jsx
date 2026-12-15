@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { NotebookTabs as MesCahiersIcon, X } from 'lucide-react';
+import { House, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
@@ -39,7 +39,7 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
       <button
         type="button"
         onClick={() => navigate('/')}
-        aria-label="Mes cahiers"
+        aria-label="Bibliothèque"
         className={cn(
           'flex h-9 w-11 shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
           activeId === null
@@ -47,7 +47,7 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
             : 'text-ui-label-2 active:bg-ui-fill/15'
         )}
       >
-        <Icon icon={MesCahiersIcon} size="menu" />
+        <Icon icon={House} size="menu" />
       </button>
 
       {openTabs.map((id) => {
