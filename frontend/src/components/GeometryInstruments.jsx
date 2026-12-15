@@ -1,7 +1,14 @@
 import React, { useRef, useState } from 'react';
 import { X, RotateCw } from 'lucide-react';
 import { cmToPx } from '../lib/pageDimensions';
-import { RULER_THICKNESS, getRulerLengthPx, getSetSquareLegPx } from '../lib/instrumentSnap';
+import {
+  RULER_THICKNESS,
+  UNSTICK_DISTANCE,
+  getRulerLengthPx,
+  setSquareLegsCm,
+  setSquareVariant,
+  stickSetSquareToRuler,
+} from '../lib/instrumentSnap';
 
 /** Graduations symétriques : 0 au centre, ticks vers les 2 bords (haut + bas) */
 const BilateralRulerScale = ({ lengthCm, scale }) => {
@@ -69,126 +76,6 @@ const BilateralRulerScale = ({ lengthCm, scale }) => {
 };
 
 /** Graduations le long d'un bord, de l'origine vers l'extrémité */
-const EdgeScale = ({ lengthCm, scale, edge }) => {
-  const totalMm = Math.round(lengthCm * 10);
-  const mmPx = cmToPx(0.1) * scale;
-  const totalPx = cmToPx(lengthCm) * scale;
-
-  const tickStyle = (mm, tickLen) => {
-    const pos = mm * mmPx;
-    const isCm = mm % 10 === 0;
-    const label = isCm ? `${mm / 10}` : null;
-
-    if (edge === 'top') {
-      return {
-        tick: {
-          left: pos,
-          bottom: 0,
-          width: 1,
-          height: tickLen,
-          transform: 'translateX(-50%)',
-        },
-        label: label
-          ? {
-              left: pos,
-              bottom: tickLen + 2 * scale,
-              transform: 'translateX(-50%)',
-              fontSize: 8 * scale,
-            }
-          : null,
-      };
-    }
-    if (edge === 'left') {
-      return {
-        tick: {
-          top: pos,
-          right: 0,
-          width: tickLen,
-          height: 1,
-          transform: 'translateY(-50%)',
-        },
-        label: label
-          ? {
-              top: pos,
-              right: tickLen + 2 * scale,
-              transform: 'translateY(-50%)',
-              fontSize: 8 * scale,
-            }
-          : null,
-      };
-    }
-    if (edge === 'hypotenuse') {
-      return {
-        tick: {
-          left: pos,
-          top: 0,
-          width: 1,
-          height: tickLen,
-          transform: 'translateX(-50%)',
-        },
-        label: label
-          ? {
-              left: pos,
-              top: tickLen + 2 * scale,
-              transform: 'translateX(-50%)',
-              fontSize: 7 * scale,
-            }
-          : null,
-      };
-    }
-    return { tick: {}, label: null };
-  };
-
-  return (
-    <>
-      {Array.from({ length: totalMm + 1 }, (_, mm) => {
-        const isCm = mm % 10 === 0;
-        const isHalf = mm % 5 === 0;
-        const tickLen = (isCm ? 16 : isHalf ? 11 : 6) * scale;
-        const { tick, label: labelStyle } = tickStyle(mm, tickLen);
-
-        return (
-          <React.Fragment key={mm}>
-            <div className="absolute bg-slate-600 pointer-events-none" style={tick} />
-            {labelStyle && (
-              <span
-                className="absolute text-slate-600 font-medium select-none pointer-events-none"
-                style={labelStyle}
-              >
-                {mm / 10}
-              </span>
-            )}
-          </React.Fragment>
-        );
-      })}
-      {edge === 'top' && (
-        <span
-          className="absolute text-slate-500 select-none pointer-events-none"
-          style={{ left: 4 * scale, bottom: 4 * scale, fontSize: 7 * scale }}
-        >
-          cm
-        </span>
-      )}
-      {edge === 'left' && (
-        <span
-          className="absolute text-slate-500 select-none pointer-events-none"
-          style={{ top: 4 * scale, right: 4 * scale, fontSize: 7 * scale }}
-        >
-          cm
-        </span>
-      )}
-      {edge === 'hypotenuse' && (
-        <span
-          className="absolute text-slate-500 select-none pointer-events-none"
-          style={{ left: totalPx - 18 * scale, top: 4 * scale, fontSize: 7 * scale }}
-        >
-          cm
-        </span>
-      )}
-    </>
-  );
-};
-
 /** Angles où l'instrument s'aimante en rotation (décision 1 ; équerre : spec section 2). */
 const SNAP = {
   ruler: { angles: [0, 90, 180, 270], within: 5 },
@@ -222,7 +109,7 @@ const rotateAround = (p, c, rad) => {
  * - deux doigts le font pivoter autour de leur milieu, avec aimantation et angle affiché ;
  * - le bouton de rotation reste (souris, habitudes) : rotation autour du point d'ancrage.
  */
-const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDown }) => {
+const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDown, constrainMove }) => {
   const instRef = useRef(inst);
   instRef.current = inst;
   const [angle, setAngle] = useState(null); // angle affiché pendant une rotation
@@ -246,6 +133,7 @@ const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDo
       setAngle(norm360(st.orig.rotation));
     } else if (pts.length === 1) {
       st.mode = 'move';
+      st.stick = null;
       st.orig = { x: cur.x, y: cur.y };
       st.p0 = { ...pts[0] };
       setAngle(null);
@@ -262,7 +150,8 @@ const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDo
     const type = instRef.current.type;
     if (st.mode === 'move') {
       const p = st.pointers.values().next().value;
-      onUpdate({ x: st.orig.x + (p.x - st.p0.x) / scale, y: st.orig.y + (p.y - st.p0.y) / scale });
+      const candidate = { x: st.orig.x + (p.x - st.p0.x) / scale, y: st.orig.y + (p.y - st.p0.y) / scale };
+      onUpdate(constrainMove ? constrainMove(candidate, toPage(p.x, p.y), st) : candidate);
     } else if (st.mode === 'twofinger') {
       const [a, b] = [...st.pointers.values()];
       const a1 = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
@@ -351,7 +240,7 @@ const AnglePill = ({ inst, scale, angle }) =>
     </div>
   );
 
-const InstrumentControls = ({ canInteract, onHandlePointerDown, onRemove, rotateTitle }) => {
+const InstrumentControls = ({ canInteract, onHandlePointerDown, onRemove, rotateTitle, removeStyle }) => {
   if (!canInteract) return null;
   return (
     <>
@@ -371,7 +260,8 @@ const InstrumentControls = ({ canInteract, onHandlePointerDown, onRemove, rotate
           e.stopPropagation();
           onRemove();
         }}
-        className="absolute -top-3 -left-3 p-1 bg-red-500 text-white rounded-full shadow pointer-events-auto"
+        className={`absolute p-1 bg-red-500 text-white rounded-full shadow pointer-events-auto ${removeStyle ? '' : '-top-3 -left-3'}`}
+        style={removeStyle}
         aria-label="Retirer"
       >
         <X className="w-3 h-3" />
@@ -433,95 +323,152 @@ const GoodNotesRuler = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDra
   );
 };
 
-const GoodNotesSetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown }) => {
+/** Graduations d'un côté de l'angle droit : 0 au sommet, un trait par mm, un nombre par cm. */
+const LegScale = ({ lengthCm, vertical }) => {
+  const mmPx = cmToPx(0.1);
+  const count = Math.floor(lengthCm * 10 + 1e-6);
+  return (
+    <g>
+      {Array.from({ length: count + 1 }, (_, mm) => {
+        const isCm = mm % 10 === 0;
+        const isHalf = mm % 5 === 0;
+        const len = isCm ? 15 : isHalf ? 10 : 6;
+        const at = mm * mmPx;
+        return (
+          <g key={mm}>
+            {vertical ? (
+              <line x1={0} y1={at} x2={len} y2={at} stroke="#334155" strokeWidth={isCm ? 1.1 : 0.8} />
+            ) : (
+              <line x1={at} y1={0} x2={at} y2={len} stroke="#334155" strokeWidth={isCm ? 1.1 : 0.8} />
+            )}
+            {isCm && mm > 0 ? (
+              <text
+                x={vertical ? len + 4 : at}
+                y={vertical ? at : len + 10}
+                fontSize={10}
+                fill="#334155"
+                textAnchor={vertical ? 'start' : 'middle'}
+                dominantBaseline={vertical ? 'middle' : 'auto'}
+                style={{ fontFamily: 'system-ui, sans-serif', fontWeight: 500 }}
+              >
+                {mm / 10}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+/**
+ * Équerre (géométrie, spec section 2) : un vrai triangle transparent, 45° ou
+ * 30°/60°. Le sommet de l'angle droit est en (x, y) ; le côté A suit la
+ * rotation, le côté B est à +90°. Le stylo s'accroche aux trois côtés
+ * (lib/instrumentSnap). En la déplaçant près de la règle, elle s'y colle.
+ */
+const SetSquare = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown, ruler }) => {
   const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
-  const leg = getSetSquareLegPx(inst);
-  const legCm = inst.legCm ?? 10;
-  const hypoCm = legCm * Math.SQRT2;
-  const hypo = leg * Math.SQRT2;
-  const thick = RULER_THICKNESS;
+  const variant = setSquareVariant(inst);
+  const { a, b } = setSquareLegsCm(inst);
+  const La = cmToPx(a);
+  const Lb = cmToPx(b);
+  const rulerRef = useRef(ruler);
+  rulerRef.current = ruler;
+  const instRef = useRef(inst);
+  instRef.current = inst;
+
+  /** Contre la règle : collée, elle ne fait que glisser le long du bord ; tirée de plus de 8 mm, elle se décolle. */
+  const constrainMove = (candidate, finger, st) => {
+    if (st.stick) {
+      const { d, n, pos, f, rotation } = st.stick;
+      const dx = finger.x - f.x;
+      const dy = finger.y - f.y;
+      const perp = dx * n.x + dy * n.y;
+      if (Math.abs(perp) <= UNSTICK_DISTANCE) {
+        const along = dx * d.x + dy * d.y;
+        return { x: pos.x + d.x * along, y: pos.y + d.y * along, rotation };
+      }
+      st.stick = null;
+      return candidate;
+    }
+    const cur = instRef.current;
+    const stuck = stickSetSquareToRuler(cur, { ...candidate, rotation: cur.rotation || 0 }, rulerRef.current);
+    if (!stuck) return candidate;
+    st.stick = { pos: { x: stuck.x, y: stuck.y }, rotation: stuck.rotation, f: finger, d: stuck.d, n: stuck.n };
+    return { x: stuck.x, y: stuck.y, rotation: stuck.rotation };
+  };
+
   const { onBodyPointerDown, onHandlePointerDown, angle } = useInstrumentGesture({
     inst,
     scale,
     layerRef,
     onUpdate,
     onDrawPointerDown,
+    constrainMove,
   });
+
+  // Évidement intérieur, comme une vraie équerre en plastique.
+  const inset = cmToPx(variant === '45' ? 2.2 : 1.25);
+  const k = inset / Math.min(La, Lb);
+  const hole = variant === '45'
+    ? `${inset},${inset} ${La - inset * (1 + Math.SQRT2)},${inset} ${inset},${Lb - inset * (1 + Math.SQRT2)}`
+    : `${inset},${inset} ${La - inset * 3.732},${inset} ${inset},${Lb - inset * 1.732}`; // cot(15°), cot(30°)
 
   return (
     <>
-    <AnglePill inst={inst} scale={scale} angle={angle} />
-    <div
-      data-instrument
-      className={`absolute ${canInteract ? 'pointer-events-none z-30' : 'pointer-events-none z-10'}`}
-      style={{
-        left: inst.x * scale,
-        top: inst.y * scale,
-        transform: `rotate(${inst.rotation || 0}deg)`,
-        transformOrigin: '0 0',
-      }}
-    >
-      <div className="relative" style={{ width: leg * scale, height: leg * scale }}>
-        <svg
-          className="absolute inset-0 pointer-events-none"
-          width={leg * scale}
-          height={leg * scale}
-          viewBox={`0 0 ${leg} ${leg}`}
-        >
-          <polygon
-            points={`0,0 ${leg},0 0,${leg}`}
-            fill="rgba(255,255,255,0.78)"
-            stroke="rgba(100,116,139,0.65)"
-            strokeWidth="1.5"
+      <AnglePill inst={inst} scale={scale} angle={angle} />
+      <div
+        data-instrument
+        aria-label={variant === '45' ? 'Équerre 45°' : 'Équerre 30°/60°'}
+        className={`absolute ${canInteract ? 'pointer-events-none z-30' : 'pointer-events-none z-10'}`}
+        style={{
+          left: inst.x * scale,
+          top: inst.y * scale,
+          transform: `rotate(${inst.rotation || 0}deg)`,
+          transformOrigin: '0 0',
+        }}
+      >
+        <div className="relative" style={{ width: La * scale, height: Lb * scale }}>
+          <svg
+            className="absolute inset-0 overflow-visible pointer-events-none"
+            width={La * scale}
+            height={Lb * scale}
+            viewBox={`0 0 ${La} ${Lb}`}
+          >
+            <defs>
+              <mask id={`hole-${inst.id}`}>
+                <polygon points={`0,0 ${La},0 0,${Lb}`} fill="white" />
+                {k < 0.45 ? <polygon points={hole} fill="black" /> : null}
+              </mask>
+            </defs>
+            <polygon
+              points={`0,0 ${La},0 0,${Lb}`}
+              fill="rgba(226,236,248,0.62)"
+              mask={`url(#hole-${inst.id})`}
+              style={{ filter: 'drop-shadow(0 2px 4px rgba(15,23,42,0.18))' }}
+            />
+            <polygon points={`0,0 ${La},0 0,${Lb}`} fill="none" stroke="#475569" strokeWidth={1.2} />
+            {k < 0.45 ? <polygon points={hole} fill="none" stroke="rgba(71,85,105,0.55)" strokeWidth={1} /> : null}
+            <LegScale lengthCm={a} />
+            <LegScale lengthCm={b} vertical />
+          </svg>
+          <div
+            onPointerDown={canInteract ? onBodyPointerDown : undefined}
+            className={`absolute inset-0 ${
+              canInteract ? 'pointer-events-auto cursor-grab touch-none active:cursor-grabbing' : ''
+            }`}
+            style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
           />
-        </svg>
-
-        <div
-          onPointerDown={canInteract ? onBodyPointerDown : undefined}
-          className={`absolute inset-0 ${
-            canInteract ? 'pointer-events-auto cursor-grab touch-none active:cursor-grabbing' : ''
-          }`}
-          style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
+        </div>
+        <InstrumentControls
+          canInteract={canInteract}
+          onHandlePointerDown={onHandlePointerDown}
+          onRemove={onRemove}
+          rotateTitle="Pivoter l'équerre"
+          removeStyle={{ left: -12, top: Lb * scale - 2 }}
         />
-
-        {/* Côté court horizontal — graduations vers l'extrémité droite */}
-        <div
-          className="absolute left-0 overflow-visible pointer-events-none"
-          style={{ top: -thick * scale, width: leg * scale, height: thick * scale }}
-        >
-          <EdgeScale lengthCm={legCm} scale={scale} edge="top" />
-        </div>
-
-        {/* Côté court vertical — graduations vers l'extrémité basse */}
-        <div
-          className="absolute top-0 overflow-visible pointer-events-none"
-          style={{ left: -thick * scale, width: thick * scale, height: leg * scale }}
-        >
-          <EdgeScale lengthCm={legCm} scale={scale} edge="left" />
-        </div>
-
-        {/* Hypoténuse (côté long) — graduations le long de l'extrémité */}
-        <div
-          className="absolute overflow-visible pointer-events-none"
-          style={{
-            left: leg * scale,
-            top: 0,
-            width: hypo * scale,
-            height: thick * scale,
-            transformOrigin: '0 0',
-            transform: 'rotate(135deg)',
-          }}
-        >
-          <EdgeScale lengthCm={hypoCm} scale={scale} edge="hypotenuse" />
-        </div>
       </div>
-      <InstrumentControls
-        canInteract={canInteract}
-        onHandlePointerDown={onHandlePointerDown}
-        onRemove={onRemove}
-        rotateTitle="Pivoter l'équerre"
-      />
-    </div>
     </>
   );
 };
@@ -553,8 +500,9 @@ const GeometryInstruments = ({ instruments = [], scale, tool, onChange, onDrawPo
         }
         if (inst.type === 'setSquare') {
           return (
-            <GoodNotesSetSquare
+            <SetSquare
               key={inst.id}
+              ruler={instruments.find((i) => i.type === 'ruler')}
               inst={inst}
               scale={scale}
               tool={tool}

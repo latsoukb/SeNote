@@ -387,7 +387,7 @@ const NotebookEditor = () => {
       return true;
     });
     const inst =
-      kind === 'setSquare' ? createSetSquare(sizeCm) : createRuler(sizeCm);
+      kind === 'setSquare' ? createSetSquare(sizeCm) : createRuler(sizeCm); // équerre : sizeCm = variante
     handlePageUpdate(currentPage.id, { instruments: [...existing, inst] });
     setTool('pen');
   };

@@ -17,7 +17,6 @@ export const getRulerLengthPx = (ruler) => {
   return ruler.length || cmToPx(30);
 };
 
-export const getSetSquareLegPx = (sq) => cmToPx(sq.legCm ?? 10);
 
 export const getRulerSegment = (ruler) => {
   const rad = ((ruler.rotation || 0) * Math.PI) / 180;
@@ -77,25 +76,113 @@ export const projectOnRuler = (pos, ruler, threshold = 30) => {
   return projectOnSegment(pos, a, b, RULER_THICKNESS, threshold, { leg: null });
 };
 
-export const getSetSquareLegs = (sq) => {
-  const leg = getSetSquareLegPx(sq);
-  const rad = ((sq.rotation || 0) * Math.PI) / 180;
-  const corner = { x: sq.x, y: sq.y };
-  const leg1End = { x: sq.x + leg * Math.cos(rad), y: sq.y + leg * Math.sin(rad) };
-  const leg2End = {
-    x: sq.x + leg * Math.cos(rad + Math.PI / 2),
-    y: sq.y + leg * Math.sin(rad + Math.PI / 2),
-  };
-  return { corner, leg1End, leg2End, leg, rad };
+/* ── Équerre (géométrie, spec section 2) ───────────────────────────── */
+
+/** Côtés de l'angle droit (cm) : A le long de la rotation, B à +90°. */
+export const SET_SQUARE_VARIANTS = {
+  '45': { a: 10, b: 10, label: 'Équerre 45°' },
+  '30-60': { a: 10, b: 10 / Math.sqrt(3), label: 'Équerre 30°/60°' },
+};
+export const setSquareVariant = (sq) => (SET_SQUARE_VARIANTS[sq?.variant] ? sq.variant : '45');
+export const setSquareLegsCm = (sq) => SET_SQUARE_VARIANTS[setSquareVariant(sq)];
+
+/** Sommets dans la page : O (angle droit), A, B. `pose` remplace position et rotation. */
+export const setSquareVertices = (sq, pose = sq) => {
+  const { a, b } = setSquareLegsCm(sq);
+  const La = cmToPx(a);
+  const Lb = cmToPx(b);
+  const rad = ((pose.rotation || 0) * Math.PI) / 180;
+  const O = { x: pose.x, y: pose.y };
+  const A = { x: O.x + La * Math.cos(rad), y: O.y + La * Math.sin(rad) };
+  const B = { x: O.x - Lb * Math.sin(rad), y: O.y + Lb * Math.cos(rad) };
+  return { O, A, B, La, Lb };
 };
 
-export const projectOnSetSquare = (pos, sq, threshold = 30) => {
-  const { corner, leg1End, leg2End } = getSetSquareLegs(sq);
-  const hits = [
-    projectOnSegment(pos, corner, leg1End, RULER_THICKNESS, threshold, { leg: 'leg1' }),
-    projectOnSegment(pos, corner, leg2End, RULER_THICKNESS, threshold, { leg: 'leg2' }),
+/** Les trois côtés, avec le sommet opposé (pour savoir de quel côté est l'équerre). */
+export const setSquareEdges = (sq, pose = sq) => {
+  const { O, A, B } = setSquareVertices(sq, pose);
+  return [
+    { id: 'a', p: O, q: A, third: B },
+    { id: 'b', p: O, q: B, third: A },
+    { id: 'h', p: A, q: B, third: O },
   ];
-  return hits.filter(Boolean);
+};
+
+/** Projection sur un côté, sans décalage : le trait suit exactement le bord, et s'arrête aux sommets. */
+const projectOnEdge = (pos, a, b, threshold, meta) => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return null;
+  const t = Math.max(0, Math.min(1, ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len2));
+  const x = a.x + t * dx;
+  const y = a.y + t * dy;
+  if (Math.hypot(pos.x - x, pos.y - y) > threshold) return null;
+  return { x, y, t, onRuler: true, edge: 'line', ...meta };
+};
+
+export const projectOnSetSquare = (pos, sq, threshold = 30) =>
+  setSquareEdges(sq)
+    .map((e) => projectOnEdge(pos, e.p, e.q, threshold, { leg: e.id }))
+    .filter(Boolean);
+
+const STICK_DISTANCE = cmToPx(0.3); // l'équerre se colle à moins de 3 mm de la règle
+const STICK_ANGLE = 5; // et à moins de 5° de parallélisme
+export const UNSTICK_DISTANCE = cmToPx(0.8); // on la décolle en tirant de plus de 8 mm
+
+/**
+ * Équerre contre la règle (spec section 2) : si un côté de l'équerre, à la pose
+ * `pose`, est presque parallèle et tout proche d'un bord de la règle, renvoie
+ * la pose collée (côté sur le bord, équerre à l'extérieur de la règle), avec
+ * la direction du bord `d` et la normale sortante `n`. Sinon null.
+ */
+export const stickSetSquareToRuler = (sq, pose, ruler) => {
+  if (!ruler) return null;
+  const { cx, cy, rad, len } = getRulerSegment(ruler);
+  const d = { x: Math.cos(rad), y: Math.sin(rad) };
+  const nR = { x: -Math.sin(rad), y: Math.cos(rad) };
+  const dot = (u, v) => u.x * v.x + u.y * v.y;
+  let best = null;
+  setSquareEdges(sq, pose).forEach((edge) => {
+    const ex = edge.q.x - edge.p.x;
+    const ey = edge.q.y - edge.p.y;
+    const elen = Math.hypot(ex, ey);
+    const e = { x: ex / elen, y: ey / elen };
+    let delta = Math.atan2(d.x * e.y - d.y * e.x, dot(d, e)); // angle de d vers e
+    if (delta > Math.PI / 2) delta -= Math.PI;
+    if (delta < -Math.PI / 2) delta += Math.PI;
+    if (Math.abs((delta * 180) / Math.PI) > STICK_ANGLE) return;
+    const mid = { x: (edge.p.x + edge.q.x) / 2, y: (edge.p.y + edge.q.y) / 2 };
+    if (Math.abs(dot({ x: mid.x - cx, y: mid.y - cy }, d)) > len / 2 + cmToPx(1)) return;
+    [1, -1].forEach((side) => {
+      const n = { x: nR.x * side, y: nR.y * side };
+      const line = { x: cx + n.x * (RULER_THICKNESS / 2), y: cy + n.y * (RULER_THICKNESS / 2) };
+      // Distance au bord mesurée au point du côté le plus proche (côté un peu incliné).
+      const dp = dot({ x: edge.p.x - line.x, y: edge.p.y - line.y }, n);
+      const dq = dot({ x: edge.q.x - line.x, y: edge.q.y - line.y }, n);
+      const dist = Math.abs(dp) < Math.abs(dq) ? dp : dq;
+      if (Math.abs(dist) > STICK_DISTANCE) return;
+      if (dot({ x: edge.third.x - line.x, y: edge.third.y - line.y }, n) <= 0) return; // équerre côté règle
+      if (!best || Math.abs(dist) < Math.abs(best.dist)) best = { edge, delta, dist, n, mid };
+    });
+  });
+  if (!best) return null;
+  // On tourne l'équerre autour du milieu du côté pour le rendre parallèle, puis on le pose sur le bord.
+  const c = Math.cos(-best.delta);
+  const s = Math.sin(-best.delta);
+  const ox = pose.x - best.mid.x;
+  const oy = pose.y - best.mid.y;
+  const rotated = { x: best.mid.x + ox * c - oy * s, y: best.mid.y + ox * s + oy * c };
+  const rotation = (pose.rotation || 0) - (best.delta * 180) / Math.PI;
+  const line = { x: cx + best.n.x * (RULER_THICKNESS / 2), y: cy + best.n.y * (RULER_THICKNESS / 2) };
+  const dist = dot({ x: best.mid.x - line.x, y: best.mid.y - line.y }, best.n);
+  return {
+    x: rotated.x - best.n.x * dist,
+    y: rotated.y - best.n.y * dist,
+    rotation: Math.round(rotation * 100) / 100,
+    d,
+    n: best.n,
+  };
 };
 
 const edgeKey = (hit) => (hit.leg ? `${hit.leg}-${hit.edge}` : hit.edge);
@@ -157,13 +244,13 @@ export const createRuler = (lengthCm = 30, cx = 450, cy = 640) => ({
   lengthCm,
 });
 
-export const createSetSquare = (legCm = 10, cx = 380, cy = 520) => ({
+export const createSetSquare = (variant = '45', cx = 330, cy = 470) => ({
   id: makeId('inst'),
   type: 'setSquare',
+  variant: SET_SQUARE_VARIANTS[variant] ? variant : '45',
   x: cx,
   y: cy,
   rotation: 0,
-  legCm,
 });
 
 /** @deprecated utiliser createRuler */
