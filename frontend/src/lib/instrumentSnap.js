@@ -205,6 +205,43 @@ export const protractorNeedleSegment = (pr) => {
   return { a: { x: pr.x, y: pr.y }, b: { x: pr.x + d.x * len, y: pr.y + d.y * len } };
 };
 
+/** Bord courbe du rapporteur : le stylet s'y accroche comme au bord de la règle. */
+export const PROTRACTOR_CURVE_KEY = 'curve-arc';
+
+/**
+ * Projection sur le bord courbe (demi-cercle de rayon PROTRACTOR_RADIUS). Avec un
+ * seuil, il faut être près du bord, au-dessus de la base ; sans seuil (trait
+ * déjà accroché), seul l'angle compte, même si le stylet dévie.
+ */
+export const projectOnProtractorCurve = (pos, pr, threshold = Infinity) => {
+  const u = protractorDirection(pr, 0);
+  const w = protractorDirection(pr, 90);
+  const vx = pos.x - pr.x;
+  const vy = pos.y - pr.y;
+  if (Number.isFinite(threshold) && Math.abs(Math.hypot(vx, vy) - PROTRACTOR_RADIUS) > threshold) return null;
+  let deg = (Math.atan2(vx * w.x + vy * w.y, vx * u.x + vy * u.y) * 180) / Math.PI;
+  if (Number.isFinite(threshold) && (deg < -2 || deg > 182)) return null;
+  if (deg < 0) deg = deg < -90 ? 180 : 0; // sous la base : on reste au bout le plus proche
+  deg = Math.min(180, deg);
+  const d = protractorDirection(pr, deg);
+  return {
+    x: pr.x + d.x * PROTRACTOR_RADIUS,
+    y: pr.y + d.y * PROTRACTOR_RADIUS,
+    onRuler: true,
+    leg: 'curve',
+    edge: 'arc',
+    deg,
+  };
+};
+
+/** Arc parfait le long du bord courbe, de l'angle deg0 à deg1 (degrés du rapporteur). */
+export const protractorArcShape = (pr, deg0, deg1) => {
+  const rot = ((pr.rotation || 0) * Math.PI) / 180;
+  const start = rot - (deg0 * Math.PI) / 180;
+  const end = rot - (deg1 * Math.PI) / 180;
+  return { type: 'arc', cx: pr.x, cy: pr.y, r: PROTRACTOR_RADIUS, start, end, ccw: end < start };
+};
+
 export const createProtractor = (cx = 450, cy = 700) => ({
   id: makeId('inst'),
   type: 'protractor',
@@ -251,6 +288,14 @@ export const snapToInstruments = (pos, instruments, threshold = 30) => {
       const d = Math.hypot(pos.x - hit.x, pos.y - hit.y);
       if (d < bestD) {
         best = hit;
+        bestD = d;
+      }
+    }
+    const curve = projectOnProtractorCurve(pos, pr, threshold);
+    if (curve) {
+      const d = Math.hypot(pos.x - curve.x, pos.y - curve.y);
+      if (d < bestD) {
+        best = curve;
         bestD = d;
       }
     }

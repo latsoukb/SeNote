@@ -1103,7 +1103,7 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
             e.stopPropagation();
             onRemove();
           }}
-          className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
+          className="pointer-events-auto absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
           style={{ left: removeAt.x * scale, top: removeAt.y * scale }}
           data-remove-for={inst.id}
           aria-label="Retirer le rapporteur"

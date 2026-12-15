@@ -3,7 +3,16 @@ import { makeId } from '../lib/id';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { getPageBackground, getPaperZoomStyle } from '../lib/pageTemplates';
 import { usePageImageSrc } from '../lib/pageImages';
-import { snapToInstruments, instrumentEdgeKey, setSquareCorner, guidedPolyline } from '../lib/instrumentSnap';
+import {
+  snapToInstruments,
+  instrumentEdgeKey,
+  setSquareCorner,
+  guidedPolyline,
+  PROTRACTOR_CURVE_KEY,
+  projectOnProtractorCurve,
+  protractorArcShape,
+} from '../lib/instrumentSnap';
+import { arcPoints } from '../lib/shapeGeometry';
 import {
   eraseStrokes,
   eraseTextBoxes,
@@ -75,6 +84,8 @@ const PageSheet = ({
   const instrumentEdgeRef = useRef(null);
   /** Coins déjà tournés le long de l'équerre (le trait continue sans lever le stylet). */
   const instrumentCornersRef = useRef([]);
+  /** Angle de départ (degrés du rapporteur) d'un trait accroché au bord courbe. */
+  const curveStartRef = useRef(null);
   const [editingTextId, setEditingTextId] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [dragFrame, setDragFrame] = useState(0);
@@ -626,9 +637,24 @@ const PageSheet = ({
     instrumentStartRef.current = null;
     instrumentEdgeRef.current = null;
     instrumentCornersRef.current = [];
+    curveStartRef.current = null;
     if (livePathRef.current) livePathRef.current.setAttribute('d', '');
   };
   cancelDrawRef.current = cancelActiveDraw;
+
+  /** Trait accroché au bord courbe du rapporteur : un arc parfait, verrouillé, d'épaisseur régulière. */
+  const followProtractorCurve = (pos) => {
+    const pr = instruments.find((i) => i.type === 'protractor');
+    const s = currentStrokeRef.current;
+    if (!pr || !s || curveStartRef.current == null) return;
+    const hit = projectOnProtractorCurve(pos, pr); // sans seuil : seul l'angle compte
+    if (s.pen) {
+      delete s.pen;
+      s.thickness = pressureWidth(thickness, 0.5, 'pen');
+    }
+    s.shape = protractorArcShape(pr, curveStartRef.current, hit.deg);
+    s.points = arcPoints(s.shape);
+  };
 
   const startDraw = (e) => {
     if (isPalmTouch(e)) return;
@@ -717,9 +743,12 @@ const PageSheet = ({
       instrumentStartRef.current = { x: pos.x, y: pos.y };
       instrumentEdgeRef.current = instrumentEdgeKey(pos);
       instrumentCornersRef.current = [];
+    curveStartRef.current = null;
+      curveStartRef.current = instrumentEdgeRef.current === PROTRACTOR_CURVE_KEY ? pos.deg : null;
     }
 
     currentStrokeRef.current = stroke;
+    if (curveStartRef.current != null) followProtractorCurve(pos);
     setIsDrawing(true);
     scheduleRender();
   };
@@ -750,9 +779,18 @@ const PageSheet = ({
       return;
     }
 
+    if (instrumentStartRef.current && instrumentEdgeRef.current === PROTRACTOR_CURVE_KEY) {
+      // Accroché au bord courbe : le trait suit l'arc, même si le stylet dévie.
+      followProtractorCurve(pos);
+      scheduleRender();
+      return;
+    }
+
     if (instrumentStartRef.current) {
       const hit = snapToInstruments(pos, instruments, 36);
-      if (hit?.onRuler) {
+      // Le bord courbe du rapporteur ne s'accroche qu'au début du trait (sinon un trait
+      // le long de l'aiguille basculerait sur l'arc en le croisant).
+      if (hit?.onRuler && instrumentEdgeKey(hit) !== PROTRACTOR_CURVE_KEY) {
         const key = instrumentEdgeKey(hit);
         const corner =
           key === instrumentEdgeRef.current
@@ -778,8 +816,10 @@ const PageSheet = ({
           ]);
         } else {
           instrumentCornersRef.current = [];
+    curveStartRef.current = null;
           instrumentStartRef.current = { x: hit.x, y: hit.y };
           instrumentEdgeRef.current = key;
+
           currentStrokeRef.current.points = [
             instrumentStartRef.current,
             { x: hit.x, y: hit.y },
@@ -887,6 +927,7 @@ const PageSheet = ({
     instrumentStartRef.current = null;
     instrumentEdgeRef.current = null;
     instrumentCornersRef.current = [];
+    curveStartRef.current = null;
 
     if (!stroke) return;
 
