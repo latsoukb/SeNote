@@ -573,6 +573,16 @@ const Compass = ({
     constrainMove,
   });
 
+  /**
+   * Gestes sur la pointe et la mine :
+   * - un doigt sur la pointe déplace le compas entier (rayon et angle gardés),
+   *   la pointe s'aimante aux points d'accroche ;
+   * - un doigt sur la mine règle le rayon, au millimètre ;
+   * - la pointe tenue, un second doigt trace l'arc : le centre reste fixe, le
+   *   rayon réglé est imposé, seul l'angle du doigt compte ; le lever termine
+   *   l'arc (et on peut en tracer un autre sans lâcher la pointe) ;
+   * - le stylet sur la mine trace de la même façon, rayon verrouillé.
+   */
   const startPart = (e, part) => {
     if (!canInteract) return;
     const pen = e.pointerType === 'pen';
@@ -584,67 +594,126 @@ const Compass = ({
     e.preventDefault();
     const cur = instRef.current;
     const { N, P, rad } = compassParts(cur);
-    const st = { id: e.pointerId, mode: pen ? 'arc' : part, N0: N, P0: P };
+    const st = {
+      id: e.pointerId,
+      mode: pen ? 'arc' : part,
+      N0: N,
+      P0: P,
+      c0: { x: e.clientX, y: e.clientY },
+      arcId: pen ? e.pointerId : null,
+      pen,
+    };
     if (st.mode === 'needle') st.snapPts = collectSnapPoints(strokesRef.current);
-    if (st.mode === 'arc') {
-      st.a0 = rad;
-      st.prev = rad;
+
+    const beginArc = (startRad) => {
+      st.mode = 'arc';
+      st.N0 = compassParts(instRef.current).N; // le centre ne bouge plus
+      st.a0 = startRad;
+      st.prev = startRad;
       st.sweep = 0;
+      onUpdate({ rotation: (startRad * 180) / Math.PI });
+      setPreview({ start: startRad, sweep: 0 });
+    };
+    const finishArc = (commit) => {
+      if (st.mode !== 'arc') return;
+      if (commit && Math.abs(st.sweep) > 0.03) {
+        const shape = {
+          type: 'arc',
+          cx: st.N0.x,
+          cy: st.N0.y,
+          r: instRef.current.radius,
+          start: st.a0,
+          end: st.a0 + st.sweep,
+          ccw: st.sweep < 0,
+        };
+        onCommitStroke?.(shape, arcPoints(shape));
+      }
+      setPreview(null);
+      st.arcId = null;
+      st.mode = 'hold'; // la pointe reste tenue : rien ne bouge jusqu'au prochain doigt
+    };
+    if (st.mode === 'arc') {
       beginPenSession();
-      setPreview({ start: rad, sweep: 0 });
+      beginArc(rad);
     }
-    const move = (ev) => {
-      if (ev.pointerId !== st.id) return;
+
+    // Second doigt, où qu'il se pose : il trace (ni page qui défile, ni pincement).
+    const capDown = (ev) => {
+      if (st.pen || ev.pointerType !== 'touch' || ev.pointerId === st.id) return;
+      if (st.mode !== 'needle' && st.mode !== 'hold') return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      st.arcId = ev.pointerId;
       const p = toPage(ev.clientX, ev.clientY);
-      if (st.mode === 'needle') {
-        const hit = nearestSnapPoint(p, st.snapPts);
-        const n = hit || p;
-        setSnapRing(hit);
-        const r = clampRadius(Math.hypot(st.P0.x - n.x, st.P0.y - n.y));
-        const rotation = (Math.atan2(st.P0.y - n.y, st.P0.x - n.x) * 180) / Math.PI;
-        onUpdate({ x: n.x, y: n.y, radius: r, rotation });
-      } else if (st.mode === 'pencil') {
-        const r = clampRadius(Math.round(Math.hypot(p.x - st.N0.x, p.y - st.N0.y) / MM) * MM);
-        const rotation = (Math.atan2(p.y - st.N0.y, p.x - st.N0.x) * 180) / Math.PI;
-        onUpdate({ radius: r, rotation });
-      } else if (st.mode === 'arc') {
+      const c = compassParts(instRef.current).N;
+      setSnapRing(null);
+      beginArc(Math.atan2(p.y - c.y, p.x - c.x));
+    };
+    const capTouch = (ev) => {
+      if (st.pen) return;
+      ev.stopPropagation();
+      if (ev.cancelable && ev.type === 'touchmove') ev.preventDefault();
+    };
+
+    const move = (ev) => {
+      if (st.mode === 'arc' && ev.pointerId === st.arcId) {
+        const p = toPage(ev.clientX, ev.clientY);
         const a = Math.atan2(p.y - st.N0.y, p.x - st.N0.x);
         let d = a - st.prev;
         if (d > Math.PI) d -= 2 * Math.PI;
         if (d < -Math.PI) d += 2 * Math.PI;
         st.prev = a;
         st.sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, st.sweep + d));
+        // Rayon imposé : seule la rotation change.
         onUpdate({ rotation: ((st.a0 + st.sweep) * 180) / Math.PI });
         setPreview({ start: st.a0, sweep: st.sweep });
+        return;
+      }
+      if (ev.pointerId !== st.id) return;
+      if (st.mode === 'needle') {
+        const raw = {
+          x: st.N0.x + (ev.clientX - st.c0.x) / scale,
+          y: st.N0.y + (ev.clientY - st.c0.y) / scale,
+        };
+        const hit = nearestSnapPoint(raw, st.snapPts);
+        setSnapRing(hit);
+        onUpdate(hit ? { x: hit.x, y: hit.y } : raw);
+      } else if (st.mode === 'pencil') {
+        const p = toPage(ev.clientX, ev.clientY);
+        const r = clampRadius(Math.round(Math.hypot(p.x - st.N0.x, p.y - st.N0.y) / MM) * MM);
+        const rotation = (Math.atan2(p.y - st.N0.y, p.x - st.N0.x) * 180) / Math.PI;
+        onUpdate({ radius: r, rotation });
       }
     };
-    const up = (ev) => {
-      if (ev.pointerId !== st.id) return;
+    const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      if (st.mode === 'arc') {
-        endPenSession();
-        if (Math.abs(st.sweep) > 0.03 && ev.type !== 'pointercancel') {
-          const c = instRef.current;
-          const shape = {
-            type: 'arc',
-            cx: st.N0.x,
-            cy: st.N0.y,
-            r: c.radius,
-            start: st.a0,
-            end: st.a0 + st.sweep,
-            ccw: st.sweep < 0,
-          };
-          onCommitStroke?.(shape, arcPoints(shape));
-        }
-        setPreview(null);
-      }
+      window.removeEventListener('pointerdown', capDown, true);
+      window.removeEventListener('touchstart', capTouch, true);
+      window.removeEventListener('touchmove', capTouch, true);
       setSnapRing(null);
+    };
+    const up = (ev) => {
+      if (ev.pointerId === st.arcId) {
+        if (st.pen) endPenSession();
+        finishArc(ev.type !== 'pointercancel');
+        if (st.pen) stop();
+        return;
+      }
+      if (ev.pointerId !== st.id) return;
+      // La pointe lâchée termine aussi un arc en cours.
+      finishArc(ev.type !== 'pointercancel');
+      stop();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+    if (!pen && part === 'needle') {
+      window.addEventListener('pointerdown', capDown, true);
+      window.addEventListener('touchstart', capTouch, { capture: true, passive: false });
+      window.addEventListener('touchmove', capTouch, { capture: true, passive: false });
+    }
   };
 
   const onHingeDown = (e) => {
@@ -782,7 +851,7 @@ const Compass = ({
             e.stopPropagation();
             onRemove();
           }}
-          className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
+          className="pointer-events-auto absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
           style={{ left: (grip.x + perp.x * 18) * scale, top: (grip.y + perp.y * 18) * scale }}
           data-remove-for={inst.id}
           aria-label="Retirer le compas"
