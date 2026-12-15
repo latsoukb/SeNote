@@ -1,6 +1,6 @@
 # Espace Bibliothèque (fascicules, livres, documents, devoirs, annales)
 
-Status: in-progress (voir .scratch/bibliotheque)
+Status: done (voir .scratch/bibliotheque)
 Priorité : file de travail n° 4
 
 Un nouvel espace dans le menu, à côté de Ma classe et Mes cahiers. L'élève y parcourt les documents par matière et par niveau, puis les télécharge dans ses cahiers pour les annoter. Exemples : les annales du bac.
