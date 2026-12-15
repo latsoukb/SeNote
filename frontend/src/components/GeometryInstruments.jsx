@@ -8,8 +8,10 @@ import {
   setSquareLegsCm,
   setSquareVariant,
   stickSetSquareToRuler,
+  PROTRACTOR_RADIUS,
+  protractorDirection,
 } from '../lib/instrumentSnap';
-import { collectSnapPoints, nearestSnapPoint } from '../lib/geometrySnapPoints';
+import { collectSegments, collectSnapPoints, nearestSnapPoint } from '../lib/geometrySnapPoints';
 import { arcPoints } from '../lib/shapeGeometry';
 import { beginPenSession, endPenSession } from '../lib/pointerInput';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
@@ -85,6 +87,7 @@ const SNAP = {
   ruler: { angles: [0, 90, 180, 270], within: 5 },
   setSquare: { angles: Array.from({ length: 24 }, (_, i) => i * 15), within: 3 },
   compass: { angles: [], within: 0 },
+  protractor: { angles: Array.from({ length: 24 }, (_, i) => i * 15), within: 3 },
 };
 
 const norm360 = (deg) => ((deg % 360) + 360) % 360;
@@ -114,7 +117,17 @@ const rotateAround = (p, c, rad) => {
  * - deux doigts le font pivoter autour de leur milieu, avec aimantation et angle affiché ;
  * - le bouton de rotation reste (souris, habitudes) : rotation autour du point d'ancrage.
  */
-const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDown, constrainMove }) => {
+const useInstrumentGesture = ({
+  inst,
+  scale,
+  layerRef,
+  onUpdate,
+  onDrawPointerDown,
+  constrainMove,
+  snapRotation,
+  pivotAtAnchor = false,
+}) => {
+  const snapFn = (deg, type) => (snapRotation ? snapRotation(deg) : snapAngle(deg, type));
   const instRef = useRef(inst);
   instRef.current = inst;
   const [angle, setAngle] = useState(null); // angle affiché pendant une rotation
@@ -161,7 +174,13 @@ const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDo
       const [a, b] = [...st.pointers.values()];
       const a1 = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
       const m1 = toPage((a.x + b.x) / 2, (a.y + b.y) / 2);
-      const rotation = snapAngle(st.orig.rotation + (a1 - st.a0), type);
+      const rotation = snapFn(st.orig.rotation + (a1 - st.a0), type);
+      if (pivotAtAnchor) {
+        // Rapporteur : il tourne autour de son centre, qui reste sur le sommet de l'angle.
+        onUpdate({ rotation });
+        setAngle(norm360(rotation));
+        return;
+      }
       const delta = ((rotation - st.orig.rotation) * Math.PI) / 180;
       // Le point de l'instrument sous le milieu des doigts y reste.
       const moved = rotateAround({ x: st.orig.x, y: st.orig.y }, st.m0, delta);
@@ -170,7 +189,7 @@ const useInstrumentGesture = ({ inst, scale, layerRef, onUpdate, onDrawPointerDo
     } else if (st.mode === 'handle') {
       const pivot = st.pivotClient;
       const a1 = (Math.atan2(ev.clientY - pivot.y, ev.clientX - pivot.x) * 180) / Math.PI;
-      const rotation = snapAngle(st.orig.rotation + (a1 - st.a0), type);
+      const rotation = snapFn(st.orig.rotation + (a1 - st.a0), type);
       onUpdate({ rotation });
       setAngle(norm360(rotation));
     }
@@ -772,6 +791,257 @@ const Compass = ({
   );
 };
 
+/* ── Rapporteur (géométrie, spec section 4) ──────────────────────────── */
+
+const ZERO_LINE_SNAP = 3; // degrés
+const ZERO_LINE_NEAR = cmToPx(0.3); // le trait doit passer à moins de 3 mm du centre
+
+/**
+ * Rapporteur : demi-cercle de 10 cm, double graduation (0 à 180° dans les deux
+ * sens). Centre en (x, y), 0° le long de la base (rotation). L'aiguille, tournée
+ * au doigt, donne l'angle au degré ; le stylo s'accroche le long de l'aiguille.
+ */
+const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPointerDown, strokes }) => {
+  const canInteract = tool === 'ruler' || tool === 'pen' || tool === 'highlighter';
+  const instRef = useRef(inst);
+  instRef.current = inst;
+  const strokesRef = useRef(strokes);
+  strokesRef.current = strokes;
+  const [snapRing, setSnapRing] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const R = PROTRACTOR_RADIUS;
+  const needle = inst.needle ?? 60;
+
+  const toPage = (cx, cy) => {
+    const r = layerRef.current?.getBoundingClientRect();
+    return { x: (cx - (r?.left || 0)) / scale, y: (cy - (r?.top || 0)) / scale };
+  };
+
+  // Le centre s'aimante aux points d'accroche (sommet de l'angle à mesurer).
+  const constrainMove = (candidate, finger, st) => {
+    st.snapPts = st.snapPts || collectSnapPoints(strokesRef.current);
+    const hit = nearestSnapPoint(candidate, st.snapPts);
+    setSnapRing(hit);
+    return hit ? { x: hit.x, y: hit.y } : candidate;
+  };
+
+  // La ligne du 0° s'aligne sur un trait droit qui passe près du centre, à 3° près ; sinon multiples de 15°.
+  const snapRotation = (deg) => {
+    const cur = instRef.current;
+    let best = null;
+    collectSegments(strokesRef.current).forEach(([a, b]) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return;
+      const off = Math.abs((cur.x - a.x) * dy - (cur.y - a.y) * dx) / len;
+      if (off > ZERO_LINE_NEAR) return;
+      const segDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      let diff = (((deg - segDeg) % 180) + 180) % 180;
+      if (diff > 90) diff -= 180;
+      if (Math.abs(diff) <= ZERO_LINE_SNAP && (!best || Math.abs(diff) < Math.abs(best))) best = diff;
+    });
+    if (best != null) return Math.round((deg - best) * 100) / 100;
+    return snapAngle(deg, 'protractor');
+  };
+
+  const { onBodyPointerDown, angle } = useInstrumentGesture({
+    inst,
+    scale,
+    layerRef,
+    onUpdate,
+    onDrawPointerDown,
+    constrainMove,
+    snapRotation,
+    pivotAtAnchor: true,
+  });
+
+  const onKnobDown = (e) => {
+    if (!canInteract) return;
+    if (e.pointerType === 'pen') {
+      onDrawPointerDown?.(e);
+      return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+    const id = e.pointerId;
+    const move = (ev) => {
+      if (ev.pointerId !== id) return;
+      const cur = instRef.current;
+      const p = toPage(ev.clientX, ev.clientY);
+      const u = protractorDirection(cur, 0);
+      const w = protractorDirection(cur, 90);
+      const vx = p.x - cur.x;
+      const vy = p.y - cur.y;
+      let deg = (Math.atan2(vx * w.x + vy * w.y, vx * u.x + vy * u.y) * 180) / Math.PI;
+      if (deg < 0) deg = deg < -90 ? 180 : 0; // sous la base : on reste au bord le plus proche
+      onUpdate({ needle: Math.round(Math.min(180, Math.max(0, deg))) });
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const applyDraft = () => {
+    const v = parseFloat(String(draft).replace(',', '.'));
+    if (Number.isFinite(v)) onUpdate({ needle: Math.round(Math.min(180, Math.max(0, v)) * 10) / 10 });
+    setEditing(false);
+  };
+
+  // Points en coordonnées locales : base le long de +x, haut de l'instrument vers −y.
+  const at = (deg, rr) => {
+    const t = (deg * Math.PI) / 180;
+    return { x: rr * Math.cos(t), y: -rr * Math.sin(t) };
+  };
+  const knobLocal = at(needle, R + cmToPx(1.2));
+  const d = protractorDirection(inst, needle);
+  const pillPos = { x: inst.x + d.x * (R + cmToPx(2.2)), y: inst.y + d.y * (R + cmToPx(2.2)) };
+  const base = protractorDirection(inst, 0);
+  const down = { x: -protractorDirection(inst, 90).x, y: -protractorDirection(inst, 90).y };
+  const removeAt = {
+    x: inst.x - base.x * (R + 14) + down.x * 14,
+    y: inst.y - base.y * (R + 14) + down.y * 14,
+  };
+  const hit = canInteract ? { pointerEvents: 'auto' } : undefined;
+  const fmt = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}°`;
+  const baseH = cmToPx(0.7);
+
+  return (
+    <>
+      <svg
+        data-instrument
+        aria-label="Rapporteur"
+        className={`absolute left-0 top-0 overflow-visible ${canInteract ? 'z-30' : 'z-10'}`}
+        width={PAGE_W * scale}
+        height={PAGE_H * scale}
+        viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}
+        style={{ pointerEvents: 'none' }}
+        onPointerUp={() => setTimeout(() => setSnapRing(null), 0)}
+      >
+        <g transform={`translate(${inst.x} ${inst.y}) rotate(${inst.rotation || 0})`}>
+          {/* Corps : demi-disque transparent et bande de base */}
+          <path
+            d={`M ${-R - 10} ${baseH} L ${-R - 10} 0 L ${-R} 0 A ${R} ${R} 0 0 1 ${R} 0 L ${R + 10} 0 L ${R + 10} ${baseH} Z`}
+            fill="rgba(226,236,248,0.62)"
+            stroke="#475569"
+            strokeWidth={1.2}
+            style={{ filter: 'drop-shadow(0 2px 4px rgba(15,23,42,0.18))' }}
+          />
+          <path d={`M ${-R * 0.42} 0 A ${R * 0.42} ${R * 0.42} 0 0 1 ${R * 0.42} 0 Z`} fill="rgba(255,255,255,0.55)" stroke="rgba(71,85,105,0.5)" strokeWidth={0.8} />
+          <line x1={-R} y1={0} x2={R} y2={0} stroke="#334155" strokeWidth={1} />
+          {/* Graduation : un trait par degré, plus long tous les 5° et 10° */}
+          {Array.from({ length: 181 }, (_, deg) => {
+            const len = deg % 10 === 0 ? 16 : deg % 5 === 0 ? 11 : 6;
+            const a = at(deg, R);
+            const b = at(deg, R - len);
+            return <line key={deg} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#334155" strokeWidth={deg % 10 === 0 ? 1.1 : 0.7} />;
+          })}
+          {Array.from({ length: 19 }, (_, k) => {
+            const deg = k * 10;
+            const o = at(deg, R - 26);
+            const n = at(deg, R - 42);
+            return (
+              <g key={`l${deg}`} style={{ fontFamily: 'system-ui, sans-serif' }}>
+                <text x={o.x} y={o.y} fontSize={10} fontWeight={600} fill="#1e293b" textAnchor="middle" dominantBaseline="middle" transform={`rotate(${90 - deg} ${o.x} ${o.y})`}>
+                  {deg}
+                </text>
+                <text x={n.x} y={n.y} fontSize={8} fill="#b91c1c" textAnchor="middle" dominantBaseline="middle" transform={`rotate(${90 - deg} ${n.x} ${n.y})`}>
+                  {180 - deg}
+                </text>
+              </g>
+            );
+          })}
+          {/* Centre */}
+          <circle cx={0} cy={0} r={4} fill="none" stroke="#111827" strokeWidth={1.2} />
+          <line x1={-9} y1={0} x2={9} y2={0} stroke="#111827" strokeWidth={1} />
+          <line x1={0} y1={-9} x2={0} y2={4} stroke="#111827" strokeWidth={1} />
+          {/* Aiguille */}
+          <line x1={0} y1={0} x2={knobLocal.x} y2={knobLocal.y} stroke="#2563eb" strokeWidth={1.6} />
+          <circle cx={knobLocal.x} cy={knobLocal.y} r={8} fill="#fff" stroke="#2563eb" strokeWidth={2} />
+          {canInteract ? (
+            <>
+              <path
+                d={`M ${-R - 10} ${baseH} L ${-R - 10} 0 L ${-R} 0 A ${R} ${R} 0 0 1 ${R} 0 L ${R + 10} 0 L ${R + 10} ${baseH} Z`}
+                fill="transparent"
+                style={hit}
+                className="touch-none cursor-grab"
+                onPointerDown={onBodyPointerDown}
+              />
+              <circle cx={knobLocal.x} cy={knobLocal.y} r={22} fill="transparent" style={hit} className="touch-none cursor-pointer" onPointerDown={onKnobDown} />
+            </>
+          ) : null}
+        </g>
+        {snapRing ? <circle cx={snapRing.x} cy={snapRing.y} r={9} fill="none" stroke="#2563eb" strokeWidth={2} /> : null}
+      </svg>
+
+      {/* Angle de l'aiguille : toucher pour taper la valeur exacte */}
+      <div
+        className="absolute z-40 -translate-x-1/2 -translate-y-1/2"
+        style={{ left: pillPos.x * scale, top: pillPos.y * scale, pointerEvents: canInteract ? 'auto' : 'none' }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {editing ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              applyDraft();
+            }}
+            className="flex items-center gap-0.5 rounded-full bg-brand-600 px-2 py-1 text-white shadow-md"
+          >
+            <input
+              autoFocus
+              id={`angle-${inst.id}`}
+              inputMode="decimal"
+              aria-label="Angle en degrés"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={applyDraft}
+              className="w-10 bg-transparent text-right type-footnote font-semibold tabular-nums outline-none"
+            />
+            <span className="type-footnote">°</span>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(String(needle).replace('.', ','));
+              setEditing(true);
+            }}
+            className="rounded-full bg-brand-600 px-2.5 py-1 type-footnote font-semibold tabular-nums text-white shadow-md"
+            aria-label={`Angle ${fmt(needle)} : toucher pour taper la valeur`}
+          >
+            {fmt(needle)}
+          </button>
+        )}
+      </div>
+
+      {canInteract ? (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          className="absolute z-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500 p-1 text-white shadow"
+          style={{ left: removeAt.x * scale, top: removeAt.y * scale }}
+          aria-label="Retirer le rapporteur"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      ) : null}
+      <AnglePill inst={{ x: inst.x, y: inst.y - R - 20 }} scale={scale} angle={angle} />
+    </>
+  );
+};
+
 const GeometryInstruments = ({
   instruments = [],
   scale,
@@ -819,6 +1089,21 @@ const GeometryInstruments = ({
               onRemove={remove}
               layerRef={layerRef}
               onDrawPointerDown={onDrawPointerDown}
+            />
+          );
+        }
+        if (inst.type === 'protractor') {
+          return (
+            <Protractor
+              key={inst.id}
+              inst={inst}
+              scale={scale}
+              tool={tool}
+              onUpdate={update}
+              onRemove={remove}
+              layerRef={layerRef}
+              onDrawPointerDown={onDrawPointerDown}
+              strokes={strokes}
             />
           );
         }

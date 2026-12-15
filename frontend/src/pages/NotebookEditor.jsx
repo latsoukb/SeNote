@@ -24,7 +24,7 @@ import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { getNotebookSections } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
-import { createCompass, createRuler, createSetSquare } from '../lib/instrumentSnap';
+import { createCompass, createProtractor, createRuler, createSetSquare } from '../lib/instrumentSnap';
 import { clampPan, focalPan } from '../lib/inkEngine';
 import {
   colorForTool,
@@ -388,7 +388,9 @@ const NotebookEditor = () => {
         ? createSetSquare(sizeCm) // équerre : sizeCm = variante ('45' ou '30-60')
         : kind === 'compass'
           ? createCompass()
-          : createRuler(sizeCm);
+          : kind === 'protractor'
+            ? createProtractor()
+            : createRuler(sizeCm);
     handlePageUpdate(currentPage.id, { instruments: [...existing, inst] });
     setTool('pen');
   };

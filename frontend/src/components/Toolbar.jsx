@@ -25,6 +25,7 @@ const INSTRUMENTS = [
   { kind: 'setSquare', size: '45', label: 'Équerre 45°' },
   { kind: 'setSquare', size: '30-60', label: 'Équerre 30°/60°' },
   { kind: 'compass', size: null, label: 'Compas' },
+  { kind: 'protractor', size: null, label: 'Rapporteur' },
 ];
 
 /** La zone des favoris garde toujours la place de 6 éléments de 44 px. */

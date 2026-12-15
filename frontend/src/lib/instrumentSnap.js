@@ -185,6 +185,35 @@ export const stickSetSquareToRuler = (sq, pose, ruler) => {
   };
 };
 
+/* ── Rapporteur (géométrie, spec section 4) ─────────────────────────── */
+
+export const PROTRACTOR_RADIUS = cmToPx(5); // 10 cm de diamètre
+
+/** Direction (page) d'un angle du rapporteur : 0° le long de la base, 90° vers le haut de l'instrument. */
+export const protractorDirection = (pr, deg) => {
+  const r = ((pr.rotation || 0) * Math.PI) / 180;
+  const t = (deg * Math.PI) / 180;
+  const u = { x: Math.cos(r), y: Math.sin(r) };
+  const w = { x: Math.sin(r), y: -Math.cos(r) };
+  return { x: u.x * Math.cos(t) + w.x * Math.sin(t), y: u.y * Math.cos(t) + w.y * Math.sin(t) };
+};
+
+/** L'aiguille : du centre jusqu'au-delà du bord, le stylo s'y accroche pour tracer le second côté. */
+export const protractorNeedleSegment = (pr) => {
+  const d = protractorDirection(pr, pr.needle ?? 60);
+  const len = PROTRACTOR_RADIUS + cmToPx(4);
+  return { a: { x: pr.x, y: pr.y }, b: { x: pr.x + d.x * len, y: pr.y + d.y * len } };
+};
+
+export const createProtractor = (cx = 450, cy = 700) => ({
+  id: makeId('inst'),
+  type: 'protractor',
+  x: cx,
+  y: cy,
+  rotation: 0,
+  needle: 60,
+});
+
 const edgeKey = (hit) => (hit.leg ? `${hit.leg}-${hit.edge}` : hit.edge);
 
 export const snapToInstruments = (pos, instruments, threshold = 30) => {
@@ -206,6 +235,19 @@ export const snapToInstruments = (pos, instruments, threshold = 30) => {
   const sq = instruments?.find((i) => i.type === 'setSquare');
   if (sq) {
     for (const hit of projectOnSetSquare(pos, sq, threshold)) {
+      const d = Math.hypot(pos.x - hit.x, pos.y - hit.y);
+      if (d < bestD) {
+        best = hit;
+        bestD = d;
+      }
+    }
+  }
+
+  const pr = instruments?.find((i) => i.type === 'protractor');
+  if (pr) {
+    const { a, b } = protractorNeedleSegment(pr);
+    const hit = projectOnEdge(pos, a, b, threshold, { leg: 'needle' });
+    if (hit) {
       const d = Math.hypot(pos.x - hit.x, pos.y - hit.y);
       if (d < bestD) {
         best = hit;
