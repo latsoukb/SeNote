@@ -14,10 +14,18 @@ import {
 } from '../lib/pageCurl';
 import PageSheet from './PageSheet';
 import { MAX_ZOOM } from './NoteCanvas';
-import { clampDezoomOffset } from '../lib/zoomRange';
-import { useMarginZoom } from '../lib/useMarginZoom';
+import { clampDezoomOffset, pinchDistance, scaleAbout, sceneOffsetLimits, wheelZoomFactor } from '../lib/zoomRange';
+import { isPenSessionActive } from '../lib/pointerInput';
 
 const RATIO = PAGE_H / PAGE_W;
+const NO_PAN = { x: 0, y: 0 };
+const clampZoom = (z, min) => Math.min(MAX_ZOOM, Math.max(min, z));
+const midpoint = (touches) => ({
+  x: (touches[0].clientX + touches[1].clientX) / 2,
+  y: (touches[0].clientY + touches[1].clientY) / 2,
+});
+/** Résolution maximale d'un aperçu de page (px) : zoomée, la tourne reste légère en mémoire. */
+const SNAPSHOT_MAX = 1400;
 const PADDING = 8;
 /** Mouvement minimal du doigt avant de considérer que c'est un geste (px). */
 const SLOP = 10;
@@ -53,8 +61,8 @@ const PageSnapshot = ({ page, width, height, verso = false, className = '' }) =>
   return (
     <canvas
       ref={ref}
-      width={Math.round(width)}
-      height={Math.round(height)}
+      width={Math.round(width * Math.min(1, SNAPSHOT_MAX / Math.max(1, width)))}
+      height={Math.round(height * Math.min(1, SNAPSHOT_MAX / Math.max(1, width)))}
       className={`block bg-white ${className}`}
       style={{ width, height }}
     />
@@ -130,11 +138,16 @@ const NativeSinglePageView = ({
   const touchesRef = useRef(new Set());
 
   const horizontal = turnDirection !== 'vertical';
-  const zoomed = writeZoom > 1.01;
-  // Dézoom (ticket .scratch/dezoom) : la page rapetisse, centrée sur fond neutre,
-  // et le doigt la déplace ; `writePan` est alors son décalage depuis le centre.
-  const dezoomed = writeZoom < 0.995;
-  const dz = Math.min(1, writeZoom);
+  // Zoom de toute la scène (ticket .scratch/zoom-scene) : la feuille elle-même
+  // grandit ou rapetisse autour de sa place à 100 %, avec le fond autour.
+  // `writePan` est, à tout zoom, son décalage depuis cette place.
+  // Pendant un pincement, la mise en page reste figée (`frozen`) et la scène est
+  // agrandie comme une image (caméra) ; au relâcher, elle est redessinée nette.
+  const [frozen, setFrozen] = useState(null); // { zoom, offset } pendant un pincement
+  const cameraRef = useRef(null);
+  const layoutZoom = frozen ? frozen.zoom : writeZoom;
+  // Hors de 100 % : le doigt déplace la feuille ; à 100 % : il tourne la page.
+  const free = Math.abs(layoutZoom - 1) > 0.005;
 
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -149,19 +162,26 @@ const NativeSinglePageView = ({
   // Au zoom par défaut, la page entière tient dans l'écran.
   const fullW = Math.max(0, Math.min(stage.w - PADDING * 2, (stage.h - PADDING * 2) / RATIO));
   const fullH = fullW * RATIO;
-  const pageW = fullW * dz;
-  const pageH = pageW * RATIO;
-  // Dézoomée : centrée dans la place de la page entière, puis décalée au doigt,
-  // sans jamais sortir de l'écran.
-  const baseLeft = (stage.w - pageW) / 2;
-  const baseTop = PADDING + (fullH - pageH) / 2;
-  const offsetLimits = {
-    minX: PADDING - baseLeft,
-    maxX: stage.w - PADDING - pageW - baseLeft,
-    minY: PADDING - baseTop,
-    maxY: stage.h - PADDING - pageH - baseTop,
+  const geometryAt = (z) => {
+    const w = fullW * z;
+    const h = w * RATIO;
+    const bl = (stage.w - w) / 2;
+    const bt = PADDING + (fullH - h) / 2;
+    return {
+      pageW: w,
+      pageH: h,
+      baseLeft: bl,
+      baseTop: bt,
+      limits: sceneOffsetLimits({ stageW: stage.w, stageH: stage.h, pageW: w, pageH: h, baseLeft: bl, baseTop: bt, zoom: z }),
+    };
   };
-  const offset = dezoomed ? clampDezoomOffset(writePan || { x: 0, y: 0 }, offsetLimits).offset : { x: 0, y: 0 };
+  const { pageW, pageH, baseLeft, baseTop, limits: offsetLimits } = geometryAt(layoutZoom);
+  // Centrée à sa place, puis décalée au doigt dans les bornes (fond découvert limité).
+  const offset = frozen
+    ? frozen.offset
+    : free
+      ? clampDezoomOffset(writePan || { x: 0, y: 0 }, offsetLimits).offset
+      : { x: 0, y: 0 };
   const pageLeft = baseLeft + offset.x;
   const pageTop = baseTop + offset.y;
   const LW = horizontal ? pageW : pageH;
@@ -285,11 +305,13 @@ const NativeSinglePageView = ({
           } else {
             onTurnPage(pageIndex - 1);
           }
+          // Zoomée : la nouvelle page s'ouvre sur le bord par lequel on arrive, pas au centre.
+          if (entryOffsetRef.current) onWritePanChange?.(entryOffsetRef.current(t.mode));
         },
       };
       runSpring();
     },
-    [paint, runSpring, pageIndex, pageCount, onAutoAddPage, onTurnPage]
+    [paint, runSpring, pageIndex, pageCount, onAutoAddPage, onTurnPage, onWritePanChange]
   );
 
   /** Commence un pli : G est le point saisi (page à plat), P sa position. */
@@ -355,9 +377,9 @@ const NativeSinglePageView = ({
 
   const onPointerMove = (e) => {
     const d = dragRef.current;
-    if (!d || d.id !== e.pointerId || zoomed) return; // zoomée : le bord passe par onScrollChain
-    if (dezoomed) {
-      // Le doigt déplace la page ; tiré au-delà du bord, le surplus tourne la page.
+    if (!d || d.id !== e.pointerId || frozen) return;
+    if (free) {
+      // Le doigt déplace la feuille ; tirée au-delà du bord, le surplus tourne la page.
       const raw = { x: d.pan0.x + e.clientX - d.c0.x, y: d.pan0.y + e.clientY - d.c0.y };
       const { offset: next, excess } = clampDezoomOffset(raw, offsetLimits);
       const along = horizontal ? excess.x : excess.y;
@@ -406,7 +428,7 @@ const NativeSinglePageView = ({
     dragRef.current = null;
     const t = turnRef.current;
 
-    if (zoomed || dezoomed) {
+    if (free) {
       const pulled = overshootRef.current;
       overshootRef.current = 0;
       if (!t || pulled === 0) return;
@@ -455,23 +477,128 @@ const NativeSinglePageView = ({
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
-  // Pincement dans les marges (la page dézoomée laisse du fond neutre autour).
-  useMarginZoom(stageRef, {
-    zoom: writeZoom,
-    minZoom,
-    maxZoom: MAX_ZOOM,
-    onZoom: (z) => {
-      onWriteZoomChange?.(z);
-      if (z > 1) onWritePanChange?.({ x: 0, y: 0 });
-    },
-  });
+  /** Zoomée (> 100 %), après une tourne : décalage qui montre le bord d'entrée de la nouvelle page. */
+  const entryOffsetRef = useRef(null);
+  entryOffsetRef.current =
+    layoutZoom > 1.005
+      ? (turnMode) => {
+          const L = offsetLimits;
+          const next = turnMode === 'next';
+          return horizontal
+            ? { x: next ? L.maxX : L.minX, y: offset.y }
+            : { x: offset.x, y: next ? L.maxY : L.minY };
+        }
+      : null;
 
-  // Après un zoom ou un changement de taille, la page dézoomée reste dans l'écran.
+  /* ── Pincement et Ctrl + molette : toute la scène (feuille et fond) ── */
+  const sceneRef = useRef(null);
+  sceneRef.current = { writeZoom, offset, minZoom, geometryAt, pageLeft, pageTop, onWriteZoomChange, onWritePanChange };
+
   useEffect(() => {
-    if (!dezoomed || !onWritePanChange) return;
+    const el = stageRef.current;
+    if (!el) return undefined;
+    let pinch = null;
+    const onInstrument = (t) => Boolean(t?.target?.closest?.('[data-instrument]'));
+    const stagePoint = (cx, cy) => {
+      const r = el.getBoundingClientRect();
+      return { x: cx - r.left, y: cy - r.top };
+    };
+    /** Coin de la feuille et zoom → décalage depuis sa place à ce zoom. */
+    const offsetFor = (z, left, top) => {
+      const g = sceneRef.current.geometryAt(z);
+      return { x: left - g.baseLeft, y: top - g.baseTop };
+    };
+
+    const start = (e) => {
+      if (e.touches.length !== 2) return;
+      if ([...e.touches].some(onInstrument) || isPenSessionActive()) return;
+      const sc = sceneRef.current;
+      if (!sc.onWriteZoomChange) return;
+      const f0 = stagePoint(midpoint(e.touches).x, midpoint(e.touches).y);
+      pinch = {
+        z0: sc.writeZoom,
+        left0: sc.pageLeft,
+        top0: sc.pageTop,
+        f0,
+        f: f0,
+        dist0: Math.max(1, pinchDistance(e.touches)),
+        z: sc.writeZoom,
+      };
+      setFrozen({ zoom: sc.writeZoom, offset: { ...sc.offset } });
+    };
+    const move = (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const sc = sceneRef.current;
+      const z = clampZoom((pinch.z0 * pinchDistance(e.touches)) / pinch.dist0, sc.minZoom);
+      const m = midpoint(e.touches);
+      pinch.f = stagePoint(m.x, m.y);
+      pinch.z = z;
+      const s = z / pinch.z0;
+      // p ↦ f + (p − f0)·s : les doigts gardent le même point de la feuille, et la déplacent.
+      const cam = cameraRef.current;
+      if (cam) {
+        cam.style.transform = `translate(${pinch.f.x - pinch.f0.x * s}px, ${pinch.f.y - pinch.f0.y * s}px) scale(${s})`;
+      }
+      if (Math.abs(z - sc.writeZoom) > 0.001) sc.onWriteZoomChange(z); // la pastille suit
+    };
+    const end = (e) => {
+      if (!pinch || e.touches.length >= 2) return;
+      const p = pinch;
+      pinch = null;
+      const s = p.z / p.z0;
+      const left = p.f.x + (p.left0 - p.f0.x) * s;
+      const top = p.f.y + (p.top0 - p.f0.y) * s;
+      const sc = sceneRef.current;
+      setFrozen(null);
+      sc.onWriteZoomChange?.(p.z);
+      sc.onWritePanChange?.(offsetFor(p.z, left, top));
+    };
+    const wheel = (e) => {
+      const sc = sceneRef.current;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!sc.onWriteZoomChange) return;
+        const z = clampZoom(sc.writeZoom * wheelZoomFactor(e), sc.minZoom);
+        const f = stagePoint(e.clientX, e.clientY);
+        const r = z / sc.writeZoom;
+        sc.onWriteZoomChange(z);
+        sc.onWritePanChange?.(offsetFor(z, scaleAbout(sc.pageLeft, f.x, r), scaleAbout(sc.pageTop, f.y, r)));
+        return;
+      }
+      if (Math.abs(sc.writeZoom - 1) <= 0.005) return;
+      // Molette ou pavé tactile : on se déplace sur la feuille.
+      e.preventDefault();
+      e.stopPropagation();
+      sc.onWritePanChange?.({ x: sc.offset.x - e.deltaX, y: sc.offset.y - e.deltaY });
+    };
+
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end, { passive: true });
+    el.addEventListener('touchcancel', end, { passive: true });
+    el.addEventListener('wheel', wheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+      el.removeEventListener('wheel', wheel, { capture: true });
+    };
+  }, []);
+
+  // Fin du pincement : la mise en page nette remplace l'image agrandie, sans clignotement.
+  useLayoutEffect(() => {
+    if (!frozen && cameraRef.current) cameraRef.current.style.transform = '';
+  }, [frozen]);
+
+  // Après un zoom ou un changement de taille, la feuille reste dans ses bornes.
+  useEffect(() => {
+    if (frozen || !onWritePanChange) return;
     const p = writePan || { x: 0, y: 0 };
     if (p.x !== offset.x || p.y !== offset.y) onWritePanChange({ x: offset.x, y: offset.y });
-  }, [dezoomed, writePan, offset.x, offset.y, onWritePanChange]);
+  }, [frozen, writePan, offset.x, offset.y, onWritePanChange]);
 
   if (!page) {
     return (
@@ -502,6 +629,8 @@ const NativeSinglePageView = ({
       >
         {pageW > 0 ? (
           <>
+            {/* Caméra : pendant un pincement, toute la scène est agrandie d'un bloc. */}
+            <div ref={cameraRef} className="absolute inset-0" style={{ transformOrigin: '0 0' }}>
             {/* Page suivante, sous la page qui tourne. */}
             {mode === 'next' ? (
               <div aria-hidden="true" className="absolute shadow-[0_2px_10px_rgb(0_0_0/0.18)]" style={box}>
@@ -525,17 +654,15 @@ const NativeSinglePageView = ({
                 onChange={(patch) => onPageUpdate(page.id, patch)}
                 pushUndo={(snap) => pushUndo(page.id, snap)}
                 isActive
-                writeZoom={writeZoom}
-                minZoom={minZoom}
-                writePan={writePan}
-                onWritePanChange={onWritePanChange}
-                onWriteZoomChange={onWriteZoomChange}
+                // La vue agrandit la feuille elle-même : PageSheet la remplit, sans zoom interne.
+                writeZoom={1}
+                writePan={NO_PAN}
+                paperZoom={layoutZoom}
                 stylusOnly={stylusOnly}
                 pageSyncRevision={pageSyncRevision}
                 scrollDirection={horizontal ? 'horizontal' : 'vertical'}
                 onPenActiveChange={setPenLock}
                 penLock={penLock}
-                onScrollChain={handleScrollChain}
               />
             </div>
 
@@ -562,6 +689,8 @@ const NativeSinglePageView = ({
                 <PageSnapshot page={turningPage} width={pageW} height={pageH} verso />
               </div>
             ) : null}
+
+            </div>
 
             <canvas
               ref={fxRef}

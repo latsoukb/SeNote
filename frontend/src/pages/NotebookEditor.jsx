@@ -387,6 +387,14 @@ const NotebookEditor = () => {
     const focalX = viewW / 2;
     const focalY = viewH / 2;
     const next = Math.min(MAX_ZOOM, Math.max(minZoom, writeZoom + delta));
+    if (tabletView) {
+      // Zoom de toute la scène : writePan est le décalage de la feuille depuis sa place ;
+      // zoomer autour de cette place le met simplement à l'échelle.
+      const r = next / writeZoom;
+      setWriteZoom(next);
+      setWritePan((p) => ({ x: p.x * r, y: p.y * r }));
+      return;
+    }
     if (next <= 1) {
       setWriteZoom(next);
       setWritePan({ x: 0, y: 0 });

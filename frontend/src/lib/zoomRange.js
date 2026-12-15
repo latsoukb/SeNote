@@ -34,3 +34,28 @@ export const clampDezoomOffset = (offset, { minX, maxX, minY, maxY }) => {
 /** Pincement à deux doigts posés hors des pages (marges sur fond neutre). */
 export const pinchDistance = (touches) =>
   Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
+
+/* ── Zoom de toute la scène (ticket .scratch/zoom-scene) ── */
+
+/** Marge de fond autour de la feuille : 8 px jusqu'à 100 %, puis jusqu'à 24 px quand on zoome. */
+export const sceneMargin = (zoom) => (zoom <= 1 ? 8 : 8 + 16 * Math.min(1, (zoom - 1) / 0.25));
+
+/**
+ * Bornes du décalage d'une feuille par rapport à sa position de base (coin
+ * haut-gauche `baseLeft`, `baseTop`). Plus petite que l'écran sur un axe : elle
+ * reste dans l'écran ; plus grande : on peut découvrir la marge de fond, pas plus.
+ */
+export const sceneOffsetLimits = ({ stageW, stageH, pageW, pageH, baseLeft, baseTop, zoom }) => {
+  const m = sceneMargin(zoom);
+  const axis = (S, P, base) => {
+    const a = m - base;
+    const b = S - m - P - base;
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+  const [minX, maxX] = axis(stageW, pageW, baseLeft);
+  const [minY, maxY] = axis(stageH, pageH, baseTop);
+  return { minX, maxX, minY, maxY };
+};
+
+/** Agrandissement de rapport `ratio` autour du point `focal` : nouvelle position d'un point `p`. */
+export const scaleAbout = (p, focal, ratio) => focal + (p - focal) * ratio;

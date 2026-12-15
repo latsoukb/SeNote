@@ -68,6 +68,8 @@ const PageSheet = ({
   onScrollChain,
   /** Zoom minimum (sous 1 : dézoom, la vue parente rapetisse la page). */
   minZoom = 1,
+  /** Zoom de toute la scène (tablette) : la vue agrandit la feuille elle-même ; ici, le grain du papier suit. */
+  paperZoom,
 }) => {
   const pointerLayerRef = useRef(null);
   const livePathRef = useRef(null);
@@ -999,7 +1001,7 @@ const PageSheet = ({
   const effectiveZoom = isActive ? Math.max(1, writeZoom) : 1;
   const paperZoomStyle =
     bg.type === 'css' && !page?.pdfBackground
-      ? getPaperZoomStyle(page?.template, effectiveZoom)
+      ? getPaperZoomStyle(page?.template, paperZoom ?? effectiveZoom)
       : undefined;
   const baseH = displayHeight;
   const contentW = layoutWidth * effectiveZoom;
