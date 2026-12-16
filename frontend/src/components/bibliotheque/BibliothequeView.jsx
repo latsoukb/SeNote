@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ClipboardList,
   FileText,
+  Columns2,
   FolderInput,
   GraduationCap,
   RefreshCw,
@@ -17,6 +18,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useNotes } from '../../context/NotesContext';
 import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
+import { useSplit } from '../../context/SplitContext';
+import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import { useSenia } from '../../context/SeniaContext';
 import { LEVELS, levelInfo } from '../../lib/senia/storage';
 import {
@@ -204,8 +207,10 @@ const PositionPicker = ({ doc, pages, where, onWhere, afterPageId, onAfterPage, 
 const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const navigate = useNavigate();
   const { notebooks, folders, importPdfNotebook, updateNotebookMeta, insertPdfSection } = useNotes();
-  const { updateNotebookSession } = useOpenNotebooks();
+  const { updateNotebookSession, openIds } = useOpenNotebooks();
+  const { openReference } = useSplit();
   const [mode, setMode] = useState('new');
+  // Pour « Lire à côté » : le cahier ouvert en dernier, sinon le plus récent.
   const [notebookId, setNotebookId] = useState(null);
   const [step, setStep] = useState(null); // { phase, progress } pendant le téléchargement
   const [where, setWhere] = useState('end'); // start | end | after : place dans un cahier existant
@@ -219,7 +224,8 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const targetNotebook = notebooks.find((n) => n.id === notebookId) || null;
   const targetPages = targetNotebook ? flattenPages(getNotebookSections(targetNotebook)) : [];
   const positionReady = where !== 'after' || (afterPageId && targetPages.some((p) => p.id === afterPageId));
-  const canDownload = !busy && (mode === 'new' || (Boolean(notebookId) && positionReady));
+  const canDownload =
+    !busy && (mode === 'new' || (Boolean(notebookId) && (mode === 'split' || positionReady)));
   const folder = folderForSubject(folders, matiere);
 
   const run = async () => {
@@ -227,6 +233,17 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
     runningRef.current = true;
     setStep({ phase: 'download', progress: 0 });
     try {
+      if (mode === 'split') {
+        // Lecture de référence : le document n'entre dans aucun cahier et rien n'est enregistré.
+        const target = notebooks.find((n) => n.id === notebookId);
+        if (!target) throw new Error('Choisis un cahier');
+        const ref = await loadReferenceDoc(doc, setStep);
+        openReference(doc, ref.pages);
+        toast.success('Document ouvert à côté du cahier', { description: `« ${doc.titre} » · ${target.title}` });
+        onOpenChange(false);
+        navigate(`/notebook/${notebookId}`);
+        return;
+      }
       const refs = await downloadDocumentPages(doc, setStep);
       if (refs.sourceDropped) toast.warning(SOURCE_DROPPED_MESSAGE);
       const origine = originOf(doc);
@@ -290,7 +307,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
           <>
             <ActionButton onClick={() => onOpenChange(false)}>Annuler</ActionButton>
             <ActionButton variant="primary" onClick={run} disabled={!canDownload}>
-              Télécharger dans mes cahiers
+              {mode === 'split' ? 'Ouvrir à côté du cahier' : 'Télécharger dans mes cahiers'}
             </ActionButton>
           </>
         )
@@ -308,10 +325,11 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       </dl>
 
       <p className="mb-2 type-footnote font-semibold text-ui-label-2">Où le mettre ?</p>
-      <div role="radiogroup" aria-label="Destination" className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-ui-fill/15 p-1">
+      <div role="radiogroup" aria-label="Destination" className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-ui-fill/15 p-1">
         {[
           { id: 'new', label: 'Nouveau cahier', icon: BookPlus },
           { id: 'append', label: 'Cahier existant', icon: FolderInput },
+          { id: 'split', label: 'Lire à côté', icon: Columns2 },
         ].map((o) => (
           <button
             key={o.id}
@@ -319,7 +337,14 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
             role="radio"
             aria-checked={mode === o.id}
             disabled={busy}
-            onClick={() => setMode(o.id)}
+            onClick={() => {
+              setMode(o.id);
+              // Pour lire à côté, on propose d'abord le cahier ouvert en dernier.
+              if (o.id === 'split' && !notebookId) {
+                const lastOpen = [...(openIds || [])].reverse().find((id) => notebooks.some((n) => n.id === id));
+                setNotebookId(lastOpen || sorted[0]?.id || null);
+              }
+            }}
             className={cn(
               'flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
               mode === o.id ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
@@ -341,7 +366,9 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       ) : (
         <>
           <p className="mb-2 type-callout text-ui-label-2">
-            Les pages s’ajoutent dans un nouvel intercalaire « {doc.titre} ». Choisis le cahier, puis l’endroit.
+            {mode === 'split'
+              ? 'Le document s’ouvre à côté du cahier choisi, en lecture seule : il n’est pas ajouté au cahier.'
+              : `Les pages s’ajoutent dans un nouvel intercalaire « ${doc.titre} ». Choisis le cahier, puis l’endroit.`}
           </p>
           <ul role="radiogroup" aria-label="Cahier" className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
             {sorted.map((nb) => (
@@ -366,7 +393,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
               </li>
             ))}
           </ul>
-          {targetNotebook ? (
+          {targetNotebook && mode === 'append' ? (
             <PositionPicker
               doc={doc}
               pages={targetPages}

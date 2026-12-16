@@ -2,7 +2,7 @@ import { parsePdfArrayBuffer, prepareImportedBackgrounds } from '../pdfImport';
 import { documentUrl } from './catalogue';
 
 /** Téléchargement avec progression (0 à 1). */
-const fetchWithProgress = async (url, onProgress) => {
+export const fetchWithProgress = async (url, onProgress) => {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Téléchargement impossible (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;

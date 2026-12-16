@@ -14,6 +14,9 @@ import EditorBars from '../components/editor/EditorBars';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
+import SplitLayout from '../components/split/SplitLayout';
+import SplitPicker from '../components/split/SplitPicker';
+import { useSplit } from '../context/SplitContext';
 import SeniaPanel from '../components/senia/SeniaPanel';
 import { snapshotPage } from '../lib/senia/pageSnapshot';
 import { useSeniaEnabled } from '../lib/senia/access';
@@ -84,6 +87,8 @@ const NotebookEditor = () => {
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const [seniaOpen, setSeniaOpen] = useState(false);
+  const [splitPickerOpen, setSplitPickerOpen] = useState(false);
+  const { reference: splitReference } = useSplit();
   const seniaEnabled = useSeniaEnabled();
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [barsHeight, setBarsHeight] = useState(0);
@@ -517,6 +522,8 @@ const NotebookEditor = () => {
             onOpenSettings={openSettings}
             seniaOpen={seniaOpen}
             onToggleSenia={seniaEnabled ? () => setSeniaOpen((v) => !v) : undefined}
+            splitOpen={Boolean(splitReference)}
+            onSplit={() => setSplitPickerOpen(true)}
           />
         </div>
 
@@ -544,6 +551,7 @@ const NotebookEditor = () => {
           onDelete={handleDeletePage}
         />
 
+        <SplitLayout topInset={barsHeight}>
         <div ref={viewAreaRef} className="relative flex-1 flex flex-col min-w-0 min-h-0">
           {tabletView ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
@@ -606,7 +614,10 @@ const NotebookEditor = () => {
           )}
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
         </div>
+        </SplitLayout>
       </div>
+
+      <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} />
 
       <PageTemplateSheet
         open={addPageOpen}

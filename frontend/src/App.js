@@ -7,6 +7,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { NotesProvider } from './context/NotesContext';
 import { OpenNotebooksProvider } from './context/OpenNotebooksContext';
+import { SplitProvider } from './context/SplitContext';
 import { StudentClassProvider } from './context/StudentClassContext';
 import { SeniaProvider } from './context/SeniaContext';
 import Library from './pages/Library';
@@ -56,6 +57,7 @@ function App() {
           <NotesProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
+            <SplitProvider>
             <StudentClassProvider>
             <SeniaProvider>
               <div className="App bg-slate-50 dark:bg-chrome-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
@@ -64,6 +66,7 @@ function App() {
               </div>
             </SeniaProvider>
             </StudentClassProvider>
+            </SplitProvider>
             </OpenNotebooksProvider>
           </NotesProvider>
         </SettingsProvider>

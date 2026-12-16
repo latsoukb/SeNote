@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Columns2,
   Download,
   FileStack,
   Hash,
@@ -96,6 +97,8 @@ const EditorBars = ({
   onOpenSettings,
   seniaOpen,
   onToggleSenia,
+  splitOpen,
+  onSplit,
 }) => {
   const addPageLongPress = useLongPress(onAddPageOptions);
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -126,6 +129,14 @@ const EditorBars = ({
         onClick={onAddPage}
         {...addPageLongPress}
       />
+      {onSplit ? (
+        <IconButton
+          icon={Columns2}
+          label="Un document à côté du cahier (Split)"
+          active={splitOpen}
+          onClick={onSplit}
+        />
+      ) : null}
       {onToggleSenia ? (
         <IconButton
           icon={MessageCircleQuestion}
