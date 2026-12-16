@@ -80,3 +80,6 @@ agenthub/agents/youtube/db
 memory/test_credentials.md
 # Copies en double créées par le Finder ou iCloud (« fichier 2.md ») : jamais suivies
 * 2.*
+
+# Carte graphify (générée localement)
+graphify-out/
