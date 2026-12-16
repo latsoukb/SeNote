@@ -4,7 +4,6 @@ import {
   Download,
   FileStack,
   Hash,
-  House,
   LayoutGrid,
   MessageCircleQuestion,
   MoreHorizontal,
@@ -83,7 +82,6 @@ const EditorBars = ({
   pageIndex,
   pageCount,
   sectionTitle,
-  onBack,
   pagesOpen,
   onTogglePages,
   tools,
@@ -105,8 +103,7 @@ const EditorBars = ({
 
   const nav = (
     <div className="flex min-w-0 shrink items-center gap-0.5">
-      {/* Maison : retour à la bibliothèque ; grille : panneau des pages. Deux formes bien distinctes. */}
-      <IconButton icon={House} label="Bibliothèque" onClick={onBack} />
+      {/* Le bouton Accueil est unique : il vit dans la barre des onglets, pas ici. */}
       <IconButton icon={LayoutGrid} label="Pages" active={pagesOpen} onClick={onTogglePages} />
       <NotebookTitle
         key={title}

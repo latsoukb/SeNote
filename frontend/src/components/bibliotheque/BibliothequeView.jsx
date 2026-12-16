@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -217,6 +218,30 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const [afterPageId, setAfterPageId] = useState(null);
   // Un seul téléchargement à la fois : deux appuis rapprochés ne doivent pas créer deux cahiers.
   const runningRef = useRef(false);
+  const reducedMotion = useReducedMotion();
+  const listRef = useRef(null); // titre + liste des cahiers
+  const positionRef = useRef(null); // choix de la place
+
+  // Fait défiler l'intérieur de la fenêtre (jamais la page) jusqu'à une étape, en douceur,
+  // ou d'un coup si l'utilisateur a demandé moins d'animations.
+  const revealStep = (el) => {
+    const box = el?.closest('[data-sheet-body]');
+    if (!box) return;
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 4;
+    box.scrollTo({ top: Math.max(0, top), behavior: reducedMotion ? 'auto' : 'smooth' });
+  };
+  const revealLater = (getEl) => {
+    // Après l'affichage de l'étape (deux images : le contenu est en place).
+    requestAnimationFrame(() => requestAnimationFrame(() => revealStep(getEl())));
+  };
+  useEffect(() => {
+    if (open && mode === 'append') revealLater(() => listRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode]);
+  useEffect(() => {
+    if (open && mode === 'append' && notebookId) revealLater(() => positionRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, notebookId, where]);
 
   if (!doc) return null;
   const busy = Boolean(step);
@@ -227,6 +252,22 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const canDownload =
     !busy && (mode === 'new' || (Boolean(notebookId) && (mode === 'split' || positionReady)));
   const folder = folderForSubject(folders, matiere);
+  const afterNumber = targetPages.findIndex((p) => p.id === afterPageId) + 1;
+  // Le bouton dit où on en est : étape manquante, puis l'action exacte.
+  const actionLabel =
+    mode === 'split'
+      ? 'Ouvrir à côté du cahier'
+      : mode === 'new'
+        ? 'Télécharger dans mes cahiers'
+        : !notebookId
+          ? 'Choisir un cahier'
+          : where === 'start'
+            ? 'Ajouter au début'
+            : where === 'end'
+              ? 'Ajouter à la fin'
+              : afterNumber
+                ? `Ajouter après la page ${afterNumber}`
+                : 'Choisir une page';
 
   const run = async () => {
     if (runningRef.current) return;
@@ -307,7 +348,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
           <>
             <ActionButton onClick={() => onOpenChange(false)}>Annuler</ActionButton>
             <ActionButton variant="primary" onClick={run} disabled={!canDownload}>
-              {mode === 'split' ? 'Ouvrir à côté du cahier' : 'Télécharger dans mes cahiers'}
+              {actionLabel}
             </ActionButton>
           </>
         )
@@ -365,6 +406,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
         <p className="type-callout text-ui-label-2">Aucun cahier pour l’instant : choisis « Nouveau cahier ».</p>
       ) : (
         <>
+          <div ref={listRef} data-step="cahiers" className="scroll-mt-1">
           <p className="mb-2 type-callout text-ui-label-2">
             {mode === 'split'
               ? 'Le document s’ouvre à côté du cahier choisi, en lecture seule : il n’est pas ajouté au cahier.'
@@ -393,7 +435,9 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
               </li>
             ))}
           </ul>
+          </div>
           {targetNotebook && mode === 'append' ? (
+            <div ref={positionRef} data-step="position">
             <PositionPicker
               doc={doc}
               pages={targetPages}
@@ -403,7 +447,10 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
               onAfterPage={setAfterPageId}
               disabled={busy}
             />
+            </div>
           ) : null}
+          {/* Place libre sous la dernière option : le bouton du bas ne la couvre jamais, et chaque étape peut remonter en haut de la fenêtre. */}
+          {mode === 'append' ? <div aria-hidden="true" className="h-[45dvh]" /> : null}
         </>
       )}
     </BottomSheet>

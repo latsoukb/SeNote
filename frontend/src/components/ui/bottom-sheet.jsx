@@ -42,7 +42,7 @@ const BottomSheet = ({
             <Drawer.Description className="sr-only">{title}</Drawer.Description>
           )}
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 pb-4', bodyClassName)}>
+        <div data-sheet-body className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-4', bodyClassName)}>
           {children}
         </div>
         {footer ? (

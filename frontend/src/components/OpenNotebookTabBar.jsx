@@ -8,17 +8,19 @@ import Icon from './ui/icon';
 
 /**
  * Onglets : les cahiers ouverts (voir CONTEXT.md). La rangée n'apparaît qu'à
- * partir de deux cahiers ouverts, dans la même matière que les barres
+ * partir de deux cahiers ouverts (sauf dans l'éditeur, où elle porte l'unique bouton Accueil), dans la même matière que les barres
  * (spec section 3).
  */
-const OpenNotebookTabBar = ({ activeId = null }) => {
+const OpenNotebookTabBar = ({ activeId = null, alwaysShow = false }) => {
   const navigate = useNavigate();
   const { notebooks } = useNotes();
   const { openIds, closeNotebook } = useOpenNotebooks();
 
   // Un cahier = un onglet, même si son identifiant se trouve plusieurs fois dans la liste.
   const openTabs = [...new Set(openIds)].filter((id) => notebooks.some((n) => n.id === id));
-  if (openTabs.length < 2) return null;
+  // Dans l'éditeur la barre reste là même avec un seul cahier : c'est la seule place du bouton Accueil.
+  // À l'accueil, un seul onglet ouvert suffit pour qu'on le voie et qu'on le rouvre d'un toucher.
+  if (openTabs.length < 2 && !alwaysShow && !(openTabs.length === 1 && activeId === null)) return null;
 
   const titleFor = (id) => notebooks.find((n) => n.id === id)?.title || 'Cahier';
 
@@ -40,7 +42,7 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
       <button
         type="button"
         onClick={() => navigate('/')}
-        aria-label="Bibliothèque"
+        aria-label="Accueil"
         className={cn(
           'flex h-9 w-11 shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
           activeId === null

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
@@ -47,7 +47,6 @@ import { toast } from 'sonner';
 
 const NotebookEditor = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { settings } = useSettings();
   const {
     getNotebook,
@@ -498,14 +497,13 @@ const NotebookEditor = () => {
       <div className="relative flex flex-1 min-h-0">
         {/* Barres translucides posées par-dessus la page (spec section 3). */}
         <div ref={barsRef} className="absolute inset-x-0 top-0 z-40">
-          <OpenNotebookTabBar activeId={id} />
+          <OpenNotebookTabBar activeId={id} alwaysShow />
           <EditorBars
             title={notebook.title}
             onRename={renameNotebook}
             pageIndex={currentPageIdx}
             pageCount={pages.length}
             sectionTitle={sections.length > 1 ? sectionOfPage(currentPage?.id)?.title : null}
-            onBack={() => navigate('/')}
             pagesOpen={sidebarOpen}
             onTogglePages={() => setSidebarOpen((v) => !v)}
             tools={toolbar}
