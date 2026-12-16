@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../../context/NotesContext';
+import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import { useSenia } from '../../context/SeniaContext';
 import { LEVELS, levelInfo } from '../../lib/senia/storage';
 import {
@@ -29,7 +30,7 @@ import {
 } from '../../lib/bibliotheque/catalogue';
 import { downloadDocumentPages, originOf } from '../../lib/bibliotheque/download';
 import { SOURCE_DROPPED_MESSAGE } from '../../lib/pdfImport';
-import { getNotebookSections } from '../../lib/notebookSections';
+import { flattenPages, getNotebookSections } from '../../lib/notebookSections';
 import { formatRelativeDate } from '../library/LibraryCards';
 import { coverColor, NotebookCover } from '../library/Covers';
 import { LevelPicker } from '../senia/SeniaConversation';
@@ -88,21 +89,142 @@ const InfoRow = ({ label, children }) => (
   </div>
 );
 
+/** « au début », « après la page 4 », « à la fin » */
+const positionPhrase = (where, pages, afterPageId) => {
+  if (where === 'start') return 'au début';
+  if (where === 'after') {
+    const n = pages.findIndex((p) => p.id === afterPageId) + 1;
+    return n ? `après la page ${n}` : 'après une page';
+  }
+  return 'à la fin';
+};
+
+const WHERE_OPTIONS = [
+  { id: 'start', label: 'Au début' },
+  { id: 'after', label: 'Après une page' },
+  { id: 'end', label: 'À la fin' },
+];
+
+/** Une ligne de l'aperçu : une page du cahier, ou le bloc qui va être inséré. */
+const PreviewRow = ({ children, accent = false }) => (
+  <li
+    className={cn(
+      'flex min-h-10 items-center gap-2 rounded-lg px-3 type-footnote',
+      accent
+        ? 'bg-brand-500/15 font-semibold text-brand-700 dark:text-brand-200'
+        : 'bg-ui-fill/10 text-ui-label-2'
+    )}
+  >
+    {children}
+  </li>
+);
+
+/**
+ * Où mettre le document dans un cahier existant : au début, à la fin, ou après une page.
+ * L'aperçu montre la place exacte avant de valider.
+ */
+const PositionPicker = ({ doc, pages, where, onWhere, afterPageId, onAfterPage, disabled }) => {
+  const afterIdx = pages.findIndex((p) => p.id === afterPageId);
+  const rows = [];
+  const block = (
+    <PreviewRow key="new" accent>
+      <Icon icon={FolderInput} size="menu" />
+      Intercalaire « {doc.titre} » · {doc.pages} page{doc.pages > 1 ? 's' : ''}
+    </PreviewRow>
+  );
+  if (where === 'start') {
+    rows.push(block);
+    if (pages[0]) rows.push(<PreviewRow key="p-next">Page 1 du cahier</PreviewRow>);
+  } else if (where === 'end') {
+    if (pages.length) rows.push(<PreviewRow key="p-prev">Page {pages.length} du cahier (la dernière)</PreviewRow>);
+    rows.push(block);
+  } else if (afterIdx >= 0) {
+    rows.push(<PreviewRow key="p-prev">Page {afterIdx + 1} du cahier</PreviewRow>);
+    rows.push(block);
+    if (pages[afterIdx + 1]) rows.push(<PreviewRow key="p-next">Page {afterIdx + 2} du cahier</PreviewRow>);
+  }
+
+  return (
+    <div className="mt-5">
+      <p className="mb-2 type-footnote font-semibold text-ui-label-2">À quelle place ?</p>
+      <div role="radiogroup" aria-label="Place dans le cahier" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-ui-fill/15 p-1">
+        {WHERE_OPTIONS.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={where === o.id}
+            disabled={disabled}
+            onClick={() => onWhere(o.id)}
+            className={cn(
+              'flex min-h-11 items-center justify-center rounded-xl px-2 text-center type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+              where === o.id ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+
+      {where === 'after' ? (
+        <div role="radiogroup" aria-label="Page précédente" className="thin-scroll mb-3 flex gap-2 overflow-x-auto pb-1">
+          {pages.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={afterPageId === p.id}
+              disabled={disabled}
+              onClick={() => onAfterPage(p.id)}
+              className={cn(chipClass(afterPageId === p.id), 'min-w-11 justify-center tabular-nums')}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {where === 'after' && afterIdx < 0 ? (
+        <p className="type-callout text-ui-label-2">Touche le numéro de la page après laquelle insérer le document.</p>
+      ) : (
+        <>
+          <ul aria-label="Aperçu de la place choisie" className="flex flex-col gap-1.5">
+            {rows}
+          </ul>
+          <p className="mt-2 type-footnote text-ui-label-2" role="status">
+            Le document sera inséré {positionPhrase(where, pages, afterPageId)}. Les pages suivantes du cahier sont décalées, aucune n’est perdue.
+          </p>
+        </>
+      )}
+    </div>
+  );
+};
+
 /** Fiche d'un document et téléchargement dans les cahiers (décision 6). */
 const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const navigate = useNavigate();
-  const { notebooks, folders, importPdfNotebook, updateNotebookMeta, addPdfSection } = useNotes();
+  const { notebooks, folders, importPdfNotebook, updateNotebookMeta, insertPdfSection } = useNotes();
+  const { updateNotebookSession } = useOpenNotebooks();
   const [mode, setMode] = useState('new');
   const [notebookId, setNotebookId] = useState(null);
   const [step, setStep] = useState(null); // { phase, progress } pendant le téléchargement
+  const [where, setWhere] = useState('end'); // start | end | after : place dans un cahier existant
+  const [afterPageId, setAfterPageId] = useState(null);
+  // Un seul téléchargement à la fois : deux appuis rapprochés ne doivent pas créer deux cahiers.
+  const runningRef = useRef(false);
 
   if (!doc) return null;
   const busy = Boolean(step);
   const sorted = [...notebooks].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  const canDownload = !busy && (mode === 'new' || Boolean(notebookId));
+  const targetNotebook = notebooks.find((n) => n.id === notebookId) || null;
+  const targetPages = targetNotebook ? flattenPages(getNotebookSections(targetNotebook)) : [];
+  const positionReady = where !== 'after' || (afterPageId && targetPages.some((p) => p.id === afterPageId));
+  const canDownload = !busy && (mode === 'new' || (Boolean(notebookId) && positionReady));
   const folder = folderForSubject(folders, matiere);
 
   const run = async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
     setStep({ phase: 'download', progress: 0 });
     try {
       const refs = await downloadDocumentPages(doc, setStep);
@@ -119,14 +241,19 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       } else {
         const target = notebooks.find((n) => n.id === notebookId);
         if (!target || !getNotebookSections(target).length) throw new Error('Choisis un cahier');
-        addPdfSection(notebookId, doc.titre, refs, { origine });
-        toast.success('Intercalaire ajouté', { description: `« ${doc.titre} » dans ${target.title}` });
+        if (where === 'after' && !targetPages.some((p) => p.id === afterPageId)) throw new Error('Choisis une page');
+        const position = where === 'after' ? { kind: 'after', pageId: afterPageId } : { kind: where };
+        const { firstPageIndex } = insertPdfSection(notebookId, doc.titre, refs, { origine }, position);
+        // Le cahier s'ouvre sur la première page du document ajouté.
+        updateNotebookSession(notebookId, { currentPageIdx: firstPageIndex });
+        toast.success('Intercalaire ajouté', { description: `« ${doc.titre} » ${positionPhrase(where, targetPages, afterPageId)} dans ${target.title}` });
         onOpenChange(false);
         navigate(`/notebook/${notebookId}`);
       }
     } catch (err) {
       toast.error('Téléchargement impossible', { description: err.message });
     } finally {
+      runningRef.current = false;
       setStep(null);
     }
   };
@@ -214,7 +341,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       ) : (
         <>
           <p className="mb-2 type-callout text-ui-label-2">
-            Les pages s’ajoutent à la fin du cahier, dans un nouvel intercalaire « {doc.titre} ».
+            Les pages s’ajoutent dans un nouvel intercalaire « {doc.titre} ». Choisis le cahier, puis l’endroit.
           </p>
           <ul role="radiogroup" aria-label="Cahier" className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
             {sorted.map((nb) => (
@@ -224,7 +351,10 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
                   role="radio"
                   aria-checked={notebookId === nb.id}
                   disabled={busy}
-                  onClick={() => setNotebookId(nb.id)}
+                  onClick={() => {
+                    setNotebookId(nb.id);
+                    setAfterPageId(null);
+                  }}
                   className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 >
                   <span className="w-7 shrink-0">
@@ -236,6 +366,17 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
               </li>
             ))}
           </ul>
+          {targetNotebook ? (
+            <PositionPicker
+              doc={doc}
+              pages={targetPages}
+              where={where}
+              onWhere={setWhere}
+              afterPageId={afterPageId}
+              onAfterPage={setAfterPageId}
+              disabled={busy}
+            />
+          ) : null}
         </>
       )}
     </BottomSheet>

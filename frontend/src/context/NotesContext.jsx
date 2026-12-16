@@ -7,7 +7,8 @@ import {
   newFolder as createFolder,
   newSection as createSection,
 } from '../mock/mock';
-import { ensureNotebookSections, notebookHasContent } from '../lib/notebookSections';
+import { ensureNotebookSections, insertSection, notebookHasContent } from '../lib/notebookSections';
+import { dedupeById, dedupeNotebooks, mergeWorkspaces } from '../lib/workspaceMerge';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, BACKUP_KEY } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
@@ -61,12 +62,16 @@ export const NotesProvider = ({ children }) => {
   const driveTimerRef = useRef(null);
   const driveDebounceRef = useRef(null);
   const workspaceRef = useRef({ folders, notebooks, trash });
+  // État juste après la dernière application d'un espace de travail venu du démarrage.
+  // Tant que l'état vivant lui est identique, l'élève n'a rien changé depuis.
+  const baselineRef = useRef(null);
   const driveSyncInFlightRef = useRef(false);
 
   const applyWorkspace = useCallback((data) => {
     if (!data) return;
-    setFolders((data.folders ?? []).map((f) => ({ ...f, icon: f.icon === 'bag' ? 'bag' : 'folder' })));
-    setNotebooks((data.notebooks ?? []).map(migrateNotebook));
+    // Un identifiant ne désigne qu'une entrée : un doublon (même id) n'apparaît qu'une fois.
+    setFolders(dedupeById(data.folders ?? []).map((f) => ({ ...f, icon: f.icon === 'bag' ? 'bag' : 'folder' })));
+    setNotebooks(dedupeNotebooks((data.notebooks ?? []).map(migrateNotebook)));
     setTrash(data.trash ?? emptyTrash());
   }, []);
 
@@ -85,15 +90,32 @@ export const NotesProvider = ({ children }) => {
         console.warn('Migration des images de pages reportée', e);
       }
       if (cancelled) return;
+      baselineRef.current = null;
       applyWorkspace(local);
       setReady(true);
+
+      /**
+       * Applique un espace de travail venu de Drive ou du serveur. Il a été calculé à partir de
+       * l'état lu au lancement : si l'élève a changé quelque chose depuis (un cahier téléchargé
+       * depuis la Bibliothèque, une annotation), on fusionne au lieu de remplacer, sinon son
+       * travail serait écrasé puis la sauvegarde écrirait l'état écrasé.
+       */
+      const applyIncoming = (incoming) => {
+        const live = workspaceRef.current;
+        const base = baselineRef.current;
+        const untouched =
+          base && live.folders === base.folders && live.notebooks === base.notebooks && live.trash === base.trash;
+        baselineRef.current = null;
+        applyWorkspace(untouched ? incoming : mergeWorkspaces(live, incoming));
+      };
 
       // Sync Drive au démarrage (web + APK)
       try {
         const driveStatus = await getDriveStatus();
         if (driveStatus.connected) {
           const merged = await mergeWithGoogleDrive(local);
-          if (!cancelled) applyWorkspace(merged);
+          // `merged === local` : Drive n'a rien de plus récent, rien à appliquer.
+          if (!cancelled && merged !== local) applyIncoming(merged);
           // Après les cahiers : originaux PDF absents de la tablette (export net).
           restoreMissingPdfSources(merged).catch((e) => console.warn('Originaux Drive non restaurés', e));
         }
@@ -108,7 +130,7 @@ export const NotesProvider = ({ children }) => {
           const hasRemote =
             (remote.notebooks?.length || 0) > 0 || (remote.folders?.length || 0) > 0;
           if (hasRemote) {
-            applyWorkspace({
+            applyIncoming({
               folders: remote.folders ?? [],
               notebooks: (remote.notebooks ?? []).map(migrateNotebook),
               trash: remote.trash ?? emptyTrash(),
@@ -134,7 +156,8 @@ export const NotesProvider = ({ children }) => {
 
   useEffect(() => {
     workspaceRef.current = { folders, notebooks, trash };
-  }, [folders, notebooks, trash]);
+    if (ready && !baselineRef.current) baselineRef.current = workspaceRef.current;
+  }, [folders, notebooks, trash, ready]);
 
   // Ménage des images de pages, une fois par session, après les fusions du démarrage :
   // on ne supprime que ce que ni les cahiers, ni la corbeille, ni la copie de secours n'utilisent.
@@ -584,22 +607,34 @@ export const NotesProvider = ({ children }) => {
     return section;
   }, []);
 
-  /** Nouvel intercalaire fait de pages importées (Bibliothèque : « Ajouter à un cahier existant »). */
-  const addPdfSection = useCallback((notebookId, title, pdfBackgrounds, extra = {}) => {
+  /**
+   * Nouvel intercalaire fait de pages importées (Bibliothèque : « Ajouter à un cahier existant »),
+   * au début, à la fin, ou après une page précise (`position`, voir `insertSection`).
+   * Renvoie le rang de la première page insérée, toutes pages confondues.
+   */
+  const insertPdfSection = useCallback((notebookId, title, pdfBackgrounds, extra = {}, position = { kind: 'end' }) => {
     const section = {
       ...createSection(title || 'Document', 'blank'),
       pages: pdfBackgrounds.map((bg) => createPdfPage(bg)),
       ...extra,
     };
+    // Le rang de la première page insérée se calcule sur l'état courant, pas dans la fonction de mise à jour.
+    const current = workspaceRef.current.notebooks.find((n) => n.id === notebookId);
+    const firstPageIndex = current ? insertSection(migrateNotebook(current).sections, section, position).firstPageIndex : 0;
     setNotebooks((prev) =>
       prev.map((n) =>
         n.id === notebookId
-          ? { ...n, sections: [...n.sections, section], updatedAt: Date.now() }
+          ? { ...n, sections: insertSection(migrateNotebook(n).sections, section, position).sections, updatedAt: Date.now() }
           : n
       )
     );
-    return section;
+    return { section, firstPageIndex };
   }, []);
+
+  const addPdfSection = useCallback(
+    (notebookId, title, pdfBackgrounds, extra = {}) => insertPdfSection(notebookId, title, pdfBackgrounds, extra, { kind: 'end' }).section,
+    [insertPdfSection]
+  );
 
   const updateSection = useCallback((notebookId, sectionId, patch) => {
     setNotebooks((prev) =>
@@ -674,6 +709,7 @@ export const NotesProvider = ({ children }) => {
         setNotebookTemplate,
         addSection,
         addPdfSection,
+        insertPdfSection,
         updateSection,
         deleteSection,
         getNotebook,

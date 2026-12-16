@@ -23,7 +23,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ui/m
  * le compteur vit dans la barre et ne recouvre jamais la page.
  * Un tap rend le titre modifiable sur place.
  */
-const NotebookTitle = ({ title, onRename, pageIndex, pageCount }) => {
+const NotebookTitle = ({ title, onRename, pageIndex, pageCount, sectionTitle }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
 
@@ -63,6 +63,7 @@ const NotebookTitle = ({ title, onRename, pageIndex, pageCount }) => {
       {pageCount ? (
         <span className="truncate type-caption tabular-nums text-ui-label-2" aria-live="polite">
           Page {pageIndex + 1} sur {pageCount}
+          {sectionTitle ? ` · ${sectionTitle}` : ''}
         </span>
       ) : null}
     </button>
@@ -80,6 +81,7 @@ const EditorBars = ({
   onRename,
   pageIndex,
   pageCount,
+  sectionTitle,
   onBack,
   pagesOpen,
   onTogglePages,
@@ -109,6 +111,7 @@ const EditorBars = ({
         onRename={onRename}
         pageIndex={pageIndex}
         pageCount={pageCount}
+        sectionTitle={sectionTitle}
       />
     </div>
   );

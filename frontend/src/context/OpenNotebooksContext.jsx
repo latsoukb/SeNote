@@ -19,7 +19,8 @@ export const OpenNotebooksProvider = ({ children }) => {
   const [openIds, setOpenIds] = useState(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? [...new Set(parsed)] : [];
     } catch {
       return [];
     }

@@ -16,7 +16,8 @@ const OpenNotebookTabBar = ({ activeId = null }) => {
   const { notebooks } = useNotes();
   const { openIds, closeNotebook } = useOpenNotebooks();
 
-  const openTabs = openIds.filter((id) => notebooks.some((n) => n.id === id));
+  // Un cahier = un onglet, même si son identifiant se trouve plusieurs fois dans la liste.
+  const openTabs = [...new Set(openIds)].filter((id) => notebooks.some((n) => n.id === id));
   if (openTabs.length < 2) return null;
 
   const titleFor = (id) => notebooks.find((n) => n.id === id)?.title || 'Cahier';

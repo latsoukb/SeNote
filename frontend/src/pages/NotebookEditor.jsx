@@ -22,7 +22,7 @@ import { notifyUndo } from '../lib/notify';
 import TextPromptDialog from '../components/ui/text-prompt-dialog';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
-import { getNotebookSections } from '../lib/notebookSections';
+import { flattenPages, getNotebookSections, locatePage } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
 import { createCompass, createProtractor, createRuler, createSetSquare } from '../lib/instrumentSnap';
 import { visibleRectOf } from '../components/InstrumentReach';
@@ -134,8 +134,18 @@ const NotebookEditor = () => {
   const scrollToPageRef = useRef(null);
   const sessionLiveRef = useRef({});
 
-  const currentSection = sections[0] || null;
-  const pages = currentSection?.pages || [];
+  // Toutes les pages du cahier, intercalaires à la suite ; chaque page garde son intercalaire.
+  const pages = flattenPages(sections);
+  const lastSection = sections[sections.length - 1] || null;
+  const sectionOfPage = (pageId) => locatePage(sections, pageId)?.section || null;
+  const sectionStarts = {};
+  if (sections.length > 1) {
+    let n = 0;
+    sections.forEach((s) => {
+      if (s.pages.length) sectionStarts[n] = s.title;
+      n += s.pages.length;
+    });
+  }
 
   sessionLiveRef.current = {
     currentPageIdx,
@@ -205,12 +215,12 @@ const NotebookEditor = () => {
 
   const handleAutoAddPage = useCallback(
     (template) => {
-      if (!notebook || !currentSection) return;
+      if (!notebook || !lastSection) return;
       const newIdx = pages.length;
-      addPage(notebook.id, currentSection.id, template);
+      addPage(notebook.id, lastSection.id, template);
       setCurrentPageIdx(newIdx);
     },
-    [addPage, notebook, currentSection, pages.length]
+    [addPage, notebook, lastSection, pages.length]
   );
 
   const currentPage = pages[currentPageIdx] || pages[0];
@@ -289,17 +299,18 @@ const NotebookEditor = () => {
       notebook.pageTemplate ||
       'blank';
 
-    if (!currentSection) return;
+    const here = currentPage ? locatePage(sections, currentPage.id) : null;
+    if (!lastSection || (mode !== 'end' && !here)) return;
 
     let newIdx;
     if (mode === 'end') {
-      addPage(notebook.id, currentSection.id, tpl);
+      addPage(notebook.id, lastSection.id, tpl);
       newIdx = pages.length;
     } else if (mode === 'before') {
-      insertPageAt(notebook.id, currentSection.id, currentPageIdx, tpl);
+      insertPageAt(notebook.id, here.section.id, here.idx, tpl);
       newIdx = currentPageIdx;
     } else {
-      insertPageAt(notebook.id, currentSection.id, currentPageIdx + 1, tpl);
+      insertPageAt(notebook.id, here.section.id, here.idx + 1, tpl);
       newIdx = currentPageIdx + 1;
     }
     setCurrentPageIdx(newIdx);
@@ -311,8 +322,9 @@ const NotebookEditor = () => {
 
   /** Envoie la page à la Corbeille ; « Annuler » la remet à sa place. */
   const handleDeletePage = (page, idx) => {
-    if (!currentSection || pages.length <= 1) return;
-    deletePage(notebook.id, currentSection.id, page.id);
+    const section = sectionOfPage(page.id);
+    if (!section || pages.length <= 1) return;
+    deletePage(notebook.id, section.id, page.id);
     setCurrentPageIdx((cur) => (idx < cur || cur >= pages.length - 1 ? Math.max(0, cur - 1) : cur));
     notifyUndo(`Page ${idx + 1} déplacée vers la Corbeille`, {
       onUndo: () => restorePageFromTrash(`${notebook.id}-${page.id}`),
@@ -321,19 +333,21 @@ const NotebookEditor = () => {
 
   /** « Insérer une page avant / après » depuis le menu d'une miniature. */
   const handleInsertFromPanel = (idx, position) => {
-    if (!currentSection) return;
     const ref = pages[idx];
+    const here = ref ? locatePage(sections, ref.id) : null;
+    if (!here) return;
     const tpl = (isPdfPage(ref) ? 'blank' : ref?.template) || notebook.pageTemplate || 'blank';
     const at = position === 'before' ? idx : idx + 1;
-    insertPageAt(notebook.id, currentSection.id, at, tpl);
+    insertPageAt(notebook.id, here.section.id, position === 'before' ? here.idx : here.idx + 1, tpl);
     setCurrentPageIdx(at);
     setWritePan({ x: 0, y: 0 });
     setTimeout(() => scrollToPageRef.current?.(at), 60);
   };
 
   const handlePageUpdate = (pageId, patch) => {
-    if (!currentSection) return;
-    updatePage(notebook.id, currentSection.id, pageId, patch);
+    const section = sectionOfPage(pageId);
+    if (!section) return;
+    updatePage(notebook.id, section.id, pageId, patch);
   };
 
   const pushUndo = (pageId, snapshot) => {
@@ -485,6 +499,7 @@ const NotebookEditor = () => {
             onRename={renameNotebook}
             pageIndex={currentPageIdx}
             pageCount={pages.length}
+            sectionTitle={sections.length > 1 ? sectionOfPage(currentPage?.id)?.title : null}
             onBack={() => navigate('/')}
             pagesOpen={sidebarOpen}
             onTogglePages={() => setSidebarOpen((v) => !v)}
@@ -521,6 +536,7 @@ const NotebookEditor = () => {
           top={barsHeight}
           wide={wideLayout}
           pages={pages}
+          sectionStarts={sectionStarts}
           currentIndex={currentPageIdx}
           onGo={handleSidebarPage}
           onInsert={handleInsertFromPanel}
@@ -632,8 +648,9 @@ const NotebookEditor = () => {
         }
         selected={pageStyleTarget?.template}
         onSelect={(tpl) => {
-          if (pageStyleTarget && currentSection) {
-            setPageTemplate(notebook.id, currentSection.id, pageStyleTarget.id, tpl);
+          const styleSection = pageStyleTarget ? sectionOfPage(pageStyleTarget.id) : null;
+          if (pageStyleTarget && styleSection) {
+            setPageTemplate(notebook.id, styleSection.id, pageStyleTarget.id, tpl);
           }
           setPageStyleTarget(null);
         }}

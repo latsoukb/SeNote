@@ -97,6 +97,7 @@ const PagesPanel = ({
   top,
   wide,
   pages,
+  sectionStarts = {},
   currentIndex,
   onGo,
   onInsert,
@@ -144,8 +145,13 @@ const PagesPanel = ({
         }`}
       >
         {pages.map((p, idx) => (
+          <React.Fragment key={p.id}>
+            {sectionStarts[idx] ? (
+              <p className="col-span-full min-w-0 truncate border-t border-ui-separator/60 pt-2 type-caption font-semibold text-ui-label-2 first:border-t-0 first:pt-0">
+                {sectionStarts[idx]}
+              </p>
+            ) : null}
           <Thumbnail
-            key={p.id}
             page={p}
             index={idx}
             current={idx === currentIndex}
@@ -155,6 +161,7 @@ const PagesPanel = ({
             onStyle={onStyle}
             onDelete={onDelete}
           />
+          </React.Fragment>
         ))}
       </div>
     </motion.aside>
