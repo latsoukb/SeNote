@@ -18,7 +18,9 @@ export const WINDOW_MS = 10_000;
 export const routeKind = (pathname, search = '') => {
   if (pathname.startsWith('/notebook/')) return 'editor';
   if (pathname !== '/') return 'other';
-  return new URLSearchParams(search).get('view') === 'senia' ? 'senia' : 'library';
+  const view = new URLSearchParams(search).get('view');
+  if (view === 'senia') return 'senia';
+  return view === 'friends' ? 'other' : 'library'; // messagerie : jamais de pub
 };
 
 /**

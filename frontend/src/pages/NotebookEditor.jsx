@@ -12,6 +12,7 @@ import { isKioskApp, isTabletView } from '../lib/platform';
 import { useSettingsLauncher } from '../components/TabletShell';
 import EditorBars from '../components/editor/EditorBars';
 import { isPublicEdition } from '../lib/edition';
+import { useFriends } from '../context/FriendsContext';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -72,6 +73,7 @@ const NotebookEditor = () => {
   const notebook = getNotebook(id);
   // Cahier verrouillé (gratuit, au-delà de 3) : lecture seule. L'export PDF reste possible.
   const { isNotebookLocked } = useNotes();
+  const { enabled: friendsEnabled, openShare } = useFriends();
   const { openPremium } = useEntitlement();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
   /** Vrai (et ouvre l'écran Premium) si l'action est refusée parce que le cahier est verrouillé. */
@@ -553,6 +555,7 @@ const NotebookEditor = () => {
             }}
             onExport={handleExport}
             onExportSenote={isPublicEdition() ? handleExportSenote : undefined}
+            onShareToFriend={friendsEnabled ? () => openShare({ type: 'notebook', notebook }) : undefined}
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}

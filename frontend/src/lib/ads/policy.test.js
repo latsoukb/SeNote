@@ -61,5 +61,6 @@ describe('règles des publicités', () => {
     expect(routeKind('/notebook/abc', '')).toBe('editor');
     expect(routeKind('/notebook/abc/page/p1', '')).toBe('editor');
     expect(routeKind('/premium', '')).toBe('other');
+    expect(routeKind('/', '?view=friends')).toBe('other');
   });
 });

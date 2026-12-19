@@ -69,3 +69,11 @@ Sécurité : RLS activée et forcée, lecture de ses propres lignes seulement, *
 Conflits : chaque écriture porte la version vue par l'appareil ; si le serveur en a une autre, il répond `conflict` et n'écrit rien. L'application garde alors la version la plus récente comme cahier et conserve l'autre comme « copie en conflit ».
 Suppression définitive : le contenu est vidé, une trace reste pour que les autres appareils l'apprennent.
 Non synchronisées : les pages individuelles de la Corbeille (seuls les cahiers entiers le sont).
+
+## Amis, messagerie et partage (`friends.sql`)
+
+1. SQL Editor : exécuter `supabase/friends.sql` en entier (rejouable, après `notebooks.sql`). Il crée `public_profiles` (nom, photo, code d'ami — jamais l'e-mail), `friendships`, `blocks`, `reports`, `messages`, `shares`, les fonctions d'écriture (`send_request`, `respond_request`, `send_message`, `send_share`, `respond_share`, `block_user`, `report_user`…) et le stockage privé `shared-notebooks`.
+2. Aucune écriture directe n'est possible depuis l'app : tout passe par des fonctions qui lisent l'identité dans `auth.uid()` et vérifient l'amitié, les blocages et les plafonds (200 amis, 30 messages/min, 20 partages en attente, 25 Mo par fichier, 10 recherches/min).
+3. Temps réel : le script ajoute `messages`, `friendships` et `shares` à la publication `supabase_realtime`. Vérifie dans Database → Replication que Realtime est actif ; sans lui, l'app se met à jour à l'ouverture et chaque minute.
+4. Les signalements (`reports`) ne sont lisibles que par toi, dans le tableau de bord (rôle `service_role`) : `select * from public.reports order by created_at desc;`.
+5. Les fichiers partagés sont supprimés du stockage quand le destinataire accepte ou refuse, et par l'expéditeur au démarrage suivant pour les partages périmés (30 jours).

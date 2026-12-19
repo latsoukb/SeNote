@@ -12,6 +12,7 @@ import {
   MessageCircleQuestion,
   RefreshCw,
   Star,
+  Users,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -174,6 +175,8 @@ const LibrarySidebar = ({
   showClass,
   showDeadlines,
   showSenia,
+  showFriends,
+  friendsBadge,
   trashCount,
   student,
   account,
@@ -209,6 +212,16 @@ const LibrarySidebar = ({
           label={<SeniaName />}
           active={view === 'senia'}
           onClick={() => onNavigate('senia')}
+        />
+      ) : null}
+
+      {showFriends ? (
+        <SidebarRow
+          icon={Users}
+          label="Amis"
+          badge={friendsBadge > 0 ? friendsBadge : null}
+          active={view === 'friends'}
+          onClick={() => onNavigate('friends')}
         />
       ) : null}
 

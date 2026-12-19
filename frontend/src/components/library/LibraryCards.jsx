@@ -7,6 +7,7 @@ import {
   Download,
   FileDown,
   FileUp,
+  Send,
   Folder,
   FolderInput,
   Lock,
@@ -98,6 +99,7 @@ export const NotebookCard = ({
   onMove,
   onExport,
   onExportSenote,
+  onShare,
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -201,6 +203,11 @@ export const NotebookCard = ({
                     Exporter en .senote
                   </MenuItem>
                 ) : null}
+                {onShare ? (
+                  <MenuItem icon={Send} onSelect={() => onShare(notebook)}>
+                    Partager à un ami
+                  </MenuItem>
+                ) : null}
                 <MenuSeparator />
                 <MenuItem icon={Trash2} destructive onSelect={() => onDelete([notebook.id])}>
                   Supprimer
@@ -226,7 +233,7 @@ export const MoveSubmenu = ({ folders, currentFolderId = undefined, onMove }) =>
 
 /* ── Dossier ─────────────────────────────────────────────────────────────── */
 
-export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, onSetColor, onDelete }) => {
+export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, onSetColor, onShare, onDelete }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true), { disabled: dimmed });
 
@@ -265,6 +272,11 @@ export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, on
                   />
                 </MenuSubContent>
               </MenuSub>
+              {onShare && notebookCount > 0 ? (
+                <MenuItem icon={Send} onSelect={() => onShare(folder)}>
+                  Partager à un ami
+                </MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem icon={Trash2} destructive onSelect={() => onDelete(folder)}>
                 Supprimer le dossier

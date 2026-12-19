@@ -3,6 +3,7 @@ import {
   Columns2,
   Download,
   FileDown,
+  Send,
   FileStack,
   Hash,
   LayoutGrid,
@@ -92,6 +93,7 @@ const EditorBars = ({
   onAddPageOptions,
   onExport,
   onExportSenote,
+  onShareToFriend,
   onNotebookStyle,
   onGoToPage,
   onOpenSettings,
@@ -155,6 +157,11 @@ const EditorBars = ({
           {onExportSenote ? (
             <MenuItem icon={FileDown} onSelect={onExportSenote}>
               Exporter en .senote
+            </MenuItem>
+          ) : null}
+          {onShareToFriend ? (
+            <MenuItem icon={Send} onSelect={onShareToFriend}>
+              Partager à un ami
             </MenuItem>
           ) : null}
         </MenuContent>

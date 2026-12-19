@@ -23,6 +23,8 @@ import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
 import { isPublicEdition, isSchoolEdition } from '../lib/edition';
+import { useFriends } from '../context/FriendsContext';
+import FriendsView from '../components/friends/FriendsView';
 import { notifyUndo } from '../lib/notify';
 import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
@@ -166,6 +168,7 @@ const Library = () => {
   const school = isSchoolEdition();
   const { user: authUser } = useAuth();
   const { openPremium } = useEntitlement();
+  const { enabled: friendsEnabled, badge: friendsBadge, openShare } = useFriends();
   const mainView =
     viewParam === 'reception' && school
       ? 'inbox'
@@ -173,9 +176,11 @@ const Library = () => {
         ? 'deadlines'
         : viewParam === 'senia' && seniaEnabled
           ? 'senia'
-          : viewParam === 'bibliotheque'
-            ? 'bibliotheque'
-            : 'library';
+          : viewParam === 'friends' && friendsEnabled
+            ? 'friends'
+            : viewParam === 'bibliotheque'
+              ? 'bibliotheque'
+              : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
 
   const [itAdminOpen, setItAdminOpen] = useState(false);
@@ -207,6 +212,7 @@ const Library = () => {
     if (target === 'inbox') setSearchParams({ view: 'reception' }, { replace: true });
     else if (target === 'deadlines') setSearchParams({ view: 'echeances' }, { replace: true });
     else if (target === 'senia') setSearchParams({ view: 'senia' }, { replace: true });
+    else if (target === 'friends') setSearchParams({ view: 'friends' }, { replace: true });
     else if (target === 'bibliotheque') setSearchParams({ view: 'bibliotheque' }, { replace: true });
     else {
       setSearchParams({}, { replace: true });
@@ -281,6 +287,8 @@ const Library = () => {
           ? <SeniaName />
         : view === 'bibliotheque'
           ? 'Bibliothèque'
+        : view === 'friends'
+          ? 'Amis'
         : view === 'trash'
           ? 'Corbeille'
           : view === 'pinned'
@@ -305,6 +313,8 @@ const Library = () => {
               : null
           : view === 'senia'
             ? (school ? 'Ton répétiteur : il t’aide à trouver la réponse, sans la donner' : 'Ton assistant d’étude : explications, résumés, aide à rédiger')
+          : view === 'friends'
+            ? 'Messages, demandes d’amis et cahiers reçus'
           : view === 'bibliotheque'
             ? 'Fascicules, livres, devoirs et annales à télécharger dans tes cahiers'
           : view === 'deadlines'
@@ -518,6 +528,7 @@ const Library = () => {
     onMove: handleMoveNotebooks,
     onExport: handleExport,
     onExportSenote: isPublicEdition() ? handleExportSenote : undefined,
+    onShare: friendsEnabled ? (nb) => openShare({ type: 'notebook', notebook: nb }) : undefined,
     onDelete: handleDeleteNotebooks,
   };
 
@@ -530,6 +541,8 @@ const Library = () => {
     showClass: school,
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines'),
     showSenia: seniaEnabled,
+    showFriends: friendsEnabled,
+    friendsBadge,
     trashCount,
     onItAdminTap: school && isNativeApp() ? () => setItAdminOpen(true) : undefined,
     student: school ? {
@@ -574,6 +587,7 @@ const Library = () => {
                   onOpen={navigateTo}
                   onRename={(folder) => setRenameTarget({ kind: 'folder', id: folder.id, name: folder.name })}
                   onSetColor={(id, color) => updateFolder(id, { color })}
+                  onShare={friendsEnabled ? (folder) => openShare({ type: 'folder', name: folder.name, notebooks: notebooks.filter((n) => n.folderId === folder.id) }) : undefined}
                   onDelete={handleDeleteFolder}
                 />
               ))
@@ -634,6 +648,7 @@ const Library = () => {
     }
     if (view === 'deadlines') return enrolled ? <DeadlineView /> : <StudentWaiting />;
     if (view === 'senia') return <SeniaLibraryView />;
+    if (view === 'friends') return <FriendsView />;
     if (view === 'bibliotheque') return <BibliothequeView />;
     return null;
   };

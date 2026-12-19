@@ -29,6 +29,7 @@ import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
 import AdController from './components/AdController';
+import { FriendsProvider } from './context/FriendsContext';
 
 
 function App() {
@@ -70,6 +71,7 @@ function App() {
           <EntitlementProvider>
           <NotesProvider>
             <SyncProvider>
+            <FriendsProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <SplitProvider>
@@ -83,6 +85,7 @@ function App() {
             </StudentClassProvider>
             </SplitProvider>
             </OpenNotebooksProvider>
+            </FriendsProvider>
             </SyncProvider>
           </NotesProvider>
           </EntitlementProvider>

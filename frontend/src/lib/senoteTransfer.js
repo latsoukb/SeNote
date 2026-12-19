@@ -8,14 +8,20 @@ import {
 } from './pageImages';
 import { SenoteFileError, buildSenoteFile, parseSenoteFile, prepareImport, senoteFileName, MIME } from './senoteFile';
 
-/** Exporte un cahier en .senote (téléchargement). Renvoie { missing } : médias absents de l'appareil. */
-export const exportNotebookToSenote = async (notebook) => {
+/** Le cahier sous forme de fichier .senote (Blob). `missing` : médias absents de l'appareil. */
+export const notebookToSenoteBlob = async (notebook) => {
   const { bytes, missing } = await buildSenoteFile(
     notebook,
     { readImage: getPageImageBlob, readSource: getPdfSource },
     { app: 'SeNote' }
   );
-  const url = URL.createObjectURL(new Blob([bytes], { type: MIME }));
+  return { blob: new Blob([bytes], { type: MIME }), missing };
+};
+
+/** Exporte un cahier en .senote (téléchargement). Renvoie { missing } : médias absents de l'appareil. */
+export const exportNotebookToSenote = async (notebook) => {
+  const { blob, missing } = await notebookToSenoteBlob(notebook);
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = senoteFileName(notebook);
