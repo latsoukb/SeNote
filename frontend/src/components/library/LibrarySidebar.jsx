@@ -72,6 +72,34 @@ const initials = (name = '') =>
     .map((w) => w[0]?.toUpperCase())
     .join('') || '?';
 
+/** Bloc du compte (édition publique) : photo et nom du compte Google. */
+const AccountBlock = ({ name, email, avatarUrl }) => {
+  const [broken, setBroken] = React.useState(false);
+  return (
+    <div className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-1.5" aria-label={`Compte de ${name}`}>
+      {avatarUrl && !broken ? (
+        <img
+          src={avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          className="h-8 w-8 shrink-0 rounded-full object-cover"
+        />
+      ) : (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ui-fill/20 type-caption font-semibold text-ui-label">
+          {initials(name)}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate type-callout font-medium text-ui-label">{name}</span>
+        {email && email !== name ? (
+          <span className="block truncate type-caption text-ui-label-2">{email}</span>
+        ) : null}
+      </span>
+    </div>
+  );
+};
+
 /**
  * Bloc de l'élève (bas de la barre latérale) : le seul endroit où le code
  * appareil apparaît dans la bibliothèque (spec section 2).
@@ -146,6 +174,7 @@ const LibrarySidebar = ({
   showSenia,
   trashCount,
   student,
+  account,
   onItAdminTap,
 }) => (
   <nav className="flex h-full min-h-0 flex-col" aria-label="Navigation principale">
@@ -215,7 +244,7 @@ const LibrarySidebar = ({
       ))}
     </div>
     <div className="shrink-0 space-y-0.5 border-t border-ui-separator/70 px-3 py-2">
-      {student ? <StudentBlock {...student} /> : null}
+      {student ? <StudentBlock {...student} /> : account ? <AccountBlock {...account} /> : null}
       <SidebarRow
         icon={Trash2}
         label="Corbeille"

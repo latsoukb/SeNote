@@ -89,3 +89,14 @@ Une seule base de code, deux éditions, choisies à la fabrication par `REACT_AP
 
 L'édition `public` masque : kiosque, codes appareil, accès IT, Ma classe, JokkoNote, Réception, Échéances.
 SenIA y est toujours accessible (sans le panneau IT). Pour une app native, enchaîner ensuite avec `npx cap sync`.
+
+### Connexion Supabase (édition publique)
+
+Variables : `REACT_APP_SUPABASE_URL` et `REACT_APP_SUPABASE_ANON_KEY` (valeurs publiques, voir `frontend/.env.example`; copier en `frontend/.env` avant `npm run build:public`). Jamais de clé `service_role` dans l'app.
+
+URL de redirection à autoriser dans Supabase (Authentication → URL Configuration → Redirect URLs) :
+- `senote://auth-callback` (app Android)
+- l'URL web de l'app publique, avec `/` final (ex. `https://<domaine>/`)
+- en développement : `http://localhost:3000/`
+
+iOS : schéma `senote` à déclarer plus tard dans `Info.plist` quand le projet iOS existera.

@@ -33,6 +33,14 @@
                 <data android:scheme="https" android:host="localhost" />
             </intent-filter>
 
+            <!-- Retour de la connexion Google (Supabase Auth, édition publique) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="senote" android:host="auth-callback" />
+            </intent-filter>
+
         </activity>
 
         <receiver

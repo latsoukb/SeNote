@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
 import { useStudentClass } from '../context/StudentClassContext';
+import { useAuth, accountInfo } from '../context/AuthContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
@@ -157,6 +158,7 @@ const Library = () => {
   const seniaEnabled = useSeniaEnabled();
   const viewParam = searchParams.get('view');
   const school = isSchoolEdition();
+  const { user: authUser } = useAuth();
   const mainView =
     viewParam === 'reception' && school
       ? 'inbox'
@@ -480,6 +482,7 @@ const Library = () => {
       onLogout: logoutStudent,
       onLogin: () => navigateTo('inbox'),
     } : null,
+    account: !school && authUser ? accountInfo(authUser) : null,
   };
 
   /* ── Rendu ────────────────────────────────────────────────────────────── */

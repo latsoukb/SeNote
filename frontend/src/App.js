@@ -6,6 +6,8 @@ import { isNativeApp } from './lib/platform';
 import { isSchoolEdition } from './lib/edition';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
+import { AuthProvider } from './context/AuthContext';
+import AuthGate from './components/AuthGate';
 import { NotesProvider } from './context/NotesContext';
 import { OpenNotebooksProvider } from './context/OpenNotebooksContext';
 import { SplitProvider } from './context/SplitContext';
@@ -55,6 +57,8 @@ function App() {
     <AccessGate>
       <ThemeProvider>
         <SettingsProvider>
+         <AuthProvider>
+          <AuthGate>
           <NotesProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
@@ -70,6 +74,8 @@ function App() {
             </SplitProvider>
             </OpenNotebooksProvider>
           </NotesProvider>
+          </AuthGate>
+         </AuthProvider>
         </SettingsProvider>
       </ThemeProvider>
     </AccessGate>

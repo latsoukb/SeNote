@@ -13,6 +13,7 @@ import {
   Download,
   GraduationCap,
   Info,
+  LogOut,
   Moon,
   Palette,
   PenLine,
@@ -20,6 +21,7 @@ import {
   Sun,
   SunMoon,
   Tablet,
+  UserRound,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -44,6 +46,7 @@ import ToggleSwitch from './ui/toggle-switch';
 import { useSenia } from '../context/SeniaContext';
 import { useSeniaEnabled } from '../lib/senia/access';
 import { isSchoolEdition } from '../lib/edition';
+import { useAuth, accountInfo } from '../context/AuthContext';
 import { LevelPicker } from './senia/SeniaConversation';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
@@ -341,12 +344,34 @@ const AboutSection = ({ onClose }) => {
   );
 };
 
+const AccountSection = () => {
+  const { user, signOut } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  if (!user) return null;
+  const { name, email } = accountInfo(user);
+  return (
+    <Group footer="Se déconnecter ne supprime pas tes cahiers : ils restent sur cet appareil.">
+      <Row label={name} description={email !== name ? email : undefined}>
+        {confirming ? (
+          <span className="flex gap-2">
+            <ActionButton variant="plain" onClick={() => setConfirming(false)}>Annuler</ActionButton>
+            <ActionButton variant="destructive" onClick={signOut}>Se déconnecter</ActionButton>
+          </span>
+        ) : (
+          <ActionButton variant="plain" icon={LogOut} onClick={() => setConfirming(true)}>Se déconnecter</ActionButton>
+        )}
+      </Row>
+    </Group>
+  );
+};
+
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
+  { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
 ];
 
@@ -399,7 +424,7 @@ const SettingsDialog = ({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const sections = SECTIONS.filter((s) => (!s.nativeOnly || isNativeApp()) && (!s.schoolOnly || isSchoolEdition()));
+  const sections = SECTIONS.filter((s) => (!s.nativeOnly || isNativeApp()) && (!s.schoolOnly || isSchoolEdition()) && (!s.publicOnly || !isSchoolEdition()));
   const [current, setCurrent] = useState(null);
 
   // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.
