@@ -37,7 +37,7 @@ const Badge = ({ n }) =>
   ) : null;
 
 const Segments = ({ value, onChange, items }) => (
-  <div role="tablist" aria-label="Rubriques" className="mb-4 flex rounded-xl bg-ui-fill/12 p-0.5">
+  <div role="tablist" aria-label="Rubriques" className="mb-4 flex rounded-xl bg-ui-fill/15 p-0.5">
     {items.map((it) => (
       <button
         key={it.id}
@@ -228,7 +228,7 @@ const Received = () => {
       {inbox.map((s) => {
         const from = people.get(s.sender_id);
         return (
-          <li key={s.id} className="rounded-2xl bg-ui-fill/8 p-3">
+          <li key={s.id} className="rounded-2xl bg-ui-fill/10 p-3">
             <div className="flex items-center gap-3">
               <FriendAvatar name={from?.display_name} url={from?.avatar_url} size={44} />
               <div className="min-w-0 flex-1">

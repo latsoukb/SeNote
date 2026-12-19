@@ -64,7 +64,7 @@ const components = {
   img: () => null,
   pre: (p) => (
     <pre
-      className="my-2 overflow-x-auto rounded-xl bg-ui-fill/12 px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed [&_code]:bg-transparent [&_code]:p-0"
+      className="my-2 overflow-x-auto rounded-xl bg-ui-fill/15 px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed [&_code]:bg-transparent [&_code]:p-0"
       {...strip(p)}
     />
   ),

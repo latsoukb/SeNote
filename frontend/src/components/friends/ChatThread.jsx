@@ -60,7 +60,7 @@ const ChatThread = ({ person, onBack, showBack }) => {
         <FriendMenu person={person} onGone={onBack} />
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain rounded-2xl bg-ui-fill/6 px-3 py-3">
+      <div ref={scroller} className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain rounded-2xl bg-ui-fill/10 px-3 py-3">
         {messages.length === 0 ? (
           <p className="px-4 py-10 text-center type-callout text-ui-label-2">
             Dis bonjour à {person.display_name}. Seuls vous deux voyez cette discussion.
@@ -102,7 +102,7 @@ const ChatThread = ({ person, onBack, showBack }) => {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(hover: hover)').matches) submit(e);
           }}
-          className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-[1.375rem] bg-ui-fill/12 px-4 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+          className="field-input max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-[1.375rem] bg-ui-fill/15 px-4 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
         />
         <IconButton
           type="submit"

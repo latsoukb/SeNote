@@ -194,6 +194,27 @@ code {
             0 12px 40px -8px rgb(0 0 0 / 0.6);
     }
 
+    /*
+     * Champ de saisie sur fond translucide (amis, messages). Le thème de l'app (classe .dark) peut différer de
+     * celui du système : sans `color-scheme`, le navigateur peint le champ actif, ou rempli automatiquement,
+     * en blanc avec un texte clair, donc illisible. On aligne le navigateur sur le thème de l'app.
+     */
+    .field-input {
+        color-scheme: light;
+        caret-color: hsl(var(--ui-label));
+    }
+    .dark .field-input {
+        color-scheme: dark;
+    }
+    .field-input:-webkit-autofill,
+    .field-input:-webkit-autofill:hover,
+    .field-input:-webkit-autofill:focus {
+        -webkit-text-fill-color: hsl(var(--ui-label));
+        -webkit-box-shadow: 0 0 0 1000px hsl(var(--ui-surface)) inset;
+        box-shadow: 0 0 0 1000px hsl(var(--ui-surface)) inset;
+        transition: background-color 9999s ease-out 0s;
+    }
+
     /* Typographie : interlettrage et interligne selon la taille. */
     .type-large-title { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.022em; font-weight: 700; }
     .type-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.014em; font-weight: 600; }

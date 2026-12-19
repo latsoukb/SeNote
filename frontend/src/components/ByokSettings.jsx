@@ -138,7 +138,7 @@ const ByokSettings = () => {
             autoCapitalize="off"
             spellCheck={false}
             placeholder="Colle ta clé ici"
-            className="h-12 w-full rounded-xl bg-ui-fill/10 px-3 font-mono text-sm text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+            className="field-input h-12 w-full rounded-xl bg-ui-fill/10 px-3 font-mono text-sm text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
           />
         </label>
         {value.trim() ? (

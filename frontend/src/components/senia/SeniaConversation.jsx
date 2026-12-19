@@ -467,7 +467,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   rows={1}
                   placeholder={quotaLeft === 0 ? 'Reviens demain' : 'Écris ta question…'}
                   disabled={quotaLeft === 0 && messages.length > 0 && messages[messages.length - 1]?.kind === 'quota'}
-                  className="max-h-32 min-h-11 w-full resize-none rounded-2xl bg-ui-fill/10 px-3.5 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+                  className={cn(publicEdition && 'field-input', 'max-h-32 min-h-11 w-full resize-none rounded-2xl bg-ui-fill/10 px-3.5 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500')}
                 />
               </label>
               {publicEdition ? <VoiceButton onText={insertVoiceText} disabled={pending || quotaLeft === 0} /> : null}

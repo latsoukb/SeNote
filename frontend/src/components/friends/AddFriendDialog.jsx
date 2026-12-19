@@ -88,7 +88,7 @@ const AddFriendDialog = ({ open, onOpenChange }) => {
           autoCorrect="off"
           spellCheck={false}
           autoComplete="off"
-          className="min-h-11 min-w-0 flex-1 rounded-xl bg-ui-fill/12 px-4 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+          className="field-input min-h-11 min-w-0 flex-1 rounded-xl bg-ui-fill/15 px-4 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
         />
         <ActionButton type="submit" variant="primary" icon={Search} disabled={!parsed || busy}>
           Chercher
