@@ -1,6 +1,6 @@
 # Supabase : SQL et fonctions
 
-Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table `profiles` existe déjà avec l'ancienne colonne `plan_expires_at`), puis `profiles.sql`, puis `payments.sql`. Tous sont rejouables.
+Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table `profiles` existe déjà avec l'ancienne colonne `plan_expires_at`), puis `profiles.sql`, puis `payments.sql`, puis `senia.sql`. Tous sont rejouables.
 
 ## Webhook de paiement (`functions/webhook-paiement`)
 
@@ -27,3 +27,17 @@ Tests : `node --test supabase/functions/webhook-paiement/core.test.ts`.
 - Un événement rejoué ne fait rien. Un remboursement est consigné (`refunded`) sans retirer le Premium.
 - Les lignes `payments` sont créées en `pending` par la future fonction `create-payment` (avec la `reference`
   envoyée au fournisseur) ; l'app attend le contrat `POST { plan, method } -> { url }` (voir `src/lib/payments.js`).
+
+## SenIA grand public (`functions/senia-chat`)
+
+```bash
+supabase functions deploy senia-chat
+supabase secrets set GROQ_API_KEY=<clé Groq>            # serveur uniquement
+supabase secrets set GROQ_MODEL=<modèle texte> GROQ_VISION_MODEL=<modèle image>   # facultatif
+```
+
+Les modèles par défaut sont ceux de `index.ts` : à vérifier sur la console Groq, qui change leurs noms.
+Quota (défini dans `senia.sql`, fonction `senia_daily_limit`) : 20 messages par jour en gratuit, 100 pour un compte
+Premium actif ou à vie. Le jour est en UTC (heure de Dakar). Aucune conversation n'est stockée côté serveur.
+Avec sa propre clé (Réglages → Connecte ton IA), l'utilisateur n'utilise ni la fonction ni le quota.
+Tests : `node --test supabase/functions/senia-chat/core.test.ts` ; côté app : `CI=true npx craco test --watchAll=false`.

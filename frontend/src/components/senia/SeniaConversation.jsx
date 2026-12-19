@@ -5,6 +5,9 @@ import { cn } from '@/lib/utils';
 import { useSenia } from '../../context/SeniaContext';
 import { LEVELS, SERIES, levelInfo } from '../../lib/senia/storage';
 import { SENIA_MODE } from '../../lib/senia';
+import { isPublicEdition } from '../../lib/edition';
+import { useEntitlement } from '../../context/EntitlementContext';
+import { useSettingsLauncher } from '../TabletShell';
 import IconButton from '../ui/icon-button';
 import ActionButton from '../ui/action-button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
@@ -130,7 +133,25 @@ const levelLabel = (lv) => {
  * Conversation avec SenIA (spec section 3). Utilisée dans le panneau de l'écran
  * d'écriture (`onAttachPage` fourni) et dans la rubrique SenIA de la bibliothèque.
  */
+/** Boutons sous le message « quota atteint » (édition publique). */
+const QuotaActions = () => {
+  const { openPremium } = useEntitlement();
+  const { openSettings, settingsDialog } = useSettingsLauncher();
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      <ActionButton variant="primary" onClick={() => openPremium('account')}>
+        Passer à Premium
+      </ActionButton>
+      <ActionButton variant="secondary" onClick={() => openSettings('ia')}>
+        Connecter mon IA
+      </ActionButton>
+      {settingsDialog}
+    </div>
+  );
+};
+
 const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true }) => {
+  const publicEdition = isPublicEdition();
   const {
     current,
     level,
@@ -174,7 +195,8 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
     }
   };
 
-  const needsLevel = !level || editingLevel;
+  // Édition publique : assistant libre, le niveau est facultatif et jamais demandé avant d'écrire.
+  const needsLevel = publicEdition ? editingLevel : !level || editingLevel;
 
   return (
     <div className={cn('flex min-h-0 flex-col text-ui-label', className)}>
@@ -183,7 +205,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
           <div className="min-w-0 flex-1 px-2">
             <p className="type-headline leading-tight">SenIA</p>
             <p className="truncate type-caption text-ui-label-2">
-              Ton répétiteur{level ? ` · ${levelLabel(level)}` : ''}
+              {publicEdition ? 'Ton assistant d’étude' : 'Ton répétiteur'}{level ? ` · ${levelLabel(level)}` : ''}
             </p>
           </div>
           <Menu>
@@ -195,7 +217,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                 Nouvelle conversation
               </MenuItem>
               <MenuItem icon={GraduationCap} onSelect={() => setEditingLevel(true)}>
-                Changer de niveau
+                {publicEdition ? 'Indiquer mon niveau' : 'Changer de niveau'}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -230,7 +252,9 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               <div className="px-2 py-6 text-center">
                 <p className="type-headline">Sur quoi travailles-tu ?</p>
                 <p className="mx-auto mt-1 max-w-xs type-callout text-ui-label-2">
-                  Écris ta question ou joins ta page. SenIA ne te donnera pas la réponse : il t’aide à la trouver toi-même.
+                  {publicEdition
+                    ? 'Pose ta question, demande un résumé ou une explication, ou joins ta page : SenIA t’aide sur toutes tes matières.'
+                    : 'Écris ta question ou joins ta page. SenIA ne te donnera pas la réponse : il t’aide à la trouver toi-même.'}
                 </p>
               </div>
             ) : null}
@@ -261,11 +285,12 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                         onDone={() => finishStreaming(current.id, m.id)}
                       />
                     </p>
+                    {publicEdition && m.kind === 'quota' ? <QuotaActions /> : null}
                   </div>
                 </div>
               )
             )}
-            {pending ? <Thinking /> : null}
+            {pending && messages[messages.length - 1]?.role !== 'senia' ? <Thinking /> : null}
           </div>
 
           <form onSubmit={submit} className="shrink-0 border-t border-ui-separator/60 px-3 pb-3 pt-2">

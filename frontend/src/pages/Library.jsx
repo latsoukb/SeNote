@@ -301,7 +301,7 @@ const Library = () => {
               ? 'Tout est lu'
               : null
           : view === 'senia'
-            ? 'Ton répétiteur : il t’aide à trouver la réponse, sans la donner'
+            ? (school ? 'Ton répétiteur : il t’aide à trouver la réponse, sans la donner' : 'Ton assistant d’étude : explications, résumés, aide à rédiger')
           : view === 'bibliotheque'
             ? 'Fascicules, livres, devoirs et annales à télécharger dans tes cahiers'
           : view === 'deadlines'

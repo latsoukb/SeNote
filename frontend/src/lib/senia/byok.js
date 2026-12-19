@@ -1,0 +1,229 @@
+import { isNativeApp } from '../platform';
+import { buildSystemPrompt } from './prompt';
+
+/**
+ * « Connecte ton IA » : l'utilisateur colle sa propre clé Gemini, ChatGPT (OpenAI) ou Claude.
+ * La clé reste sur l'appareil (localStorage sur le web, préférences Capacitor en natif) et
+ * n'est JAMAIS envoyée à notre serveur : l'app appelle directement le fournisseur.
+ * Avec sa clé, il n'y a pas de quota SenIA (le fournisseur facture l'utilisateur).
+ */
+export const PROVIDERS = {
+  gemini: {
+    id: 'gemini',
+    name: 'Gemini',
+    model: 'gemini-2.5-flash',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyHint: 'Google AI Studio → « Créer une clé API ». Gemini propose un palier gratuit.',
+  },
+  openai: {
+    id: 'openai',
+    name: 'ChatGPT (OpenAI)',
+    model: 'gpt-4o-mini',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keyHint: 'Plateforme OpenAI → « Create new secret key ». Attention : un abonnement ChatGPT Plus n’est pas une clé API, qui est facturée à part.',
+  },
+  anthropic: {
+    id: 'anthropic',
+    name: 'Claude',
+    model: 'claude-haiku-5-5',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+    keyHint: 'Console Anthropic → « Create Key ». Un abonnement Claude Pro n’est pas une clé API, qui est facturée à part.',
+  },
+};
+
+/** Détecte le fournisseur d'après le début de la clé (Claude avant OpenAI : même préfixe « sk- »). */
+export const detectProvider = (rawKey) => {
+  const key = (rawKey || '').trim();
+  if (/^sk-ant-/.test(key)) return 'anthropic';
+  if (/^AIza[0-9A-Za-z_-]{20,}$/.test(key)) return 'gemini';
+  if (/^sk-[0-9A-Za-z_-]{20,}$/.test(key)) return 'openai';
+  return null;
+};
+
+/* ── Stockage sur l'appareil ──────────────────────────────────────────── */
+
+const STORE_KEY = 'senote-byok';
+const EVENT = 'senote:byok-changed';
+let cache; // undefined = pas encore lu ; null = aucune clé ; { provider, key }
+
+const readRaw = async () => {
+  try {
+    if (isNativeApp()) {
+      const { Preferences } = await import('@capacitor/preferences');
+      return (await Preferences.get({ key: STORE_KEY })).value;
+    }
+    return localStorage.getItem(STORE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const writeRaw = async (value) => {
+  if (isNativeApp()) {
+    const { Preferences } = await import('@capacitor/preferences');
+    if (value == null) await Preferences.remove({ key: STORE_KEY });
+    else await Preferences.set({ key: STORE_KEY, value });
+    return;
+  }
+  if (value == null) localStorage.removeItem(STORE_KEY);
+  else localStorage.setItem(STORE_KEY, value);
+};
+
+export const loadByok = async () => {
+  if (cache !== undefined) return cache;
+  try {
+    const v = JSON.parse((await readRaw()) || 'null');
+    cache = v?.key && PROVIDERS[v.provider] ? v : null;
+  } catch {
+    cache = null;
+  }
+  return cache;
+};
+
+export const saveByok = async (provider, key) => {
+  cache = { provider, key: key.trim() };
+  await writeRaw(JSON.stringify(cache));
+  window.dispatchEvent(new Event(EVENT));
+};
+
+export const clearByok = async () => {
+  cache = null;
+  await writeRaw(null);
+  window.dispatchEvent(new Event(EVENT));
+};
+
+export const onByokChange = (fn) => {
+  window.addEventListener(EVENT, fn);
+  return () => window.removeEventListener(EVENT, fn);
+};
+
+/** Fin de la clé pour l'affichage (« •••• abcd »). */
+export const maskKey = (key) => (key ? `•••• ${key.slice(-4)}` : '');
+
+/* ── Requêtes (fonctions pures, testées) ──────────────────────────────── */
+
+const parseDataUrl = (url) => {
+  const m = /^data:(image\/[a-z]+);base64,(.+)$/i.exec(url || '');
+  return m ? { mime: m[1], data: m[2] } : null;
+};
+
+/** `messages` : [{ role: 'user' | 'assistant', content }] ; `image` (data URL) joint au dernier message. */
+export const buildRequest = (provider, key, { messages, image, level, maxTokens = 1500 }) => {
+  const system = buildSystemPrompt(level);
+  const img = parseDataUrl(image);
+  const lastIdx = messages.length - 1;
+  const text = (m) => m.content || 'Voici ma page.';
+
+  if (provider === 'gemini') {
+    const contents = messages.map((m, i) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [
+        { text: text(m) },
+        ...(img && i === lastIdx && m.role === 'user' ? [{ inlineData: { mimeType: img.mime, data: img.data } }] : []),
+      ],
+    }));
+    return {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${PROVIDERS.gemini.model}:generateContent`,
+      init: {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: { maxOutputTokens: maxTokens },
+        }),
+      },
+    };
+  }
+
+  if (provider === 'anthropic') {
+    const msgs = messages.map((m, i) => ({
+      role: m.role,
+      content: [
+        ...(img && i === lastIdx && m.role === 'user'
+          ? [{ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }]
+          : []),
+        { type: 'text', text: text(m) },
+      ],
+    }));
+    return {
+      url: 'https://api.anthropic.com/v1/messages',
+      init: {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          // Obligatoire pour un appel direct depuis un navigateur ou une WebView.
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: JSON.stringify({ model: PROVIDERS.anthropic.model, max_tokens: maxTokens, system, messages: msgs }),
+      },
+    };
+  }
+
+  // openai
+  const msgs = messages.map((m, i) => ({
+    role: m.role,
+    content:
+      img && i === lastIdx && m.role === 'user'
+        ? [{ type: 'text', text: text(m) }, { type: 'image_url', image_url: { url: image } }]
+        : m.content,
+  }));
+  return {
+    url: 'https://api.openai.com/v1/chat/completions',
+    init: {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: PROVIDERS.openai.model,
+        messages: [{ role: 'system', content: system }, ...msgs],
+      }),
+    },
+  };
+};
+
+/** Extrait le texte de la réponse du fournisseur. */
+export const parseResponse = (provider, json) => {
+  if (provider === 'gemini') {
+    return (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+  }
+  if (provider === 'anthropic') {
+    return (json?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  }
+  return (json?.choices?.[0]?.message?.content || '').trim();
+};
+
+export class ByokError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code; // 'bad_key' | 'rate_limit' | 'offline' | 'provider'
+  }
+}
+
+const explain = (status) =>
+  status === 401 || status === 403 || status === 400
+    ? new ByokError('bad_key', 'Le fournisseur refuse cette clé. Vérifie qu’elle est complète et active.')
+    : status === 429
+      ? new ByokError('rate_limit', 'Ta limite chez le fournisseur est atteinte (quota ou crédit). Réessaie plus tard.')
+      : new ByokError('provider', `Le fournisseur a répondu une erreur (${status}).`);
+
+/** Envoie la conversation directement au fournisseur de l'utilisateur. Renvoie le texte. */
+export const byokChat = async ({ provider, key, messages, image, level, maxTokens, signal }) => {
+  const { url, init } = buildRequest(provider, key, { messages, image, level, maxTokens });
+  let res;
+  try {
+    res = await fetch(url, { ...init, signal });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    throw new ByokError('offline', 'Pas de connexion au fournisseur. Vérifie ton réseau.');
+  }
+  if (!res.ok) throw explain(res.status);
+  const text = parseResponse(provider, await res.json().catch(() => null));
+  if (!text) throw new ByokError('provider', 'Le fournisseur n’a renvoyé aucune réponse.');
+  return text;
+};
+
+/** Teste une clé avec une toute petite requête, avant de l'enregistrer. */
+export const testByokKey = (provider, key) =>
+  byokChat({ provider, key, messages: [{ role: 'user', content: 'Réponds seulement : OK' }], maxTokens: 16 });

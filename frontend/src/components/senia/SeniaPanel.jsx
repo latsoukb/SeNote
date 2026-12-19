@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { animate, motion, useDragControls, useMotionValue } from 'framer-motion';
 import { releaseTarget, SPRING, SPRING_MOMENTUM } from '@/lib/motion';
 import SeniaConversation from './SeniaConversation';
+import { isPublicEdition } from '../../lib/edition';
 
 const GAP = 8;
 const WIDTH = 380;
@@ -33,7 +34,7 @@ const SeniaPanel = ({ open, onOpenChange, top, wide, onAttachPage }) => {
   };
 
   const common = {
-    'aria-label': 'SenIA, ton répétiteur',
+    'aria-label': isPublicEdition() ? 'SenIA, ton assistant d’étude' : 'SenIA, ton répétiteur',
     'aria-hidden': !open,
     inert: !open,
     dragMomentum: false,

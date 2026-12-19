@@ -18,6 +18,7 @@ import {
   Palette,
   PenLine,
   Settings,
+  Sparkles,
   Sun,
   SunMoon,
   Tablet,
@@ -35,6 +36,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { isNativeApp, isTabletView } from '../lib/platform';
 import GoogleDriveSettings from './GoogleDriveSettings';
+import ByokSettings from './ByokSettings';
 import AppUpdateSettings from './AppUpdateSettings';
 import StudentWifiSettings from './StudentWifiSettings';
 import StudentScreenLockSettings from './StudentScreenLockSettings';
@@ -393,12 +395,21 @@ const AccountSection = () => {
   );
 };
 
+const AiSection = () => (
+  <Group>
+    <Panel>
+      <ByokSettings />
+    </Panel>
+  </Group>
+);
+
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
+  { id: 'ia', label: 'Connecte ton IA', icon: Sparkles, publicOnly: true, render: () => <AiSection /> },
   { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
 ];

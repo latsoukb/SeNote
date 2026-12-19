@@ -8,6 +8,7 @@ import IconButton from '../ui/icon-button';
 import EmptyState from '../ui/empty-state';
 import { formatRelativeDate } from '../library/LibraryCards';
 import SeniaConversation from './SeniaConversation';
+import { isPublicEdition } from '../../lib/edition';
 
 /**
  * Rubrique SenIA de la bibliothèque (décision 6) : les conversations passées
@@ -34,7 +35,9 @@ const SeniaLibraryView = () => {
       </ActionButton>
       {conversations.length === 0 ? (
         <EmptyState icon={MessageCircleQuestion} title="Aucune conversation pour l’instant" className="py-8">
-          Pose ta première question à SenIA : il t’aide à trouver la réponse toi-même.
+          {isPublicEdition()
+            ? 'Pose ta première question à SenIA : explications, résumés, aide à rédiger.'
+            : 'Pose ta première question à SenIA : il t’aide à trouver la réponse toi-même.'}
         </EmptyState>
       ) : (
         <ul className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">

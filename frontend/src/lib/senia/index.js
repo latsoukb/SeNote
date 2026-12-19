@@ -1,4 +1,6 @@
 import { demoDelay, demoReply } from './demoProvider';
+import { isPublicEdition } from '../edition';
+import { sendPublic } from './publicProvider';
 
 /**
  * Interface unique de SenIA côté application (spec section 1). Aujourd'hui elle
@@ -6,13 +8,15 @@ import { demoDelay, demoReply } from './demoProvider';
  * `POST /senia/messages` sur le serveur JokkoNote (ticket senia/03), sans que
  * l'interface change.
  */
-export const SENIA_MODE = 'demo';
+// Édition école : démonstration cachée derrière le geste IT (inchangée). Édition publique : vrai SenIA.
+export const SENIA_MODE = isPublicEdition() ? 'live' : 'demo';
 
 /**
  * Envoie un message de l'élève et renvoie la réponse de SenIA : { text, kind }.
  * `image` (page jointe) n'est utilisée que par le vrai fournisseur.
  */
-export const sendToSenia = async ({ history, text, image, level, quotaExceeded }) => {
+export const sendToSenia = async ({ history, text, image, level, quotaExceeded, onDelta, signal }) => {
+  if (isPublicEdition()) return sendPublic({ history, text, image, level, onDelta, signal });
   await new Promise((r) => setTimeout(r, demoDelay()));
   return demoReply({ history, text, hasPage: Boolean(image), level, quotaExceeded });
 };

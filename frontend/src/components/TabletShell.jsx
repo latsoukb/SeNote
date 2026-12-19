@@ -79,9 +79,21 @@ export function SettingsTrigger({ className }) {
 export function useSettingsLauncher() {
   const shell = useTabletShell();
   const [open, setOpen] = useState(false);
-  const openSettings = useCallback(() => (shell ? shell.openSettings() : setOpen(true)), [shell]);
+  const [focus, setFocus] = useState(null);
+  /** `section` (facultatif) : rubrique à ouvrir, ex. 'ia'. */
+  const openSettings = useCallback(
+    (arg) => {
+      // Utilisé aussi comme gestionnaire de clic : on ignore tout ce qui n'est pas un nom de rubrique.
+      const section = typeof arg === 'string' ? arg : undefined;
+      if (shell) return shell.openSettings(section);
+      setFocus(section || null);
+      setOpen(true);
+      return undefined;
+    },
+    [shell]
+  );
   const settingsDialog = shell ? null : (
-    <SettingsDialog open={open} onOpenChange={setOpen} hideTrigger />
+    <SettingsDialog open={open} onOpenChange={setOpen} focusSection={focus} hideTrigger />
   );
   return { openSettings, settingsDialog };
 }
