@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Columns2,
   Download,
+  FileDown,
   FileStack,
   Hash,
   LayoutGrid,
@@ -90,6 +91,7 @@ const EditorBars = ({
   onAddPage,
   onAddPageOptions,
   onExport,
+  onExportSenote,
   onNotebookStyle,
   onGoToPage,
   onOpenSettings,
@@ -150,6 +152,11 @@ const EditorBars = ({
           <MenuItem icon={Download} onSelect={onExport}>
             Exporter en PDF
           </MenuItem>
+          {onExportSenote ? (
+            <MenuItem icon={FileDown} onSelect={onExportSenote}>
+              Exporter en .senote
+            </MenuItem>
+          ) : null}
         </MenuContent>
       </Menu>
       <Menu>

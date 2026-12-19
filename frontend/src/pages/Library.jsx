@@ -22,7 +22,7 @@ import SeniaName from '../components/SeniaName';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
-import { isSchoolEdition } from '../lib/edition';
+import { isPublicEdition, isSchoolEdition } from '../lib/edition';
 import { notifyUndo } from '../lib/notify';
 import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
@@ -120,6 +120,7 @@ const SearchField = ({ value, onChange, onClose }) => {
 const Library = () => {
   const navigate = useNavigate();
   const pdfInputRef = useRef(null);
+  const senoteInputRef = useRef(null);
   const scrollerRef = useRef(null);
   const largeTitleRef = useRef(null);
 
@@ -139,6 +140,7 @@ const Library = () => {
     trash,
     addNotebook,
     importPdfNotebook,
+    addImportedNotebook,
     isNotebookLocked,
     canCreateNotebook,
     deleteNotebook,
@@ -367,6 +369,49 @@ const Library = () => {
     }
   };
 
+  const handleSenoteImport = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!canCreateNotebook) {
+      openPremium('limit');
+      return;
+    }
+    setPdfImporting(true);
+    const toastId = toast.loading('Import du cahier…', { description: file.name });
+    try {
+      const { readSenoteForImport } = await import('../lib/senoteTransfer');
+      const { notebook, pages } = await readSenoteForImport(file, { folderId: folderIdForNew });
+      const nb = addImportedNotebook(notebook);
+      if (!nb) {
+        toast.dismiss(toastId);
+        return;
+      }
+      toast.success('Cahier importé', { id: toastId, description: `${notebook.title} — ${plural(pages, 'page', 'pages')}` });
+      navigate(`/notebook/${nb.id}`);
+    } catch (err) {
+      const known = err?.name === 'SenoteFileError';
+      toast.error(known ? 'Fichier .senote non importé' : 'Import impossible', {
+        id: toastId,
+        description: known ? err.message : 'Le fichier n’a pas pu être lu. Rien n’a été modifié.',
+      });
+    } finally {
+      setPdfImporting(false);
+    }
+  };
+
+  const handleExportSenote = async (nb) => {
+    try {
+      toast.loading('Export .senote…', { id: 'export' });
+      const { exportNotebookToSenote } = await import('../lib/senoteTransfer');
+      const { missing } = await exportNotebookToSenote(nb);
+      toast.success('Fichier .senote exporté', { id: 'export' });
+      if (missing) toast.warning(`${plural(missing, 'image absente', 'images absentes')} de cet appareil, non incluses.`);
+    } catch {
+      toast.error("Échec de l'export", { id: 'export' });
+    }
+  };
+
   const handleDeleteNotebooks = (ids) => {
     const titles = notebooks.filter((n) => ids.includes(n.id)).map((n) => n.title);
     ids.forEach((id) => deleteNotebook(id));
@@ -472,6 +517,7 @@ const Library = () => {
     onToggleFavorite: (id) => togglePinNotebook(id),
     onMove: handleMoveNotebooks,
     onExport: handleExport,
+    onExportSenote: isPublicEdition() ? handleExportSenote : undefined,
     onDelete: handleDeleteNotebooks,
   };
 
@@ -515,6 +561,7 @@ const Library = () => {
                 setNewFolderOpen(true);
               }}
               onImportPdf={() => pdfInputRef.current?.click()}
+              onImportSenote={isPublicEdition() ? () => senoteInputRef.current?.click() : undefined}
             />
           ) : null}
           {showFolders
@@ -604,6 +651,9 @@ const Library = () => {
         className="hidden"
         onChange={handlePdfImport}
       />
+      {isPublicEdition() ? (
+        <input ref={senoteInputRef} type="file" accept=".senote,application/zip" className="hidden" onChange={handleSenoteImport} />
+      ) : null}
 
       <div className="relative flex min-h-0 flex-1">
         {/* Paysage : barre latérale fixe */}

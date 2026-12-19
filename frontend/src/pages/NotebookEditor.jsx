@@ -11,6 +11,7 @@ import NativeSinglePageView from '../components/NativeSinglePageView';
 import { isKioskApp, isTabletView } from '../lib/platform';
 import { useSettingsLauncher } from '../components/TabletShell';
 import EditorBars from '../components/editor/EditorBars';
+import { isPublicEdition } from '../lib/edition';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -485,6 +486,18 @@ const NotebookEditor = () => {
   };
 
 
+  const handleExportSenote = async () => {
+    try {
+      toast.loading('Export .senote…', { id: 'export' });
+      const { exportNotebookToSenote } = await import('../lib/senoteTransfer');
+      const { missing } = await exportNotebookToSenote(notebook);
+      toast.success('Fichier .senote exporté', { id: 'export' });
+      if (missing) toast.warning(`${missing} image(s) absente(s) de cet appareil, non incluses.`);
+    } catch {
+      toast.error('Échec de l\'export', { id: 'export' });
+    }
+  };
+
   zoomKeysRef.current = (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
@@ -539,6 +552,7 @@ const NotebookEditor = () => {
               setAddPageOpen(true);
             }}
             onExport={handleExport}
+            onExportSenote={isPublicEdition() ? handleExportSenote : undefined}
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}

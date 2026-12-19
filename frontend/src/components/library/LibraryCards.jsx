@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronDown,
   Download,
+  FileDown,
   FileUp,
   Folder,
   FolderInput,
@@ -96,6 +97,7 @@ export const NotebookCard = ({
   onToggleFavorite,
   onMove,
   onExport,
+  onExportSenote,
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -194,6 +196,11 @@ export const NotebookCard = ({
                 <MenuItem icon={Download} onSelect={() => onExport(notebook)}>
                   Exporter en PDF
                 </MenuItem>
+                {onExportSenote ? (
+                  <MenuItem icon={FileDown} onSelect={() => onExportSenote(notebook)}>
+                    Exporter en .senote
+                  </MenuItem>
+                ) : null}
                 <MenuSeparator />
                 <MenuItem icon={Trash2} destructive onSelect={() => onDelete([notebook.id])}>
                   Supprimer
@@ -272,7 +279,7 @@ export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, on
 
 /* ── Nouveau ─────────────────────────────────────────────────────────────── */
 
-export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, allowFolder = true, importing }) => (
+export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, onImportSenote, allowFolder = true, importing }) => (
   <div className="min-w-0">
     <Menu>
       <MenuTrigger asChild>
@@ -297,6 +304,11 @@ export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, allowFolder =
         <MenuItem icon={FileUp} disabled={importing} onSelect={onImportPdf}>
           Importer un PDF
         </MenuItem>
+        {onImportSenote ? (
+          <MenuItem icon={FileUp} disabled={importing} onSelect={onImportSenote}>
+            Importer un fichier .senote
+          </MenuItem>
+        ) : null}
       </MenuContent>
     </Menu>
     <CardCaption title="Nouveau" subtitle={allowFolder ? 'Cahier, dossier ou PDF' : 'Cahier ou PDF'} />

@@ -511,6 +511,16 @@ export const NotesProvider = ({ children }) => {
     [creationAllowed, setNotebooks]
   );
 
+  /** Ajoute un cahier venu d'un fichier .senote (déjà validé et renuméroté). */
+  const addImportedNotebook = useCallback(
+    (nb) => {
+      if (!creationAllowed()) return null;
+      setNotebooks((prev) => [nb, ...prev]);
+      return nb;
+    },
+    [creationAllowed, setNotebooks]
+  );
+
   const appendPdfPagesToNotebook = useCallback((notebookId, sectionId, pdfBackgrounds) => {
     const pages = pdfBackgrounds.map((bg) => createPdfPage(bg));
     setNotebooks((prev) =>
@@ -773,6 +783,7 @@ export const NotesProvider = ({ children }) => {
         addPage,
         insertPageAt,
         importPdfNotebook,
+        addImportedNotebook,
         appendPdfPagesToNotebook,
         deletePage,
         movePageToTrash,
