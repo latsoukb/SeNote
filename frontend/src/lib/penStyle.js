@@ -1,3 +1,4 @@
+import { storageKey } from './dataStore';
 import { useEffect, useState } from 'react';
 
 /**
@@ -31,7 +32,7 @@ const isExistingStudent = () => {
   try {
     if (EXISTING_STUDENT_KEYS.some((k) => localStorage.getItem(k) != null)) return true;
     // Un trait enregistré contient toujours "points" : inutile de lire tout le JSON.
-    return (localStorage.getItem('senote-data-v3') || '').includes('"points"');
+    return (localStorage.getItem(storageKey()) || '').includes('"points"');
   } catch {
     return false;
   }

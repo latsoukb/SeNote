@@ -22,6 +22,7 @@ import Icon from '../ui/icon';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
+import SyncStatus from '../SyncStatus';
 
 /** Ligne de la barre latérale : 44 px, pastille d'accent quand elle est active. */
 const SidebarRow = React.forwardRef(
@@ -245,7 +246,12 @@ const LibrarySidebar = ({
       ))}
     </div>
     <div className="shrink-0 space-y-0.5 border-t border-ui-separator/70 px-3 py-2">
-      {student ? <StudentBlock {...student} /> : account ? <AccountBlock {...account} /> : null}
+      {student ? <StudentBlock {...student} /> : account ? (
+        <>
+          <AccountBlock {...account} />
+          <SyncStatus />
+        </>
+      ) : null}
       <SidebarRow
         icon={Trash2}
         label="Corbeille"

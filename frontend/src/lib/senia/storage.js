@@ -4,9 +4,12 @@
  * Toutes les lectures et écritures tolèrent un localStorage plein ou bloqué.
  */
 
-const CONVERSATIONS_KEY = 'senote-senia-v1';
-const LEVEL_KEY = 'senote-senia-level';
-const QUOTA_KEY = 'senote-senia-quota';
+import { scopedKey } from '../accountScope';
+
+// Propres à chaque compte (édition publique) : les conversations sont personnelles.
+const CONVERSATIONS_KEY = () => scopedKey('senote-senia-v1');
+const LEVEL_KEY = () => scopedKey('senote-senia-level');
+const QUOTA_KEY = () => scopedKey('senote-senia-quota');
 
 /** Au-delà, les conversations les plus anciennes sont effacées (spec section 8). */
 export const MAX_CONVERSATIONS = 30;
@@ -53,16 +56,16 @@ const write = (key, value) => {
 
 /** { level: '5e', series: null } ou null si l'élève ne l'a pas encore indiqué. */
 export const loadLevel = () => {
-  const v = read(LEVEL_KEY, null);
+  const v = read(LEVEL_KEY(), null);
   return v && levelInfo(v.level) ? v : null;
 };
 
-export const saveLevel = (value) => write(LEVEL_KEY, value);
+export const saveLevel = (value) => write(LEVEL_KEY(), value);
 
 /* ── Conversations ────────────────────────────────────────────────────── */
 
 export const loadConversations = () => {
-  const v = read(CONVERSATIONS_KEY, null);
+  const v = read(CONVERSATIONS_KEY(), null);
   return Array.isArray(v?.conversations) ? v.conversations : [];
 };
 
@@ -97,7 +100,7 @@ export const saveConversations = (conversations) => {
       })
       .reverse(),
   }));
-  write(CONVERSATIONS_KEY, { version: 1, conversations: lean });
+  write(CONVERSATIONS_KEY(), { version: 1, conversations: lean });
   return sorted.length - kept.length;
 };
 
@@ -106,12 +109,12 @@ export const saveConversations = (conversations) => {
 const today = () => new Date().toISOString().slice(0, 10);
 
 export const loadQuotaUsed = () => {
-  const v = read(QUOTA_KEY, null);
+  const v = read(QUOTA_KEY(), null);
   return v && v.date === today() ? v.count : 0;
 };
 
 export const incrementQuota = () => {
   const count = loadQuotaUsed() + 1;
-  write(QUOTA_KEY, { date: today(), count });
+  write(QUOTA_KEY(), { date: today(), count });
   return count;
 };

@@ -9,8 +9,10 @@ import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
 import AuthGate from './components/AuthGate';
+import AccountScope from './components/AccountScope';
 import { EntitlementProvider } from './context/EntitlementContext';
 import { NotesProvider } from './context/NotesContext';
+import { SyncProvider } from './context/SyncContext';
 import { OpenNotebooksProvider } from './context/OpenNotebooksContext';
 import { SplitProvider } from './context/SplitContext';
 import { StudentClassProvider } from './context/StudentClassContext';
@@ -62,8 +64,10 @@ function App() {
         <SettingsProvider>
          <AuthProvider>
           <AuthGate>
+          <AccountScope>
           <EntitlementProvider>
           <NotesProvider>
+            <SyncProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <SplitProvider>
@@ -77,8 +81,10 @@ function App() {
             </StudentClassProvider>
             </SplitProvider>
             </OpenNotebooksProvider>
+            </SyncProvider>
           </NotesProvider>
           </EntitlementProvider>
+          </AccountScope>
           </AuthGate>
          </AuthProvider>
         </SettingsProvider>

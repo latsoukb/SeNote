@@ -1,8 +1,12 @@
 // Stockage local : double cle alternee + copie de secours.
 // Regle : jamais ecraser des donnees valides par un etat vide,
 // et jamais perdre les donnees a cause d'un JSON corrompu ou du quota.
-export const STORAGE_KEY = 'senote-data-v3';
-export const BACKUP_KEY = 'senote-data-v3.bak';
+import { scopedKey } from './accountScope';
+
+const BASE_KEY = 'senote-data-v3';
+/** Clés du compte actif (inchangées en édition école et pour le propriétaire de l'appareil). */
+export const storageKey = () => scopedKey(BASE_KEY);
+export const backupKey = () => scopedKey(`${BASE_KEY}.bak`);
 const LEGACY_KEYS = ['senote-data-v2', 'senote-data-v1'];
 
 // Plafond du JSON workspace : localStorage ~5 Mo, et on garde 2 copies
@@ -76,7 +80,7 @@ const isEmptyWorkspace = (data) =>
 
 // Vrai si une copie stockee contient des cahiers / dossiers.
 const storedHasContent = () => {
-  for (const key of [STORAGE_KEY, BACKUP_KEY]) {
+  for (const key of [storageKey(), backupKey()]) {
     const data = parseWorkspace(readRaw(key));
     if (data && !isEmptyWorkspace(data)) return true;
   }
@@ -108,17 +112,17 @@ export const unwrapWorkspace = (payload) => {
 // Lecture : primaire, sinon secours (avec reparation), sinon anciennes cles.
 // Un JSON corrompu ne donne jamais une bibliotheque vide.
 export const loadWorkspace = async () => {
-  const primary = parseWorkspace(readRaw(STORAGE_KEY));
+  const primary = parseWorkspace(readRaw(storageKey()));
   if (primary) {
     bootLoadedValid = true;
     return primary;
   }
-  const backupRaw = readRaw(BACKUP_KEY);
+  const backupRaw = readRaw(backupKey());
   const backup = parseWorkspace(backupRaw);
   if (backup) {
     bootLoadedValid = true;
     // Reparation : on remet la copie de secours comme copie primaire.
-    if (backupRaw) writeRaw(STORAGE_KEY, backupRaw);
+    if (backupRaw) writeRaw(storageKey(), backupRaw);
     return backup;
   }
   for (const key of LEGACY_KEYS) {
@@ -155,12 +159,12 @@ export const saveWorkspace = async (data) => {
     return null;
   }
 
-  const previousRaw = readRaw(STORAGE_KEY);
-  if (!writeRaw(STORAGE_KEY, raw)) return null;
+  const previousRaw = readRaw(storageKey());
+  if (!writeRaw(storageKey(), raw)) return null;
   // Copie de secours = etat precedent (celui d'avant cette ecriture).
   // S'il n'y a pas encore de secours, on y met l'etat courant.
-  if (previousRaw && previousRaw !== raw) writeRaw(BACKUP_KEY, previousRaw);
-  else if (!readRaw(BACKUP_KEY)) writeRaw(BACKUP_KEY, raw);
+  if (previousRaw && previousRaw !== raw) writeRaw(backupKey(), previousRaw);
+  else if (!readRaw(backupKey())) writeRaw(backupKey(), raw);
   bootLoadedValid = true;
   return payload;
 };
@@ -169,7 +173,7 @@ export const saveWorkspace = async (data) => {
 export const estimateWorkspaceBytes = (data) => JSON.stringify(wrapWorkspace(data)).length;
 
 /** Taille actuelle de la copie primaire stockee (octets). */
-export const getStoredWorkspaceBytes = () => readRaw(STORAGE_KEY)?.length || 0;
+export const getStoredWorkspaceBytes = () => readRaw(storageKey())?.length || 0;
 
 /** Vrai si ajouter `additionalBytes` depasserait le plafond local. */
 export const wouldExceedWorkspaceLimit = (additionalBytes) =>

@@ -1,4 +1,5 @@
 import { isNativeApp } from '../platform';
+import { scopedKey } from '../accountScope';
 import { buildSystemPrompt } from './prompt';
 import { formatDocuments } from './documents';
 
@@ -43,17 +44,19 @@ export const detectProvider = (rawKey) => {
 
 /* ── Stockage sur l'appareil ──────────────────────────────────────────── */
 
-const STORE_KEY = 'senote-byok';
+// Propre à chaque compte : la clé personnelle d'un compte n'est jamais utilisable par un autre.
+const storeKey = () => scopedKey('senote-byok');
 const EVENT = 'senote:byok-changed';
 let cache; // undefined = pas encore lu ; null = aucune clé ; { provider, key }
+let cacheKey = null; // clé de stockage pour laquelle `cache` a été lu
 
 const readRaw = async () => {
   try {
     if (isNativeApp()) {
       const { Preferences } = await import('@capacitor/preferences');
-      return (await Preferences.get({ key: STORE_KEY })).value;
+      return (await Preferences.get({ key: storeKey() })).value;
     }
-    return localStorage.getItem(STORE_KEY);
+    return localStorage.getItem(storeKey());
   } catch {
     return null;
   }
@@ -62,16 +65,18 @@ const readRaw = async () => {
 const writeRaw = async (value) => {
   if (isNativeApp()) {
     const { Preferences } = await import('@capacitor/preferences');
-    if (value == null) await Preferences.remove({ key: STORE_KEY });
-    else await Preferences.set({ key: STORE_KEY, value });
+    if (value == null) await Preferences.remove({ key: storeKey() });
+    else await Preferences.set({ key: storeKey(), value });
     return;
   }
-  if (value == null) localStorage.removeItem(STORE_KEY);
-  else localStorage.setItem(STORE_KEY, value);
+  if (value == null) localStorage.removeItem(storeKey());
+  else localStorage.setItem(storeKey(), value);
 };
 
 export const loadByok = async () => {
-  if (cache !== undefined) return cache;
+  // Un autre compte sur l'appareil : on relit, on ne réutilise jamais la clé du précédent.
+  if (cache !== undefined && cacheKey === storeKey()) return cache;
+  cacheKey = storeKey();
   try {
     const v = JSON.parse((await readRaw()) || 'null');
     cache = v?.key && PROVIDERS[v.provider] ? v : null;
@@ -82,6 +87,7 @@ export const loadByok = async () => {
 };
 
 export const saveByok = async (provider, key) => {
+  cacheKey = storeKey();
   cache = { provider, key: key.trim() };
   await writeRaw(JSON.stringify(cache));
   window.dispatchEvent(new Event(EVENT));

@@ -9,8 +9,9 @@ import {
 } from '../mock/mock';
 import { ensureNotebookSections, insertSection, notebookHasContent } from '../lib/notebookSections';
 import { dedupeById, dedupeNotebooks, mergeWorkspaces } from '../lib/workspaceMerge';
+import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
-import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, BACKUP_KEY } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
@@ -195,6 +196,8 @@ export const NotesProvider = ({ children }) => {
     };
   }, [applyWorkspace]);
 
+  // À jour dès le rendu : la synchronisation (composant enfant, dont les effets passent avant ceux-ci) doit lire l'état courant.
+  workspaceRef.current = { folders, notebooks, trash };
   useEffect(() => {
     workspaceRef.current = { folders, notebooks, trash };
     if (ready && !baselineRef.current) baselineRef.current = workspaceRef.current;
@@ -208,7 +211,7 @@ export const NotesProvider = ({ children }) => {
       const keep = collectPageImageRefs(workspaceRef.current);
       const keepSources = collectPdfSourceIds(workspaceRef.current);
       try {
-        const backup = JSON.parse(localStorage.getItem(BACKUP_KEY) || 'null');
+        const backup = JSON.parse(localStorage.getItem(backupKey()) || 'null');
         collectPageImageRefs(backup?.data || backup).forEach((r) => keep.add(r));
         collectPdfSourceIds(backup?.data || backup).forEach((id) => keepSources.add(id));
       } catch {
@@ -708,6 +711,34 @@ export const NotesProvider = ({ children }) => {
     [notebooks]
   );
 
+  /**
+   * Pont pour la synchronisation de compte (édition publique) : lecture de l'espace de travail,
+   * application des changements reçus et contrôle de la place disponible. Les changements passent
+   * par des mises à jour fonctionnelles : ce que l'utilisateur écrit en même temps n'est pas écrasé.
+   */
+  const syncBridge = useMemo(() => {
+    let batchBytes = 0;
+    const size = (v) => (v ? JSON.stringify(v).length : 0);
+    return {
+      read: () => workspaceRef.current,
+      normalize: migrateNotebook,
+      canFit: (incoming, replacing) => {
+        const extra = size(incoming) - size(replacing);
+        if (extra <= 0) return true;
+        if (wouldExceedWorkspaceLimit(batchBytes + extra)) return false;
+        batchBytes += extra;
+        return true;
+      },
+      apply: (changes) => {
+        batchBytes = 0;
+        workspaceRef.current = applyChanges(workspaceRef.current, changes);
+        setNotebooksRaw((prev) => dedupeNotebooks(applyChanges({ notebooks: prev }, changes).notebooks));
+        setTrash((t) => applyChanges({ trash: t }, changes).trash);
+        setFolders((f) => applyChanges({ folders: f }, changes).folders);
+      },
+    };
+  }, []);
+
   if (!ready) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-chrome-950">
@@ -757,6 +788,8 @@ export const NotesProvider = ({ children }) => {
         updateSection,
         deleteSection,
         getNotebook,
+        syncBridge,
+        syncReady: bootSyncDone,
         isNotebookLocked: (id) => lockedIds.has(id),
         canCreateNotebook: canCreateNotebook(notebooks.length, limited),
       }}

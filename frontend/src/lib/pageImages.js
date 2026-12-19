@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { scopedKey } from './accountScope';
 
 /**
  * Images de pages (PDF importés, documents de la Bibliothèque) stockées hors
  * des données des cahiers, dans IndexedDB (ADR 0002). Une page garde
  * `pdfBackground: "img:<id>"` ; l'ancien format `data:` reste lisible.
  */
-const DB_NAME = 'senote-page-images';
+const dbName = () => scopedKey('senote-page-images'); // propre à chaque compte (édition publique)
+/** Émis quand une image arrive depuis le compte (autre appareil) : les pages se rafraîchissent. */
+export const PAGE_IMAGE_READY_EVENT = 'senote:page-image-ready';
 const STORE = 'images';
 /** PDF d'origine des documents importés (export PDF net, décision 1). */
 const SOURCES = 'sources';
@@ -16,15 +19,24 @@ const SAFETY_MARGIN = 30 * 1024 * 1024;
 export const isPageImageRef = (src) => typeof src === 'string' && src.startsWith(REF_PREFIX);
 const refId = (ref) => ref.slice(REF_PREFIX.length);
 
+const urlCache = new Map();
 let dbPromise = null;
+let openedName = null;
 const openDb = () => {
-  if (dbPromise) return dbPromise;
+  const name = dbName();
+  if (dbPromise && openedName === name) return dbPromise;
+  // Changement de compte : on repart de la base de ce compte, sans réutiliser les adresses du précédent.
+  if (dbPromise) {
+    dbPromise.then((db) => db.close()).catch(() => {});
+    urlCache.clear();
+  }
+  openedName = name;
   dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB indisponible'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(name, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
@@ -34,6 +46,7 @@ const openDb = () => {
     req.onerror = () => reject(req.error);
   }).catch((e) => {
     dbPromise = null;
+    openedName = null;
     throw e;
   });
   return dbPromise;
@@ -103,7 +116,6 @@ export const storePageImages = async (dataUrls) => {
   return ids.map((id) => REF_PREFIX + id);
 };
 
-const urlCache = new Map();
 
 /** Source affichable : URL `blob:` pour une référence, valeur telle quelle sinon. */
 export const resolvePageImage = async (src) => {
@@ -120,6 +132,14 @@ export const resolvePageImage = async (src) => {
 export const usePageImageSrc = (src) => {
   const cached = isPageImageRef(src) ? urlCache.get(refId(src)) : src;
   const [resolved, setResolved] = useState(cached || null);
+  const [arrivals, setArrivals] = useState(0);
+  // Une image téléchargée depuis le compte relance la lecture des pages qui l'attendaient.
+  useEffect(() => {
+    if (!isPageImageRef(src) || resolved) return undefined;
+    const onReady = (e) => e.detail === refId(src) && setArrivals((n) => n + 1);
+    window.addEventListener(PAGE_IMAGE_READY_EVENT, onReady);
+    return () => window.removeEventListener(PAGE_IMAGE_READY_EVENT, onReady);
+  }, [src, resolved]);
   useEffect(() => {
     let alive = true;
     if (!isPageImageRef(src)) {
@@ -137,7 +157,7 @@ export const usePageImageSrc = (src) => {
     return () => {
       alive = false;
     };
-  }, [src]);
+  }, [src, arrivals]);
   return resolved;
 };
 
@@ -281,4 +301,51 @@ export const importPageImages = async (map) => {
   const blobs = await Promise.all(missing.map(([, d]) => dataUrlToBlob(d)));
   await tx('readwrite', (store) => missing.forEach(([id], i) => store.put(blobs[i], id)));
   return missing.length;
+};
+
+/* ── Synchronisation avec le compte (édition publique) ── */
+
+const idOfRef = (ref) => (isPageImageRef(ref) ? refId(ref) : ref);
+
+/** Contenu d'une image locale (Blob) ou null. `id` : identifiant, avec ou sans le préfixe `img:`. */
+export const getPageImageBlob = async (id) => {
+  try {
+    return (await tx('readonly', (store) => reqValue(store.get(idOfRef(id))))) || null;
+  } catch {
+    return null;
+  }
+};
+
+/** Enregistre une image reçue du compte sous son identifiant d'origine, puis prévient les pages. */
+export const putPageImageBlob = async (id, blob) => {
+  const key = idOfRef(id);
+  await tx('readwrite', (store) => store.put(blob, key));
+  window.dispatchEvent(new CustomEvent(PAGE_IMAGE_READY_EVENT, { detail: key }));
+};
+
+/** Identifiants des images présentes sur l'appareil. */
+export const listPageImageIds = async () => {
+  try {
+    return (await tx('readonly', (store) => reqValue(store.getAllKeys()))) || [];
+  } catch {
+    return [];
+  }
+};
+
+/** Efface la base d'images du compte actif (« effacer cet appareil »). */
+export const currentImageDbName = () => dbName();
+export const deleteImageDatabase = async (name = dbName()) => {
+  try {
+    if (dbPromise) (await dbPromise).close();
+  } catch {
+    /* déjà fermée */
+  }
+  dbPromise = null;
+  openedName = null;
+  urlCache.clear();
+  if (typeof indexedDB === 'undefined') return;
+  await new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase(name);
+    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  });
 };

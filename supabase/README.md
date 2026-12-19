@@ -56,3 +56,16 @@ Voix → texte pour les comptes Premium, via Groq Whisper (`whisper-large-v3-tur
 3. Redéployer aussi `senia-chat` (il accepte maintenant plusieurs images et des documents).
 
 Le statut Premium est vérifié côté serveur (403 `premium_required` pour un compte gratuit) ; l'app ne fait que refléter cette décision. L'audio n'est jamais stocké. Limites : 10 Mo par fichier, 2 minutes par enregistrement, 3 pièces jointes, 30 000 caractères lus par document.
+
+## Synchronisation des cahiers (`notebooks.sql`)
+
+Édition publique seulement. Un utilisateur retrouve ses cahiers sur un autre appareil après connexion Google.
+
+1. SQL Editor : exécuter `supabase/notebooks.sql` en entier (rejouable). Il crée les tables `notebooks` et `folders`, les fonctions d'écriture (`push_notebook`, `delete_notebook`, `push_folder`, `delete_folder`) et le stockage privé `senote-images` (images de pages et PDF d'origine).
+2. Rien à déployer : l'application parle directement à Supabase avec la session de l'utilisateur.
+
+Sécurité : RLS activée et forcée, lecture de ses propres lignes seulement, **aucune écriture directe** (tout passe par les fonctions, qui utilisent `auth.uid()`). Plafonds : 300 cahiers et 100 dossiers par compte, 2,5 Mo par cahier, 50 Mo par image. Les images sont dans un dossier par utilisateur, protégé par les mêmes règles.
+
+Conflits : chaque écriture porte la version vue par l'appareil ; si le serveur en a une autre, il répond `conflict` et n'écrit rien. L'application garde alors la version la plus récente comme cahier et conserve l'autre comme « copie en conflit ».
+Suppression définitive : le contenu est vidé, une trace reste pour que les autres appareils l'apprennent.
+Non synchronisées : les pages individuelles de la Corbeille (seuls les cahiers entiers le sont).

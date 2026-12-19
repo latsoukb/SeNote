@@ -11,12 +11,14 @@ import {
   CloudUpload,
   Copy,
   Download,
+  Eraser,
   GraduationCap,
   Info,
   LogOut,
   Moon,
   Palette,
   PenLine,
+  RefreshCw,
   Settings,
   Sparkles,
   Sun,
@@ -51,6 +53,8 @@ import { isSchoolEdition } from '../lib/edition';
 import { useAuth, accountInfo } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
 import { useNotes } from '../context/NotesContext';
+import { useSync } from '../context/SyncContext';
+import { syncLabel } from '../lib/sync/labels';
 import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import { LevelPicker } from './senia/SeniaConversation';
 
@@ -354,8 +358,20 @@ const AccountSection = () => {
   const { premium, plan, premiumUntil, openPremium } = useEntitlement();
   const { notebooks } = useNotes();
   const [confirming, setConfirming] = useState(false);
+  const [erasing, setErasing] = useState(false);
+  const sync = useSync();
   if (!user) return null;
   const { name, email } = accountInfo(user);
+  const syncInfo = syncLabel(sync);
+  const erase = async () => {
+    const result = await sync.eraseThisDevice();
+    if (!result.ok) {
+      setErasing(false);
+      toast.error('Des cahiers ne sont pas encore envoyés', {
+        description: 'Connecte-toi à Internet et laisse la synchronisation se terminer : tu ne perdras rien.',
+      });
+    }
+  };
   const untilLabel = premiumUntil
     ? new Date(premiumUntil).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
     : '';
@@ -379,7 +395,26 @@ const AccountSection = () => {
         )}
       </Row>
     </Group>
-    <Group footer="Se déconnecter ne supprime pas tes cahiers : ils restent sur cet appareil.">
+    {sync.enabled ? (
+      <Group footer="Tes cahiers sont aussi enregistrés sur ton compte : tu les retrouves sur tes autres appareils après connexion. Sans réseau, tout continue de fonctionner et part au retour d’Internet.">
+        <Row label="Synchronisation" description={[syncInfo.title, syncInfo.detail].filter(Boolean).join(' · ')}>
+          <ActionButton variant="plain" icon={RefreshCw} onClick={sync.syncNow} disabled={syncInfo.tone === 'busy'}>
+            Synchroniser
+          </ActionButton>
+        </Row>
+        <Row label="Libérer cet appareil" description="Efface les cahiers d’ici (ils restent sur ton compte) et te déconnecte.">
+          {erasing ? (
+            <span className="flex gap-2">
+              <ActionButton variant="plain" onClick={() => setErasing(false)}>Annuler</ActionButton>
+              <ActionButton variant="destructive" onClick={erase}>Effacer</ActionButton>
+            </span>
+          ) : (
+            <ActionButton variant="plain" icon={Eraser} onClick={() => setErasing(true)}>Effacer</ActionButton>
+          )}
+        </Row>
+      </Group>
+    ) : null}
+    <Group footer="Se déconnecter ne supprime pas tes cahiers : ils restent sur cet appareil, invisibles pour les autres comptes.">
       <Row label={name} description={email !== name ? email : undefined}>
         {confirming ? (
           <span className="flex gap-2">
