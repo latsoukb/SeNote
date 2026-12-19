@@ -20,9 +20,13 @@ import { LIMITS, prepareFile, transcriptAttachment } from '../../lib/senia/attac
 import { transcribeAudio } from '../../lib/senia/transcribe';
 import { toast } from 'sonner';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
+import { completePartialMarkdown } from '../../lib/senia/markdown';
+
+// Le rendu markdown (et KaTeX) n'est chargé qu'à la première réponse affichée, en édition publique.
+const Markdown = React.lazy(() => import('./Markdown'));
 
 /** Texte de SeNia qui s'écrit progressivement (sauf si l'appareil demande moins d'animations). */
-const RevealText = ({ text, streaming, onDone }) => {
+const RevealText = ({ text, streaming, onDone, markdown = false }) => {
   const reduced = useReducedMotion();
   const [shown, setShown] = useState(streaming && !reduced ? 0 : text.length);
   const doneRef = useRef(onDone);
@@ -46,7 +50,14 @@ const RevealText = ({ text, streaming, onDone }) => {
     return () => clearInterval(id);
   }, [text, streaming, reduced]);
 
-  return <>{text.slice(0, shown)}</>;
+  const visible = text.slice(0, shown);
+  if (!markdown) return <>{visible}</>;
+  const source = shown < text.length ? completePartialMarkdown(visible) : visible;
+  return (
+    <React.Suspense fallback={<span className="whitespace-pre-wrap">{visible}</span>}>
+      <Markdown text={source} />
+    </React.Suspense>
+  );
 };
 
 const Thinking = () => (
@@ -371,13 +382,24 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                 <div key={m.id} className="flex">
                   <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-ui-surface px-3.5 py-2.5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
                     <p className="mb-0.5 type-caption font-semibold text-ui-label"><SeniaName /></p>
-                    <p className="whitespace-pre-wrap type-body">
-                      <RevealText
-                        text={m.text}
-                        streaming={m.streaming}
-                        onDone={() => finishStreaming(current.id, m.id)}
-                      />
-                    </p>
+                    {publicEdition ? (
+                      <div className="type-body">
+                        <RevealText
+                          markdown
+                          text={m.text}
+                          streaming={m.streaming}
+                          onDone={() => finishStreaming(current.id, m.id)}
+                        />
+                      </div>
+                    ) : (
+                      <p className="whitespace-pre-wrap type-body">
+                        <RevealText
+                          text={m.text}
+                          streaming={m.streaming}
+                          onDone={() => finishStreaming(current.id, m.id)}
+                        />
+                      </p>
+                    )}
                     {publicEdition && m.kind === 'quota' ? <QuotaActions /> : null}
                   </div>
                 </div>

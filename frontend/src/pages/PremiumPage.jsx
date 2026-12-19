@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,7 +8,8 @@ import Icon from '../components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
-import { PLANS, PREMIUM_BENEFITS } from '../lib/freemium';
+import { PLANS } from '../lib/freemium';
+import PlanCards from '../components/PlanCards';
 import { PAYMENT_METHODS, isPaymentEnabled, startPayment } from '../lib/payments';
 
 /**
@@ -21,6 +22,8 @@ const PremiumPage = () => {
   const { premium, plan: currentPlan, premiumUntil } = useEntitlement();
   const [selected, setSelected] = useState('yearly');
   const [busy, setBusy] = useState(false);
+  const payRef = useRef(null);
+  const chosenPlan = PLANS.find((p) => p.id === selected) || PLANS[1];
 
   const pay = async (method) => {
     setBusy(true);
@@ -38,7 +41,7 @@ const PremiumPage = () => {
 
   return (
     <main className="h-dvh overflow-y-auto bg-ui-canvas px-4 py-10 text-ui-label">
-      <div className="mx-auto w-full max-w-md">
+      <div className="mx-auto w-full max-w-4xl">
         <div className="mb-6 flex justify-center">
           <Logo size="md" />
         </div>
@@ -47,7 +50,7 @@ const PremiumPage = () => {
           Tout SeNote, sans limite et sans publicité.
         </p>
 
-        <div className="material-panel mb-4 rounded-2xl p-4">
+        <div className="material-panel mx-auto mb-8 max-w-md rounded-2xl p-4">
           <p className="type-footnote text-ui-label-2">Le Premium sera activé sur le compte :</p>
           <p className="break-all type-body font-semibold">{user?.email}</p>
           <button
@@ -65,41 +68,24 @@ const PremiumPage = () => {
           ) : null}
         </div>
 
-        <ul className="mb-5 space-y-1 px-1" aria-label="Avantages">
-          {PREMIUM_BENEFITS.map((b) => (
-            <li key={b} className="flex min-h-8 items-center gap-2.5 type-callout">
-              <Icon icon={Check} size="menu" className="text-brand-600" />
-              {b}
-            </li>
-          ))}
-        </ul>
+        <PlanCards
+          selected={selected}
+          onChoose={(id) => {
+            setSelected(id);
+            requestAnimationFrame(() =>
+              payRef.current?.scrollIntoView({
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                block: 'center',
+              })
+            );
+          }}
+        />
 
-        <ul role="radiogroup" aria-label="Offre" className="mb-4 space-y-2">
-          {PLANS.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected === p.id}
-                onClick={() => setSelected(p.id)}
-                className={cn(
-                  'flex w-full items-center gap-3 rounded-2xl bg-ui-surface px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-                  selected === p.id ? 'ring-2 ring-brand-500' : 'shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]'
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block type-body font-semibold">{p.name}</span>
-                  <span className="block type-footnote text-ui-label-2">
-                    {p.price} <span className="text-ui-label-3">{p.period}</span>
-                  </span>
-                  {p.note ? <span className="block type-caption text-ui-label-3">{p.note}</span> : null}
-                </span>
-                {selected === p.id ? <Icon icon={Check} size="bar" className="text-brand-600" /> : null}
-              </button>
-            </li>
-          ))}
-        </ul>
-
+        <section ref={payRef} aria-label="Paiement" className="mx-auto mt-10 max-w-md scroll-mt-6">
+          <p className="mb-3 text-center type-callout text-ui-label-2">
+            Offre choisie : <span className="font-semibold text-ui-label">{chosenPlan.name}</span> · {chosenPlan.price}{' '}
+            {chosenPlan.period.startsWith('/') ? chosenPlan.period : ''}
+          </p>
         <div className="space-y-2">
           {PAYMENT_METHODS.map((m) => (
             <ActionButton
@@ -114,8 +100,9 @@ const PremiumPage = () => {
             </ActionButton>
           ))}
         </div>
+        </section>
 
-        <p className="mt-6 text-center type-footnote text-ui-label-2">
+        <p className="mx-auto mt-6 max-w-md text-center type-footnote text-ui-label-2">
           Si ton abonnement s’arrête, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.
         </p>
         <p className="mt-4 text-center">

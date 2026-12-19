@@ -6,10 +6,31 @@
  */
 export const FREE_NOTEBOOK_LIMIT = 3;
 
+/**
+ * Offres, dans l'ordre d'affichage (gauche, centre, droite). `perMonth` : la ligne « par mois » des cartes ;
+ * `extra` : ce qui distingue l'offre (1 500 × 12 = 18 000 FCFA : l'annuel économise 8 100, soit 45 %).
+ */
 export const PLANS = [
-  { id: 'monthly', name: 'Mensuel', price: '1 500 FCFA', period: '/ mois' },
-  { id: 'yearly', name: 'Annuel', price: '9 900 FCFA', period: '/ an', note: 'Soit 825 FCFA par mois' },
-  { id: 'lifetime', name: 'À vie', price: '20 000 FCFA', period: 'une seule fois', note: 'Payé une fois, pour toujours' },
+  { id: 'monthly', name: 'Mensuel', price: '1 500 FCFA', period: '/ mois', perMonth: '1 500 FCFA par mois', extra: 'Renouvelé chaque mois' },
+  {
+    id: 'yearly',
+    name: 'Annuel',
+    price: '9 900 FCFA',
+    period: '/ an',
+    note: 'Soit 825 FCFA par mois',
+    perMonth: 'Soit 825 FCFA par mois',
+    extra: 'Économie de 45 % sur l’année',
+    popular: true,
+  },
+  {
+    id: 'lifetime',
+    name: 'À vie',
+    price: '20 000 FCFA',
+    period: 'une seule fois',
+    note: 'Payé une fois, pour toujours',
+    perMonth: 'Une seule fois, sans abonnement',
+    extra: 'Payé une fois, pour toujours',
+  },
 ];
 
 /** Avantages affichés sur les écrans Premium (uniquement des choses vraies et déjà livrées). */

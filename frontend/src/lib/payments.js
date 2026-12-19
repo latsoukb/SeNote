@@ -28,14 +28,22 @@ export const startPayment = async (plan, method) => {
 };
 
 /** Ouvre la page de paiement : navigateur système sur mobile, nouvel onglet sur le web. */
-export const openPaymentPage = async () => {
+export const openPaymentPage = async (planId) => {
   if (!PAYMENT_PAGE_URL) return false;
+  let target = PAYMENT_PAGE_URL;
+  try {
+    const url = new URL(PAYMENT_PAGE_URL);
+    if (planId) url.searchParams.set('plan', planId);
+    target = url.toString();
+  } catch {
+    /* adresse relative ou invalide : utilisée telle quelle */
+  }
   const { isNativeApp } = await import('./platform');
   if (isNativeApp()) {
     const { Browser } = await import('@capacitor/browser');
-    await Browser.open({ url: PAYMENT_PAGE_URL });
+    await Browser.open({ url: target });
   } else {
-    window.open(PAYMENT_PAGE_URL, '_blank', 'noopener');
+    window.open(target, '_blank', 'noopener');
   }
   return true;
 };
