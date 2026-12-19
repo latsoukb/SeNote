@@ -679,7 +679,7 @@ const PageSheet = ({
       onRequestActivate?.();
     }
 
-    if (tool === 'ruler') return;
+    if (tool === 'ruler' || tool === 'view') return; // 'view' : cahier en lecture seule
     if (stylusOnly && !canDrawWithPointer(e, stylusOnly)) return;
 
     if (tool === 'text') {
@@ -1026,7 +1026,9 @@ const PageSheet = ({
       ? 'canvas-eraser'
       : tool === 'text'
         ? 'canvas-text'
-        : 'canvas-pen';
+        : tool === 'view'
+          ? ''
+          : 'canvas-pen';
 
   // Sous 100 %, c'est la vue parente qui rapetisse la page : ici, la page la remplit.
   const effectiveZoom = isActive ? Math.max(1, writeZoom) : 1;

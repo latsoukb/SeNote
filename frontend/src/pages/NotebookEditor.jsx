@@ -20,6 +20,8 @@ import { useSplit } from '../context/SplitContext';
 import SeniaPanel from '../components/senia/SeniaPanel';
 import { snapshotPage } from '../lib/senia/pageSnapshot';
 import { useSeniaEnabled } from '../lib/senia/access';
+import { useEntitlement } from '../context/EntitlementContext';
+import LockedNotice from '../components/editor/LockedNotice';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { notifyUndo } from '../lib/notify';
 import TextPromptDialog from '../components/ui/text-prompt-dialog';
@@ -67,6 +69,15 @@ const NotebookEditor = () => {
     getUndoStacks,
   } = useOpenNotebooks();
   const notebook = getNotebook(id);
+  // Cahier verrouillé (gratuit, au-delà de 3) : lecture seule. L'export PDF reste possible.
+  const { isNotebookLocked } = useNotes();
+  const { openPremium } = useEntitlement();
+  const locked = Boolean(notebook && isNotebookLocked(notebook.id));
+  /** Vrai (et ouvre l'écran Premium) si l'action est refusée parce que le cahier est verrouillé. */
+  const deny = () => {
+    if (locked) openPremium('locked');
+    return locked;
+  };
   const sections = notebook ? getNotebookSections(notebook) : [];
   const initialSession = id ? getNotebookSession(id) : null;
 
@@ -219,12 +230,12 @@ const NotebookEditor = () => {
 
   const handleAutoAddPage = useCallback(
     (template) => {
-      if (!notebook || !lastSection) return;
+      if (!notebook || !lastSection || locked) return;
       const newIdx = pages.length;
       addPage(notebook.id, lastSection.id, template);
       setCurrentPageIdx(newIdx);
     },
-    [addPage, notebook, lastSection, pages.length]
+    [addPage, notebook, lastSection, pages.length, locked]
   );
 
   const currentPage = pages[currentPageIdx] || pages[0];
@@ -293,10 +304,17 @@ const NotebookEditor = () => {
     );
   }
 
-  const renameNotebook = (title) => updateNotebook(notebook.id, { title });
+  const renameNotebook = (title) => {
+    if (deny()) return;
+    updateNotebook(notebook.id, { title });
+  };
 
   /** Ajoute une page ; sans `template`, reprend celui de la page courante (PDF → vierge). */
   const handleAddPage = (template, mode = addPageMode) => {
+    if (deny()) {
+      setAddPageOpen(false);
+      return;
+    }
     const tpl =
       template ||
       (isPdfPage(currentPage) ? 'blank' : currentPage?.template) ||
@@ -326,6 +344,7 @@ const NotebookEditor = () => {
 
   /** Envoie la page à la Corbeille ; « Annuler » la remet à sa place. */
   const handleDeletePage = (page, idx) => {
+    if (deny()) return;
     const section = sectionOfPage(page.id);
     if (!section || pages.length <= 1) return;
     deletePage(notebook.id, section.id, page.id);
@@ -337,6 +356,7 @@ const NotebookEditor = () => {
 
   /** « Insérer une page avant / après » depuis le menu d'une miniature. */
   const handleInsertFromPanel = (idx, position) => {
+    if (deny()) return;
     const ref = pages[idx];
     const here = ref ? locatePage(sections, ref.id) : null;
     if (!here) return;
@@ -349,6 +369,7 @@ const NotebookEditor = () => {
   };
 
   const handlePageUpdate = (pageId, patch) => {
+    if (locked) return;
     const section = sectionOfPage(pageId);
     if (!section) return;
     updatePage(notebook.id, section.id, pageId, patch);
@@ -373,6 +394,7 @@ const NotebookEditor = () => {
   });
 
   const handleUndo = () => {
+    if (deny()) return;
     const stack = undoStackRef.current[currentPage.id] || [];
     if (stack.length === 0) return;
     const prev = stack.pop();
@@ -384,6 +406,7 @@ const NotebookEditor = () => {
   };
 
   const handleRedo = () => {
+    if (deny()) return;
     const redo = redoStackRef.current[currentPage.id] || [];
     if (redo.length === 0) return;
     const next = redo.pop();
@@ -432,6 +455,7 @@ const NotebookEditor = () => {
   };
 
   const handleAddInstrument = (kind, sizeCm) => {
+    if (deny()) return;
     pushUndo(currentPage.id, clonePageSnapshot(currentPage));
     // Un seul instrument de chaque sorte par page (les deux équerres comptent pour une).
     const existing = (currentPage.instruments || []).filter((i) => i.type !== kind);
@@ -506,7 +530,7 @@ const NotebookEditor = () => {
             sectionTitle={sections.length > 1 ? sectionOfPage(currentPage?.id)?.title : null}
             pagesOpen={sidebarOpen}
             onTogglePages={() => setSidebarOpen((v) => !v)}
-            tools={toolbar}
+            tools={locked ? <LockedNotice onUpgrade={() => openPremium('locked')} /> : toolbar}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onAddPage={() => handleAddPage(undefined, 'after')}
@@ -561,14 +585,14 @@ const NotebookEditor = () => {
               pageIndex={currentPageIdx}
               pageCount={pages.length}
               onTurnPage={handlePageChange}
-              autoAddPage={settings.autoAddPage}
+              autoAddPage={settings.autoAddPage && !locked}
               onAutoAddPage={() => {
                 const last = pages[pages.length - 1];
                 handleAutoAddPage(
                   (isPdfPage(last) ? 'blank' : last?.template) || notebook.pageTemplate || 'blank'
                 );
               }}
-              tool={tool}
+              tool={locked ? 'view' : tool}
               color={color}
               thickness={thickness}
               onPageUpdate={handlePageUpdate}
@@ -594,9 +618,9 @@ const NotebookEditor = () => {
                 scrollToPageRef.current = fn;
               }}
               scrollDirection={settings.scrollDirection}
-              autoAddPage={settings.autoAddPage}
+              autoAddPage={settings.autoAddPage && !locked}
               onAutoAddPage={handleAutoAddPage}
-              tool={tool}
+              tool={locked ? 'view' : tool}
               color={color}
               thickness={thickness}
               onPageUpdate={handlePageUpdate}
@@ -640,8 +664,9 @@ const NotebookEditor = () => {
         description="Le modèle choisi s’applique à toutes les pages, sauf les pages PDF."
         selected={notebook.pageTemplate}
         onSelect={(tpl) => {
-          setNotebookTemplate(notebook.id, tpl);
           setNotebookTemplateOpen(false);
+          if (deny()) return;
+          setNotebookTemplate(notebook.id, tpl);
           const name = PAGE_TEMPLATES.find((t) => t.id === tpl)?.name || tpl;
           toast.success(`Style « ${name} » appliqué à tout le cahier`);
         }}
@@ -658,7 +683,7 @@ const NotebookEditor = () => {
         selected={pageStyleTarget?.template}
         onSelect={(tpl) => {
           const styleSection = pageStyleTarget ? sectionOfPage(pageStyleTarget.id) : null;
-          if (pageStyleTarget && styleSection) {
+          if (!deny() && pageStyleTarget && styleSection) {
             setPageTemplate(notebook.id, styleSection.id, pageStyleTarget.id, tpl);
           }
           setPageStyleTarget(null);

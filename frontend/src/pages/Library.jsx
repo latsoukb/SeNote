@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
 import { useStudentClass } from '../context/StudentClassContext';
 import { useAuth, accountInfo } from '../context/AuthContext';
+import { useEntitlement } from '../context/EntitlementContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
@@ -137,6 +138,8 @@ const Library = () => {
     trash,
     addNotebook,
     importPdfNotebook,
+    isNotebookLocked,
+    canCreateNotebook,
     deleteNotebook,
     moveNotebookToFolder,
     updateNotebook,
@@ -159,6 +162,7 @@ const Library = () => {
   const viewParam = searchParams.get('view');
   const school = isSchoolEdition();
   const { user: authUser } = useAuth();
+  const { openPremium } = useEntitlement();
   const mainView =
     viewParam === 'reception' && school
       ? 'inbox'
@@ -313,9 +317,9 @@ const Library = () => {
   const folderIdForNew = currentFolder ? currentFolder.id : null;
 
   const handleCreateNotebook = ({ title, cover, template }) => {
-    addNotebook(title, cover, template, folderIdForNew);
+    const created = addNotebook(title, cover, template, folderIdForNew);
     setNewNotebookOpen(false);
-    toast.success('Cahier créé', { description: title });
+    if (created) toast.success('Cahier créé', { description: title });
   };
 
   const handleCreateFolder = (name) => {
@@ -327,6 +331,10 @@ const Library = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!canCreateNotebook) {
+      openPremium('limit');
+      return;
+    }
     setPdfImporting(true);
     const toastId = toast.loading('Import du PDF…', { description: file.name });
     try {
@@ -342,6 +350,10 @@ const Library = () => {
         return;
       }
       const nb = importPdfNotebook(title, backgrounds, 'cover-paper', folderIdForNew);
+      if (!nb) {
+        toast.dismiss(toastId);
+        return;
+      }
       toast.success('PDF importé', {
         id: toastId,
         description: `${plural(backgrounds.length, 'page', 'pages')} — écrivez par-dessus`,
@@ -496,7 +508,7 @@ const Library = () => {
             <NewCard
               allowFolder={selectedFolder === 'all'}
               importing={pdfImporting}
-              onNewNotebook={() => setNewNotebookOpen(true)}
+              onNewNotebook={() => (canCreateNotebook ? setNewNotebookOpen(true) : openPremium('limit'))}
               onNewFolder={() => {
                 setNewFolderColor(FOLDER_COLORS[0]);
                 setNewFolderOpen(true);
@@ -524,6 +536,7 @@ const Library = () => {
               notebook={nb}
               selectMode={selectMode}
               selected={selected.has(nb.id)}
+              locked={isNotebookLocked(nb.id)}
               {...cardActions}
             />
           ))}

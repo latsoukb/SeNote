@@ -8,6 +8,7 @@ import {
   FileUp,
   Folder,
   FolderInput,
+  Lock,
   Palette,
   Pencil,
   Star,
@@ -88,6 +89,7 @@ export const NotebookCard = ({
   folders,
   selectMode = false,
   selected = false,
+  locked = false,
   onToggleSelect,
   onRename,
   onSetCover,
@@ -104,7 +106,17 @@ export const NotebookCard = ({
     : '';
 
   const cover = (
-    <NotebookCover color={coverColor(notebook.cover)} favorite={notebook.pinned} />
+    <div className="relative">
+      <NotebookCover color={coverColor(notebook.cover)} favorite={notebook.pinned} />
+      {locked ? (
+        <span
+          className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white"
+          title="Lecture seule"
+        >
+          <Lock size={14} aria-label="Cahier en lecture seule" />
+        </span>
+      ) : null}
+    </div>
   );
 
   return (
@@ -154,7 +166,7 @@ export const NotebookCard = ({
                     </span>
                   ) : null}
                 </MenuHeader>
-                <MenuItem icon={Pencil} onSelect={() => onRename(notebook)}>
+                <MenuItem icon={Pencil} disabled={locked} onSelect={() => onRename(notebook)}>
                   Renommer
                 </MenuItem>
                 <MenuSub>

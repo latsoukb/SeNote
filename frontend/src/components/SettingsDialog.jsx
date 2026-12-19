@@ -47,6 +47,9 @@ import { useSenia } from '../context/SeniaContext';
 import { useSeniaEnabled } from '../lib/senia/access';
 import { isSchoolEdition } from '../lib/edition';
 import { useAuth, accountInfo } from '../context/AuthContext';
+import { useEntitlement } from '../context/EntitlementContext';
+import { useNotes } from '../context/NotesContext';
+import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import { LevelPicker } from './senia/SeniaConversation';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
@@ -346,10 +349,34 @@ const AboutSection = ({ onClose }) => {
 
 const AccountSection = () => {
   const { user, signOut } = useAuth();
+  const { premium, plan, premiumUntil, openPremium } = useEntitlement();
+  const { notebooks } = useNotes();
   const [confirming, setConfirming] = useState(false);
   if (!user) return null;
   const { name, email } = accountInfo(user);
+  const untilLabel = premiumUntil
+    ? new Date(premiumUntil).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+    : '';
   return (
+    <>
+    <Group title="SeNote Premium">
+      <Row
+        label={premium ? 'SeNote Premium' : 'Version gratuite'}
+        description={
+          premium
+            ? plan === 'lifetime'
+              ? 'Premium à vie'
+              : `Actif jusqu’au ${untilLabel}`
+            : `${Math.min(notebooks.length, FREE_NOTEBOOK_LIMIT)} cahier${notebooks.length > 1 ? 's' : ''} sur ${FREE_NOTEBOOK_LIMIT}`
+        }
+      >
+        {premium ? null : (
+          <ActionButton variant="primary" onClick={() => openPremium('account')}>
+            Passer à Premium
+          </ActionButton>
+        )}
+      </Row>
+    </Group>
     <Group footer="Se déconnecter ne supprime pas tes cahiers : ils restent sur cet appareil.">
       <Row label={name} description={email !== name ? email : undefined}>
         {confirming ? (
@@ -362,6 +389,7 @@ const AccountSection = () => {
         )}
       </Row>
     </Group>
+    </>
   );
 };
 

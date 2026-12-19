@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../../context/NotesContext';
+import { useEntitlement } from '../../context/EntitlementContext';
 import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import { useSplit } from '../../context/SplitContext';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
@@ -207,7 +208,8 @@ const PositionPicker = ({ doc, pages, where, onWhere, afterPageId, onAfterPage, 
 /** Fiche d'un document et téléchargement dans les cahiers (décision 6). */
 const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const navigate = useNavigate();
-  const { notebooks, folders, importPdfNotebook, updateNotebookMeta, insertPdfSection } = useNotes();
+  const { notebooks, folders, importPdfNotebook, updateNotebookMeta, insertPdfSection, canCreateNotebook, isNotebookLocked } = useNotes();
+  const { openPremium } = useEntitlement();
   const { updateNotebookSession, openIds } = useOpenNotebooks();
   const { openReference } = useSplit();
   const [mode, setMode] = useState('new');
@@ -245,7 +247,10 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
 
   if (!doc) return null;
   const busy = Boolean(step);
-  const sorted = [...notebooks].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  // Ajouter des pages : jamais dans un cahier verrouillé (lecture seule). Lire à côté : permis.
+  const sorted = notebooks
+    .filter((n) => mode === 'split' || !isNotebookLocked(n.id))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const targetNotebook = notebooks.find((n) => n.id === notebookId) || null;
   const targetPages = targetNotebook ? flattenPages(getNotebookSections(targetNotebook)) : [];
   const positionReady = where !== 'after' || (afterPageId && targetPages.some((p) => p.id === afterPageId));
@@ -271,6 +276,10 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
 
   const run = async () => {
     if (runningRef.current) return;
+    if (mode === 'new' && !canCreateNotebook) {
+      openPremium('limit');
+      return;
+    }
     runningRef.current = true;
     setStep({ phase: 'download', progress: 0 });
     try {
@@ -290,6 +299,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       const origine = originOf(doc);
       if (mode === 'new') {
         const nb = importPdfNotebook(doc.titre, refs, coverForColor(matiere?.couleur), folder?.id || null);
+        if (!nb) return;
         updateNotebookMeta(nb.id, { origine });
         toast.success('Document téléchargé', {
           description: folder ? `Rangé dans « ${folder.name} »` : `${refs.length} pages, prêtes à annoter`,
@@ -297,6 +307,10 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
         onOpenChange(false);
         navigate(`/notebook/${nb.id}`);
       } else {
+        if (isNotebookLocked(notebookId)) {
+          openPremium('locked');
+          return;
+        }
         const target = notebooks.find((n) => n.id === notebookId);
         if (!target || !getNotebookSections(target).length) throw new Error('Choisis un cahier');
         if (where === 'after' && !targetPages.some((p) => p.id === afterPageId)) throw new Error('Choisis une page');
@@ -382,7 +396,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
               setMode(o.id);
               // Pour lire à côté, on propose d'abord le cahier ouvert en dernier.
               if (o.id === 'split' && !notebookId) {
-                const lastOpen = [...(openIds || [])].reverse().find((id) => notebooks.some((n) => n.id === id));
+                const lastOpen = [...(openIds || [])].reverse().find((id) => sorted.some((n) => n.id === id));
                 setNotebookId(lastOpen || sorted[0]?.id || null);
               }
             }}

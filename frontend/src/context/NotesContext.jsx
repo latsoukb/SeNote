@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import {
   newNotebook as createNotebook,
@@ -18,6 +18,9 @@ import {
   restoreMissingPdfSources,
   getDriveStatus,
 } from '../lib/googleDriveSync';
+
+import { useEntitlement } from './EntitlementContext';
+import { canCreateNotebook, lockedNotebookIds } from '../lib/freemium';
 
 const NotesContext = createContext(null);
 
@@ -51,7 +54,45 @@ const defaultData = () => emptyLibrary();
 
 export const NotesProvider = ({ children }) => {
   const [folders, setFolders] = useState([]);
-  const [notebooks, setNotebooks] = useState([]);
+  const [notebooks, setNotebooksRaw] = useState([]);
+  const { limited, openPremium } = useEntitlement();
+  // Cahiers verrouillés (gratuit, au-delà de 3) : lecture seule, jamais supprimés.
+  const lockedIds = useMemo(() => lockedNotebookIds(notebooks, limited), [notebooks, limited]);
+  const lockedRef = useRef(lockedIds);
+  lockedRef.current = lockedIds;
+  const notebookCountRef = useRef(0);
+  notebookCountRef.current = notebooks.length;
+  const limitedRef = useRef(limited);
+  limitedRef.current = limited;
+
+  /**
+   * Modification utilisateur de la liste des cahiers. Garde-fou : le contenu (sections,
+   * pages) et le titre d'un cahier verrouillé ne changent jamais, quel que soit l'appelant.
+   * La synchronisation (Drive) passe par `setNotebooksRaw` : on ne bloque pas le rapatriement.
+   */
+  const setNotebooks = useCallback((updater) => {
+    setNotebooksRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const locked = lockedRef.current;
+      if (!locked.size) return next;
+      const before = new Map(prev.map((n) => [n.id, n]));
+      let changed = false;
+      const guarded = next.map((n) => {
+        const old = before.get(n.id);
+        if (!locked.has(n.id) || !old || (n.sections === old.sections && n.title === old.title)) return n;
+        changed = true;
+        return { ...n, sections: old.sections, title: old.title, updatedAt: old.updatedAt };
+      });
+      return changed ? guarded : next;
+    });
+  }, []);
+
+  /** Création refusée au-delà de la limite gratuite : ouvre l'écran Premium. */
+  const creationAllowed = useCallback(() => {
+    if (canCreateNotebook(notebookCountRef.current, limitedRef.current)) return true;
+    openPremium('limit');
+    return false;
+  }, [openPremium]);
   const [trash, setTrash] = useState(emptyTrash);
   // Vrai quand les fusions du démarrage (Drive, backend) sont terminées.
   const [bootSyncDone, setBootSyncDone] = useState(false);
@@ -71,7 +112,7 @@ export const NotesProvider = ({ children }) => {
     if (!data) return;
     // Un identifiant ne désigne qu'une entrée : un doublon (même id) n'apparaît qu'une fois.
     setFolders(dedupeById(data.folders ?? []).map((f) => ({ ...f, icon: f.icon === 'bag' ? 'bag' : 'folder' })));
-    setNotebooks(dedupeNotebooks((data.notebooks ?? []).map(migrateNotebook)));
+    setNotebooksRaw(dedupeNotebooks((data.notebooks ?? []).map(migrateNotebook)));
     setTrash(data.trash ?? emptyTrash());
   }, []);
 
@@ -320,10 +361,11 @@ export const NotesProvider = ({ children }) => {
   }, [performDriveSync]);
 
   const addNotebook = useCallback((title, cover, pageTemplate, folderId = null) => {
+    if (!creationAllowed()) return null;
     const nb = createNotebook(title, cover, pageTemplate, folderId);
     setNotebooks((prev) => [nb, ...prev]);
     return nb;
-  }, []);
+  }, [creationAllowed, setNotebooks]);
 
   const moveNotebookToTrash = useCallback((id) => {
     let entry = null;
@@ -339,9 +381,10 @@ export const NotesProvider = ({ children }) => {
         notebooks: [entry, ...(t.notebooks || []).filter((x) => x.id !== id)],
       }));
     }
-  }, []);
+  }, [setNotebooks]);
 
   const restoreNotebookFromTrash = useCallback((id) => {
+    if (!creationAllowed()) return;
     let restored = null;
     setTrash((t) => {
       const entry = t.notebooks.find((n) => n.id === id);
@@ -353,7 +396,7 @@ export const NotesProvider = ({ children }) => {
     if (restored) {
       setNotebooks((prev) => [restored, ...prev]);
     }
-  }, []);
+  }, [creationAllowed, setNotebooks]);
 
   const permanentlyDeleteNotebook = useCallback((id) => {
     setTrash((t) => ({ ...t, notebooks: t.notebooks.filter((n) => n.id !== id) }));
@@ -363,7 +406,7 @@ export const NotesProvider = ({ children }) => {
     setNotebooks((prev) =>
       prev.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n))
     );
-  }, []);
+  }, [setNotebooks]);
 
   /**
    * Métadonnées sans effet sur la date de modification (couverture, Favori,
@@ -371,19 +414,19 @@ export const NotesProvider = ({ children }) => {
    */
   const updateNotebookMeta = useCallback((id, patch) => {
     setNotebooks((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
-  }, []);
+  }, [setNotebooks]);
 
   const moveNotebookToFolder = useCallback((notebookId, folderId) => {
     setNotebooks((prev) =>
       prev.map((n) => (n.id === notebookId ? { ...n, folderId } : n))
     );
-  }, []);
+  }, [setNotebooks]);
 
   const togglePinNotebook = useCallback((id) => {
     setNotebooks((prev) =>
       prev.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n))
     );
-  }, []);
+  }, [setNotebooks]);
 
   const addFolder = useCallback((name, color, icon = 'folder') => {
     const folder = createFolder(name, color, icon);
@@ -402,14 +445,14 @@ export const NotesProvider = ({ children }) => {
     setNotebooks((prev) =>
       prev.map((n) => (ids.has(n.id) ? { ...n, folderId: folder.id } : n))
     );
-  }, []);
+  }, [setNotebooks]);
 
   const deleteFolder = useCallback((id) => {
     setFolders((prev) => prev.filter((f) => f.id !== id));
     setNotebooks((prev) =>
       prev.map((n) => (n.folderId === id ? { ...n, folderId: null } : n))
     );
-  }, []);
+  }, [setNotebooks]);
 
   const addPage = useCallback((notebookId, sectionId, template) => {
     const page = createPage(template);
@@ -421,7 +464,7 @@ export const NotesProvider = ({ children }) => {
       )
     );
     return page;
-  }, []);
+  }, [setNotebooks]);
 
   const insertPageAt = useCallback((notebookId, sectionId, index, template = 'blank') => {
     const page = createPage(template);
@@ -436,10 +479,11 @@ export const NotesProvider = ({ children }) => {
       })
     );
     return page;
-  }, []);
+  }, [setNotebooks]);
 
   const importPdfNotebook = useCallback(
     (title, pdfBackgrounds, cover = 'cover-paper', folderId = null) => {
+      if (!creationAllowed()) return null;
       const nb = {
         id: `nb-${Math.random().toString(36).slice(2, 10)}`,
         title: title || 'Document PDF',
@@ -461,7 +505,7 @@ export const NotesProvider = ({ children }) => {
       setNotebooks((prev) => [nb, ...prev]);
       return nb;
     },
-    []
+    [creationAllowed, setNotebooks]
   );
 
   const appendPdfPagesToNotebook = useCallback((notebookId, sectionId, pdfBackgrounds) => {
@@ -474,7 +518,7 @@ export const NotesProvider = ({ children }) => {
       )
     );
     return pages;
-  }, []);
+  }, [setNotebooks]);
 
   const movePageToTrash = useCallback((notebookId, sectionId, pageId) => {
     let entry = null;
@@ -509,7 +553,7 @@ export const NotesProvider = ({ children }) => {
         pages: [entry, ...(t.pages || []).filter((x) => x.id !== entry.id)],
       }));
     }
-  }, []);
+  }, [setNotebooks]);
 
   const restorePageFromTrash = useCallback((trashId) => {
     let entry = null;
@@ -540,7 +584,7 @@ export const NotesProvider = ({ children }) => {
         })
       );
     }
-  }, []);
+  }, [setNotebooks]);
 
   const permanentlyDeletePage = useCallback((trashId) => {
     setTrash((t) => ({ ...t, pages: t.pages.filter((p) => p.id !== trashId) }));
@@ -569,7 +613,7 @@ export const NotesProvider = ({ children }) => {
           : n
       )
     );
-  }, []);
+  }, [setNotebooks]);
 
   const setPageTemplate = useCallback((notebookId, sectionId, pageId, template) => {
     updatePage(notebookId, sectionId, pageId, { template, pdfBackground: undefined, pdfSource: undefined });
@@ -593,7 +637,7 @@ export const NotesProvider = ({ children }) => {
           : n
       )
     );
-  }, []);
+  }, [setNotebooks]);
 
   const addSection = useCallback((notebookId, title) => {
     const section = createSection(title || `Onglet`, 'blank');
@@ -605,7 +649,7 @@ export const NotesProvider = ({ children }) => {
       )
     );
     return section;
-  }, []);
+  }, [setNotebooks]);
 
   /**
    * Nouvel intercalaire fait de pages importées (Bibliothèque : « Ajouter à un cahier existant »),
@@ -629,7 +673,7 @@ export const NotesProvider = ({ children }) => {
       )
     );
     return { section, firstPageIndex };
-  }, []);
+  }, [setNotebooks]);
 
   const addPdfSection = useCallback(
     (notebookId, title, pdfBackgrounds, extra = {}) => insertPdfSection(notebookId, title, pdfBackgrounds, extra, { kind: 'end' }).section,
@@ -644,7 +688,7 @@ export const NotesProvider = ({ children }) => {
           : n
       )
     );
-  }, []);
+  }, [setNotebooks]);
 
   const deleteSection = useCallback((notebookId, sectionId) => {
     setNotebooks((prev) =>
@@ -657,7 +701,7 @@ export const NotesProvider = ({ children }) => {
         };
       })
     );
-  }, []);
+  }, [setNotebooks]);
 
   const getNotebook = useCallback(
     (id) => notebooks.find((n) => n.id === id),
@@ -713,6 +757,8 @@ export const NotesProvider = ({ children }) => {
         updateSection,
         deleteSection,
         getNotebook,
+        isNotebookLocked: (id) => lockedIds.has(id),
+        canCreateNotebook: canCreateNotebook(notebooks.length, limited),
       }}
     >
       {children}

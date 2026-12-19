@@ -8,6 +8,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
 import AuthGate from './components/AuthGate';
+import { EntitlementProvider } from './context/EntitlementContext';
 import { NotesProvider } from './context/NotesContext';
 import { OpenNotebooksProvider } from './context/OpenNotebooksContext';
 import { SplitProvider } from './context/SplitContext';
@@ -59,6 +60,7 @@ function App() {
         <SettingsProvider>
          <AuthProvider>
           <AuthGate>
+          <EntitlementProvider>
           <NotesProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
@@ -74,6 +76,7 @@ function App() {
             </SplitProvider>
             </OpenNotebooksProvider>
           </NotesProvider>
+          </EntitlementProvider>
           </AuthGate>
          </AuthProvider>
         </SettingsProvider>

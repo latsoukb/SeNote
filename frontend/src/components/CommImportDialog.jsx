@@ -43,6 +43,7 @@ const CommImportDialog = ({ comm, open, onOpenChange }) => {
 
       if (mode === 'new') {
         const nb = importPdfNotebook(title, backgrounds, 'cover-paper');
+        if (!nb) return;
         toast.success('Cahier créé', { id: toastId, description: title });
         onOpenChange(false);
         navigate(`/notebook/${nb.id}`);

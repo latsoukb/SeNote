@@ -1,0 +1,116 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { isPublicEdition } from '../lib/edition';
+import { supabase } from '../lib/supabase';
+import { isPremiumNow } from '../lib/freemium';
+import { useAuth } from './AuthContext';
+import PremiumDialog from '../components/PremiumDialog';
+
+const CACHE_KEY = 'senote-profile-v1';
+
+/** Valeur de l'édition école (et de tout ce qui est hors édition publique) : aucune limite. */
+const UNLIMITED = {
+  limited: false,
+  premium: false,
+  plan: 'free',
+  premiumUntil: null,
+  openPremium: () => {},
+};
+
+const EntitlementContext = createContext(UNLIMITED);
+
+const readCache = (userId) => {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    return c?.userId === userId ? c.profile : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCache = (userId, profile) => {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ userId, profile }));
+  } catch {
+    /* cache non mémorisé */
+  }
+};
+
+const FREE_PROFILE = { plan: 'free', premium_until: null };
+
+const PublicEntitlementProvider = ({ children }) => {
+  const { user } = useAuth();
+  const userId = user?.id || null;
+  const [profile, setProfile] = useState(() => (userId ? readCache(userId) : null));
+  // Tant que rien n'est connu (ni cache ni réponse), on ne bloque pas : un abonné ne doit pas
+  // se voir verrouiller une seconde au démarrage. Un échec réseau retombe sur « gratuit ».
+  const [resolved, setResolved] = useState(Boolean(profile));
+  const [now, setNow] = useState(Date.now);
+  const [dialog, setDialog] = useState(null);
+
+  useEffect(() => {
+    const cached = userId ? readCache(userId) : null;
+    setProfile(cached);
+    setResolved(Boolean(cached) || !userId);
+  }, [userId]);
+
+  const refresh = useCallback(async () => {
+    if (!supabase || !userId) return;
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('plan, premium_until')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) throw error;
+      const next = data || FREE_PROFILE;
+      setProfile(next);
+      writeCache(userId, next);
+    } catch {
+      /* hors ligne : on garde le dernier statut connu */
+    } finally {
+      setResolved(true);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    refresh();
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refresh);
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refresh);
+      clearInterval(tick);
+    };
+  }, [refresh]);
+
+  const premium = isPremiumNow(profile, now);
+  const value = useMemo(
+    () => ({
+      limited: resolved && !premium,
+      premium,
+      plan: profile?.plan || 'free',
+      premiumUntil: profile?.premium_until || null,
+      openPremium: (reason = 'limit') => setDialog(reason),
+    }),
+    [resolved, premium, profile]
+  );
+
+  return (
+    <EntitlementContext.Provider value={value}>
+      {children}
+      <PremiumDialog reason={dialog} onClose={() => setDialog(null)} />
+    </EntitlementContext.Provider>
+  );
+};
+
+/** Droits d'accès : illimité en édition école, freemium en édition publique. */
+export const EntitlementProvider = ({ children }) =>
+  isPublicEdition() ? (
+    <PublicEntitlementProvider>{children}</PublicEntitlementProvider>
+  ) : (
+    <EntitlementContext.Provider value={UNLIMITED}>{children}</EntitlementContext.Provider>
+  );
+
+export const useEntitlement = () => useContext(EntitlementContext);
