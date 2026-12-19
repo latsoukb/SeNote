@@ -28,6 +28,7 @@ import GoogleDriveOAuthHandler from './components/GoogleDriveOAuthHandler';
 import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
+import AdController from './components/AdController';
 
 
 function App() {
@@ -46,6 +47,7 @@ function App() {
   const routes = (
     <Router>
       {!native && isSchoolEdition() && <StudentNotifications />}
+      {isPublicEdition() && native && <AdController />}
       <Routes>
         <Route path="/" element={<Library />} />
         {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}

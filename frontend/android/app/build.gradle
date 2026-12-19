@@ -15,6 +15,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 71
         versionName "1.70"
+        // Identifiant d'APPLICATION AdMob : variable d'environnement ADMOB_APP_ID ; sans elle, l'identifiant de TEST de Google.
+        resValue "string", "admob_app_id", System.getenv("ADMOB_APP_ID") ?: "ca-app-pub-3940256099942544~3347511713"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

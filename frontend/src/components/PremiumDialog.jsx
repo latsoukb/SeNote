@@ -4,7 +4,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, Di
 import Icon from './ui/icon';
 import IconButton from './ui/icon-button';
 import ActionButton from './ui/action-button';
-import { FREE_NOTEBOOK_LIMIT, PLANS } from '../lib/freemium';
+import { FREE_NOTEBOOK_LIMIT, PLANS, PREMIUM_BENEFITS } from '../lib/freemium';
 import { PAYMENT_PAGE_URL, openPaymentPage } from '../lib/payments';
 
 const MESSAGES = {
@@ -12,7 +12,7 @@ const MESSAGES = {
   locked: `Ce cahier est en lecture seule : la version gratuite permet de modifier ${FREE_NOTEBOOK_LIMIT} cahiers. Tes données sont intactes et tu peux toujours les exporter en PDF.`,
   voice: 'Parle à SeNia au lieu d’écrire : la voix est transcrite pour toi. Réservée aux comptes Premium.',
   audio: 'SeNia peut écouter tes enregistrements et les transcrire. Réservé aux comptes Premium.',
-  account: 'Cahiers en nombre illimité, pour toutes tes matières.',
+  account: 'Tout SeNote, sans limite et sans publicité.',
 };
 
 /** Écran d'abonnement SeNote Premium. Le paiement (Wave) viendra plus tard. */
@@ -26,6 +26,14 @@ const PremiumDialog = ({ reason, onClose }) => (
         <DialogTitle>SeNote Premium</DialogTitle>
         <DialogDescription>{MESSAGES[reason] || MESSAGES.account}</DialogDescription>
       </DialogHeader>
+      <ul className="space-y-1" aria-label="Avantages">
+        {PREMIUM_BENEFITS.map((b) => (
+          <li key={b} className="flex min-h-8 items-center gap-2.5 type-callout text-ui-label">
+            <Icon icon={Check} size="menu" className="text-brand-600" />
+            {b}
+          </li>
+        ))}
+      </ul>
       <ul className="space-y-2">
         {PLANS.map((plan) => (
           <li key={plan.id} className="rounded-2xl bg-ui-fill/10 px-4 py-3">

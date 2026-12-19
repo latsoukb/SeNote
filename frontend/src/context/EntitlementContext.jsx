@@ -11,6 +11,7 @@ const CACHE_KEY = 'senote-profile-v1';
 const UNLIMITED = {
   limited: false,
   premium: false,
+  profileKnown: false,
   plan: 'free',
   premiumUntil: null,
   openPremium: () => {},
@@ -90,6 +91,8 @@ const PublicEntitlementProvider = ({ children }) => {
     () => ({
       limited: resolved && !premium,
       premium,
+      // Le statut vient du cache ou du serveur, jamais d'un défaut : les pubs en dépendent.
+      profileKnown: profile !== null,
       plan: profile?.plan || 'free',
       premiumUntil: profile?.premium_until || null,
       openPremium: (reason = 'limit') => setDialog(reason),

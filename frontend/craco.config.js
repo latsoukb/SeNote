@@ -61,6 +61,12 @@ let webpackConfig = {
         (plugin) => plugin?.constructor?.name !== 'ForkTsCheckerWebpackPlugin'
       );
 
+      // Le plugin AdMob publie des source maps qui pointent vers des fichiers absents : sans effet, mais bruyant.
+      webpackConfig.ignoreWarnings = [
+        ...(webpackConfig.ignoreWarnings || []),
+        { module: /node_modules[\\/]@capacitor-community[\\/]admob/, message: /Failed to parse source map/ },
+      ];
+
       return webpackConfig;
     },
   },

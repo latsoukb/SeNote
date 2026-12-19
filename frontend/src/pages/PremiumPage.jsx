@@ -8,7 +8,7 @@ import Icon from '../components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
-import { PLANS } from '../lib/freemium';
+import { PLANS, PREMIUM_BENEFITS } from '../lib/freemium';
 import { PAYMENT_METHODS, isPaymentEnabled, startPayment } from '../lib/payments';
 
 /**
@@ -44,7 +44,7 @@ const PremiumPage = () => {
         </div>
         <h1 className="type-title text-center">SeNote Premium</h1>
         <p className="mb-6 mt-1 text-center type-callout text-ui-label-2">
-          Des cahiers en nombre illimité, pour toutes tes matières.
+          Tout SeNote, sans limite et sans publicité.
         </p>
 
         <div className="material-panel mb-4 rounded-2xl p-4">
@@ -64,6 +64,15 @@ const PremiumPage = () => {
             </p>
           ) : null}
         </div>
+
+        <ul className="mb-5 space-y-1 px-1" aria-label="Avantages">
+          {PREMIUM_BENEFITS.map((b) => (
+            <li key={b} className="flex min-h-8 items-center gap-2.5 type-callout">
+              <Icon icon={Check} size="menu" className="text-brand-600" />
+              {b}
+            </li>
+          ))}
+        </ul>
 
         <ul role="radiogroup" aria-label="Offre" className="mb-4 space-y-2">
           {PLANS.map((p) => (

@@ -12,6 +12,13 @@ export const PLANS = [
   { id: 'lifetime', name: 'À vie', price: '20 000 FCFA', period: 'une seule fois', note: 'Payé une fois, pour toujours' },
 ];
 
+/** Avantages affichés sur les écrans Premium (uniquement des choses vraies et déjà livrées). */
+export const PREMIUM_BENEFITS = [
+  'Cahiers en nombre illimité',
+  'Plus aucune publicité',
+  'SeNia : 100 messages par jour, et la voix',
+];
+
 /** Vrai si le profil donne droit au Premium à l'instant `now` (ms). */
 export const isPremiumNow = (profile, now = Date.now()) => {
   if (!profile) return false;
