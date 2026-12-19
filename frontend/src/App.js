@@ -3,7 +3,8 @@ import './App.css';
 import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
-import { isSchoolEdition } from './lib/edition';
+import { isSchoolEdition, isPublicEdition } from './lib/edition';
+import PremiumPage from './pages/PremiumPage';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
@@ -46,6 +47,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Library />} />
         {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}
+        {isPublicEdition() && <Route path="/premium" element={<PremiumPage />} />}
         <Route path="/notebook/:id" element={<NotebookEditor />} />
         <Route path="/notebook/:id/page/:pageId" element={<NotebookEditor />} />
       </Routes>

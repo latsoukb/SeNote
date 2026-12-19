@@ -1,0 +1,29 @@
+# Supabase : SQL et fonctions
+
+Ordre d'exécution (SQL Editor) : `profiles.sql`, puis `payments.sql`. Les deux sont rejouables.
+
+## Webhook de paiement (`functions/webhook-paiement`)
+
+```bash
+supabase functions deploy webhook-paiement --no-verify-jwt
+supabase secrets set PAYMENT_PROVIDER=generic PAYMENT_WEBHOOK_SECRET=<secret-du-fournisseur>
+```
+
+`SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont fournies automatiquement aux fonctions : ne jamais
+les copier dans le code ni dans l'app. URL à donner au fournisseur :
+`https://<projet>.supabase.co/functions/v1/webhook-paiement`.
+
+Brancher un fournisseur (221 Pay, PayDunya, Wave direct) : remplir son entrée dans
+`functions/webhook-paiement/adapter.ts` (signature + format), puis `PAYMENT_PROVIDER=<nom>`.
+Tant qu'elle n'est pas remplie, l'entrée refuse tout (401).
+
+Tests : `node --test supabase/functions/webhook-paiement/core.test.ts`.
+
+## Règles appliquées par `apply_payment_event`
+
+- Mensuel / annuel : +1 mois / +1 an à partir de la fin actuelle si l'abonnement est encore actif, sinon à partir de maintenant.
+- À vie : `plan = lifetime`. Un compte à vie n'est jamais rétrogradé ni prolongé.
+- Le montant reçu doit égaler celui de la ligne `payments` (donc le tarif du plan).
+- Un événement rejoué ne fait rien. Un remboursement est consigné (`refunded`) sans retirer le Premium.
+- Les lignes `payments` sont créées en `pending` par la future fonction `create-payment` (avec la `reference`
+  envoyée au fournisseur) ; l'app attend le contrat `POST { plan, method } -> { url }` (voir `src/lib/payments.js`).
