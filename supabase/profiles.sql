@@ -15,6 +15,10 @@ create table if not exists public.profiles (
   created_at    timestamptz not null default now()
 );
 
+-- Table déjà créée avec un ancien schéma : garantit la colonne (voir fix-premium-until.sql
+-- si l'ancien nom `plan_expires_at` existe, pour ne pas perdre ses valeurs).
+alter table public.profiles add column if not exists premium_until timestamptz;
+
 comment on table public.profiles is 'Profil et statut Premium de chaque compte SeNote.';
 comment on column public.profiles.plan is 'free | monthly | yearly | lifetime';
 comment on column public.profiles.premium_until is

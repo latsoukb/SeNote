@@ -1,6 +1,6 @@
 # Supabase : SQL et fonctions
 
-Ordre d'exécution (SQL Editor) : `profiles.sql`, puis `payments.sql`. Les deux sont rejouables.
+Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table `profiles` existe déjà avec l'ancienne colonne `plan_expires_at`), puis `profiles.sql`, puis `payments.sql`. Tous sont rejouables.
 
 ## Webhook de paiement (`functions/webhook-paiement`)
 
