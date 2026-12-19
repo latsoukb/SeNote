@@ -73,6 +73,7 @@
   },
   "scripts": {
     "start": "craco start",
+    "start:public": "REACT_APP_EDITION=public craco start",
     "build": "craco build",
     "build:school": "REACT_APP_EDITION=school craco build",
     "build:public": "REACT_APP_EDITION=public craco build",
