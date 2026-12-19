@@ -7,14 +7,30 @@ import StudentWifiPanel from './StudentWifiPanel';
 import StudentScreenLockGate from './StudentScreenLockGate';
 import { TabletShellProvider, useTabletShell } from '../context/TabletShellContext';
 import { useDeviceStatus } from '../hooks/useDeviceStatus';
+import { isSchoolEdition } from '../lib/edition';
+
+/** Panneau Wi‑Fi de la barre système (édition école uniquement). */
+const WifiPanelHost = () => {
+  const { wifiOpen, setWifiOpen } = useTabletShell();
+  const { refresh } = useDeviceStatus();
+  return (
+    <StudentWifiPanel
+      open={wifiOpen}
+      onOpenChange={(next) => {
+        setWifiOpen(next);
+        if (!next) refresh();
+      }}
+    />
+  );
+};
 
 const TabletShellFrame = ({ children }) => {
-  const { settingsOpen, setSettingsOpen, settingsFocus, wifiOpen, setWifiOpen } = useTabletShell();
-  const { refresh } = useDeviceStatus();
+  const { settingsOpen, setSettingsOpen, settingsFocus } = useTabletShell();
+  const school = isSchoolEdition();
 
   return (
     <div className="tablet-shell h-dvh flex flex-col">
-      <TabletStatusBar />
+      {school ? <TabletStatusBar /> : null}
       <StudentScreenLockGate>
         <div className="flex-1 min-h-0 flex flex-col">{children}</div>
       </StudentScreenLockGate>
@@ -24,13 +40,7 @@ const TabletShellFrame = ({ children }) => {
         focusSection={settingsFocus}
         hideTrigger
       />
-      <StudentWifiPanel
-        open={wifiOpen}
-        onOpenChange={(next) => {
-          setWifiOpen(next);
-          if (!next) refresh();
-        }}
-      />
+      {school ? <WifiPanelHost /> : null}
     </div>
   );
 };
