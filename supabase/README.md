@@ -36,7 +36,8 @@ supabase secrets set GROQ_API_KEY=<clé Groq>            # serveur uniquement
 supabase secrets set GROQ_MODEL=<modèle texte> GROQ_VISION_MODEL=<modèle image>   # facultatif
 ```
 
-Les modèles par défaut sont ceux de `index.ts` : à vérifier sur la console Groq, qui change leurs noms.
+Modèles par défaut (vérifiés sur la doc Groq le 2026-12-19) : texte `llama-3.3-70b-versatile` (modèle « production »), vision `qwen/qwen3.8-27b` (le modèle image de la doc Groq ; l'ancien `llama-4-scout` n'y figure plus). Surchargeables avec `GROQ_MODEL` / `GROQ_VISION_MODEL`.
+Dépannage : chaque erreur est écrite dans Edge Functions → senia-chat → Logs (statut et message de Groq, erreur du compteur), sans jamais afficher de clé. Un 500 vient du compteur (`consume_senia_message`), un 502/503 de Groq.
 Quota (défini dans `senia.sql`, fonction `senia_daily_limit`) : 20 messages par jour en gratuit, 100 pour un compte
 Premium actif ou à vie. Le jour est en UTC (heure de Dakar). Aucune conversation n'est stockée côté serveur.
 Avec sa propre clé (Réglages → Connecte ton IA), l'utilisateur n'utilise ni la fonction ni le quota.

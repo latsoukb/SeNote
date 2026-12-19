@@ -30,6 +30,18 @@ export const CORS = {
   "access-control-allow-methods": "POST, OPTIONS",
 };
 
+/** Retire tout ce qui ressemble à un secret avant d'écrire dans les journaux, et borne la taille. */
+export function scrub(text: unknown, max = 300): string {
+  return String(text ?? "")
+    .replace(/gsk_[A-Za-z0-9_-]+/g, "[clé]")
+    .replace(/Bearer\s+[^\s"']+/gi, "Bearer [masqué]")
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[jeton]")
+    .replace(/\s+/g, " ")
+    .slice(0, max);
+}
+
+const errMessage = (e: unknown) => scrub(e instanceof Error ? e.message : e);
+
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
 
@@ -69,9 +81,12 @@ export function buildGroqPayload(input: ChatInput, models: { text: string; visio
       ? { role: m.role, content: [{ type: "text", text: m.content || "Voici ma page." }, { type: "image_url", image_url: { url: input.image } }] }
       : { role: m.role, content: m.content }
   );
+  const model = input.image ? models.vision : models.text;
   return {
-    model: input.image ? models.vision : models.text,
+    model,
     stream: true,
+    // Qwen raisonne par défaut sur certains réglages : on coupe, pour ne recevoir que la réponse.
+    ...(model.startsWith("qwen/") ? { reasoning_effort: "none" } : {}),
     max_tokens: MAX_OUTPUT_TOKENS,
     temperature: 0.5,
     messages: [{ role: "system", content: buildSystemPrompt(input.level) }, ...msgs],
@@ -142,7 +157,12 @@ export async function handleChat(req: Request, deps: Deps, models: { text: strin
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  const userId = token ? await deps.getUserId(token).catch(() => null) : null;
+  const userId = token
+    ? await deps.getUserId(token).catch((e) => {
+      deps.log(`getUser a échoué : ${errMessage(e)}`);
+      return null;
+    })
+    : null;
   if (!userId) return json(401, { error: "unauthorized" });
 
   let body: unknown;
@@ -154,27 +174,36 @@ export async function handleChat(req: Request, deps: Deps, models: { text: strin
   const input = validateInput(body);
   if (typeof input === "string") return json(400, { error: "invalid_input", detail: input });
 
-  const quota = await deps.consume(userId).catch(() => null);
+  const quota = await deps.consume(userId).catch((e) => {
+    deps.log(`consume_senia_message a échoué : ${errMessage(e)}`);
+    return null;
+  });
   if (!quota) return json(500, { error: "quota_unavailable" });
   if (!quota.allowed) return json(429, { error: "quota", used: quota.used, limit: quota.limit });
 
   let upstream: Response;
   try {
     upstream = await deps.callGroq(buildGroqPayload(input, models));
-  } catch {
+  } catch (e) {
+    deps.log(`Groq injoignable : ${errMessage(e)}`);
     await deps.refund(userId).catch(() => {});
     return json(502, { error: "upstream_unreachable" });
   }
   if (!upstream.ok || !upstream.body) {
+    const detail = await upstream.text().catch(() => "");
+    const hint = upstream.status === 404 || upstream.status === 400 ? " — nom de modèle ou requête à vérifier" : "";
+    deps.log(`Groq a répondu ${upstream.status}${hint} : ${scrub(detail)}`);
     await deps.refund(userId).catch(() => {});
-    deps.log(`groq status ${upstream.status}`);
     return json(upstream.status === 429 ? 503 : 502, { error: upstream.status === 429 ? "busy" : "upstream_error" });
   }
 
   const stream = transformGroqStream(
     upstream.body,
     async (produced) => {
-      if (!produced) await deps.refund(userId).catch(() => {}); // aucune réponse reçue : message rendu
+      if (!produced) {
+        deps.log("flux Groq terminé sans aucun texte : message rendu");
+        await deps.refund(userId).catch(() => {}); // aucune réponse reçue : message rendu
+      }
     },
     { used: quota.used, limit: quota.limit },
   );

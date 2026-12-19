@@ -1,7 +1,7 @@
 // Lancer : node --test supabase/functions/senia-chat/core.test.ts   (ou `deno test`)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGroqPayload, handleChat, validateInput } from "./core.ts";
+import { buildGroqPayload, handleChat, scrub, validateInput } from "./core.ts";
 import type { Deps } from "./core.ts";
 
 const MODELS = { text: "t-model", vision: "v-model" };
@@ -124,4 +124,51 @@ test("la consigne contient le niveau d'études seulement s'il est donné", () =>
   const b = buildGroqPayload({ messages: [{ role: "user", content: "x" }], image: null, level: null }, MODELS);
   assert.match(String(a.messages[0].content), /Tle S2/);
   assert.doesNotMatch(String(b.messages[0].content), /Niveau d'études/);
+});
+
+test("consume en échec : 500 ET message dans les journaux (jamais un 500 muet)", async () => {
+  const logs: string[] = [];
+  const { deps } = make({
+    log: (m) => logs.push(m),
+    consume: () => Promise.reject(new Error("rpc 42501 permission denied for table senia_usage")),
+  });
+  const res = await handleChat(req(ok), deps, MODELS);
+  assert.equal(res.status, 500);
+  assert.ok(logs.some((l) => l.includes("consume_senia_message") && l.includes("42501")), logs.join(" / "));
+});
+
+test("getUser en échec : 401 et cause journalisée", async () => {
+  const logs: string[] = [];
+  const { deps } = make({ log: (m) => logs.push(m), getUserId: () => Promise.reject(new Error("auth 500 boom")) });
+  assert.equal((await handleChat(req(ok), deps, MODELS)).status, 401);
+  assert.ok(logs.some((l) => l.includes("boom")));
+});
+
+test("Groq en erreur : statut et message journalisés, sans jamais écrire la clé ni un jeton", async () => {
+  const logs: string[] = [];
+  const secretKey = "gsk_ABCDEF1234567890secret";
+  const body = JSON.stringify({ error: { message: `The model \`x\` does not exist. key=${secretKey} Authorization: Bearer ${secretKey}` } });
+  const { deps } = make({
+    log: (m) => logs.push(m),
+    callGroq: () => Promise.resolve(new Response(body, { status: 404 })),
+  });
+  const res = await handleChat(req(ok, "good"), deps, MODELS);
+  assert.equal(res.status, 502);
+  const all = logs.join("\n");
+  assert.match(all, /Groq a répondu 404/);
+  assert.match(all, /does not exist/);
+  assert.doesNotMatch(all, /gsk_ABCDEF/);
+});
+
+test("scrub : clés, jetons et longueur", () => {
+  assert.equal(scrub("a gsk_abc123 b"), "a [clé] b");
+  assert.equal(scrub("Authorization: Bearer abc.def"), "Authorization: Bearer [masqué]");
+  assert.equal(scrub("eyJhbGciOi.eyJzdWIi.sig"), "[jeton]");
+  assert.equal(scrub("x".repeat(1000)).length, 300);
+});
+
+test("modèle Qwen : reasoning_effort coupé ; modèle Llama : paramètre absent", () => {
+  const input = { messages: [{ role: "user" as const, content: "x" }], image: "data:image/png;base64,AAAA", level: null };
+  assert.equal(buildGroqPayload(input, { text: "llama-3.3-70b-versatile", vision: "qwen/qwen3.8-27b" }).reasoning_effort, "none");
+  assert.equal("reasoning_effort" in buildGroqPayload({ ...input, image: null }, { text: "llama-3.3-70b-versatile", vision: "qwen/qwen3.8-27b" }), false);
 });
