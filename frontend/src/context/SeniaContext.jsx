@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { splitAttachments, withEarlierDocuments } from '../lib/senia/attachments';
 import { toast } from 'sonner';
 import { sendToSenia } from '../lib/senia';
 import {
@@ -119,9 +120,10 @@ export const SeniaProvider = ({ children }) => {
 
   /** Envoie un message de l'élève, avec éventuellement sa page ({ image, preview }). */
   const send = useCallback(
-    async ({ text, page }) => {
+    async ({ text, page, attachments = [] }) => {
       const trimmed = (text || '').trim();
-      if ((!trimmed && !page) || pendingRef.current) return;
+      const files = attachments.length ? attachments : [];
+      if ((!trimmed && !page && !files.length) || pendingRef.current) return;
       pendingRef.current = true;
       setPending(true);
 
@@ -132,6 +134,14 @@ export const SeniaProvider = ({ children }) => {
         role: 'eleve',
         text: trimmed,
         pagePreview: page?.preview || null,
+        // Édition publique : aperçus d'images/pages, noms des documents et texte relu pour les questions suivantes.
+        ...(files.length
+          ? {
+              previews: files.map((a) => a.preview).filter(Boolean),
+              files: files.filter((a) => a.kind === 'document').map((a) => ({ name: a.name, fromAudio: Boolean(a.fromAudio) })),
+              docs: splitAttachments(files).documents,
+            }
+          : {}),
         createdAt: now,
       };
 
@@ -176,10 +186,12 @@ export const SeniaProvider = ({ children }) => {
             })
           );
         try {
+          const sent = splitAttachments(files);
           const reply = await sendToSenia({
             history,
             text: trimmed,
-            image: page?.image || null,
+            images: sent.images,
+            documents: withEarlierDocuments(history, sent.documents),
             level,
             onDelta: (t) => upsert(t),
           });

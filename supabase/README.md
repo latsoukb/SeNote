@@ -46,3 +46,13 @@ Tests : `node --test supabase/functions/senia-chat/core.test.ts` ; côté app : 
 Noms des fonctions SQL attendues par `senia-chat` (définies dans `senia.sql`, rien d'autre) :
 `consume_senia_message(uuid)`, `refund_senia_message(uuid)`, `senia_daily_limit(uuid)` et, pour l'app, `senia_quota()`.
 Un 500 « consume_senia_message a échoué » dans les journaux (`PGRST202`, « function not found ») signifie que `senia.sql` n'a pas été exécuté tel quel.
+
+## SeNia voix (`functions/senia-transcribe`, `senia-voice.sql`)
+
+Voix → texte pour les comptes Premium, via Groq Whisper (`whisper-large-v3-turbo`, modèle « production » de Groq ; surchargeable avec `GROQ_WHISPER_MODEL`). Même secret `GROQ_API_KEY` que `senia-chat`, aucun nouveau secret.
+
+1. SQL Editor : exécuter `supabase/senia-voice.sql` (après `profiles.sql` et `senia.sql`). Il crée `senia_voice_usage`, `senia_is_premium`, `consume_senia_voice` (40 par jour) et `refund_senia_voice`.
+2. Déployer : `supabase functions deploy senia-transcribe --project-ref yftgvqbqrflqcikmotcm`
+3. Redéployer aussi `senia-chat` (il accepte maintenant plusieurs images et des documents).
+
+Le statut Premium est vérifié côté serveur (403 `premium_required` pour un compte gratuit) ; l'app ne fait que refléter cette décision. L'audio n'est jamais stocké. Limites : 10 Mo par fichier, 2 minutes par enregistrement, 3 pièces jointes, 30 000 caractères lus par document.

@@ -1,5 +1,6 @@
 import { isNativeApp } from '../platform';
 import { buildSystemPrompt } from './prompt';
+import { formatDocuments } from './documents';
 
 /**
  * « Connecte ton IA » : l'utilisateur colle sa propre clé Gemini, ChatGPT (OpenAI) ou Claude.
@@ -108,18 +109,26 @@ const parseDataUrl = (url) => {
 };
 
 /** `messages` : [{ role: 'user' | 'assistant', content }] ; `image` (data URL) joint au dernier message. */
-export const buildRequest = (provider, key, { messages, image, level, maxTokens = 1500 }) => {
+export const buildRequest = (provider, key, { messages, image, images, documents = [], level, maxTokens = 1500 }) => {
   const system = buildSystemPrompt(level);
-  const img = parseDataUrl(image);
+  const urls = (images || (image ? [image] : [])).filter((u) => parseDataUrl(u));
+  const imgs = urls.map((u) => ({ url: u, ...parseDataUrl(u) }));
   const lastIdx = messages.length - 1;
-  const text = (m) => m.content || 'Voici ma page.';
+  const docs = formatDocuments(documents);
+  const fallback = imgs.length ? 'Voici ma page.' : 'Voici mon document.';
+  // Les documents rejoignent le texte du dernier message de l'utilisateur.
+  const text = (m, i) => {
+    const base = m.content || (i === lastIdx && m.role === 'user' ? fallback : '');
+    return i === lastIdx && m.role === 'user' && docs ? `${base}\n\n${docs}` : base;
+  };
+  const withImages = (i, m) => imgs.length > 0 && i === lastIdx && m.role === 'user';
 
   if (provider === 'gemini') {
     const contents = messages.map((m, i) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [
-        { text: text(m) },
-        ...(img && i === lastIdx && m.role === 'user' ? [{ inlineData: { mimeType: img.mime, data: img.data } }] : []),
+        { text: text(m, i) },
+        ...(withImages(i, m) ? imgs.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })) : []),
       ],
     }));
     return {
@@ -140,10 +149,10 @@ export const buildRequest = (provider, key, { messages, image, level, maxTokens 
     const msgs = messages.map((m, i) => ({
       role: m.role,
       content: [
-        ...(img && i === lastIdx && m.role === 'user'
-          ? [{ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }]
+        ...(withImages(i, m)
+          ? imgs.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }))
           : []),
-        { type: 'text', text: text(m) },
+        { type: 'text', text: text(m, i) },
       ],
     }));
     return {
@@ -165,10 +174,9 @@ export const buildRequest = (provider, key, { messages, image, level, maxTokens 
   // openai
   const msgs = messages.map((m, i) => ({
     role: m.role,
-    content:
-      img && i === lastIdx && m.role === 'user'
-        ? [{ type: 'text', text: text(m) }, { type: 'image_url', image_url: { url: image } }]
-        : m.content,
+    content: withImages(i, m)
+      ? [{ type: 'text', text: text(m, i) }, ...imgs.map((img) => ({ type: 'image_url', image_url: { url: img.url } }))]
+      : text(m, i),
   }));
   return {
     url: 'https://api.openai.com/v1/chat/completions',
@@ -209,8 +217,8 @@ const explain = (status) =>
       : new ByokError('provider', `Le fournisseur a répondu une erreur (${status}).`);
 
 /** Envoie la conversation directement au fournisseur de l'utilisateur. Renvoie le texte. */
-export const byokChat = async ({ provider, key, messages, image, level, maxTokens, signal }) => {
-  const { url, init } = buildRequest(provider, key, { messages, image, level, maxTokens });
+export const byokChat = async ({ provider, key, messages, image, images, documents, level, maxTokens, signal }) => {
+  const { url, init } = buildRequest(provider, key, { messages, image, images, documents, level, maxTokens });
   let res;
   try {
     res = await fetch(url, { ...init, signal });

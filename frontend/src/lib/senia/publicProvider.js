@@ -66,7 +66,7 @@ export const readSeniaStream = async (body, onDelta) => {
   return { text, done };
 };
 
-const callServer = async ({ messages, image, level, onDelta, signal }) => {
+const callServer = async ({ messages, images, documents, level, onDelta, signal }) => {
   if (!supabase) throw new SeniaServiceError('server', 'Connexion indisponible.');
   const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
   const token = data?.session?.access_token;
@@ -81,7 +81,7 @@ const callServer = async ({ messages, image, level, onDelta, signal }) => {
         authorization: `Bearer ${token}`,
         apikey: process.env.REACT_APP_SUPABASE_ANON_KEY,
       },
-      body: JSON.stringify({ messages, image: image || null, level: level || null }),
+      body: JSON.stringify({ messages, images: images || [], documents: documents || [], level: level || null }),
       signal,
     });
   } catch (e) {
@@ -94,6 +94,7 @@ const callServer = async ({ messages, image, level, onDelta, signal }) => {
     throw new QuotaError(info.used ?? 0, info.limit ?? 20);
   }
   if (res.status === 401) throw new SeniaServiceError('auth', 'Ta session a expiré : reconnecte-toi.');
+  if (res.status === 400) throw new SeniaServiceError('server', 'Ce message est trop volumineux pour SeNia. Retire une pièce jointe ou raccourcis-le.');
   if (res.status === 503) throw new SeniaServiceError('busy', 'SeNia est très sollicité en ce moment. Réessaie dans une minute.');
   if (!res.ok || !res.body) throw new SeniaServiceError('server', 'SeNia ne répond pas pour le moment.');
 
@@ -103,15 +104,15 @@ const callServer = async ({ messages, image, level, onDelta, signal }) => {
 };
 
 /** Renvoie { text, quota } ; `quota` est null avec une clé personnelle. */
-export const sendPublic = async ({ history, text, image, level, onDelta, signal }) => {
+export const sendPublic = async ({ history, text, images = [], documents = [], level, onDelta, signal }) => {
   const messages = toChatMessages(history, text);
   const byok = await loadByok();
   if (byok) {
-    const reply = await byokChat({ provider: byok.provider, key: byok.key, messages, image, level, signal });
+    const reply = await byokChat({ provider: byok.provider, key: byok.key, messages, images, documents, level, signal });
     onDelta?.(reply);
     return { text: reply, quota: null };
   }
-  return callServer({ messages, image, level, onDelta, signal });
+  return callServer({ messages, images, documents, level, onDelta, signal });
 };
 
 export { ByokError };

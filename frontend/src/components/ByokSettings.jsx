@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import ActionButton from './ui/action-button';
+import Icon from './ui/icon';
 import SeniaName from './SeniaName';
 import { cn } from '@/lib/utils';
 import {
@@ -121,9 +122,9 @@ const ByokSettings = () => {
         href={g.keyUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 type-footnote font-semibold text-brand-600 dark:text-brand-400"
+        className="inline-flex min-h-11 items-center gap-1.5 type-footnote font-semibold text-brand-600 dark:text-brand-400"
       >
-        Créer ma clé {g.name} <ExternalLink size={14} aria-hidden="true" />
+        Créer ma clé {g.name} <Icon icon={ExternalLink} size="menu" />
       </a>
 
       <form onSubmit={submit} className="space-y-2">

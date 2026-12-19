@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import Logo from '../components/Logo';
 import ActionButton from '../components/ui/action-button';
+import Icon from '../components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
@@ -52,13 +53,13 @@ const PremiumPage = () => {
           <button
             type="button"
             onClick={signOut}
-            className="mt-1 type-footnote text-brand-600 underline-offset-2 hover:underline dark:text-brand-400"
+            className="-mb-2 mt-1 inline-flex min-h-11 items-center type-footnote font-medium text-brand-600 dark:text-brand-400"
           >
             Ce n’est pas ton compte ? Changer de compte
           </button>
           {premium ? (
             <p className="mt-3 flex items-start gap-2 type-footnote text-ui-label-2">
-              <Check size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <Icon icon={Check} size="menu" className="mt-0.5" />
               {currentPlan === 'lifetime' ? 'Premium à vie : rien à payer.' : `Premium actif jusqu’au ${until}. Un nouveau paiement prolonge la durée.`}
             </p>
           ) : null}
@@ -84,7 +85,7 @@ const PremiumPage = () => {
                   </span>
                   {p.note ? <span className="block type-caption text-ui-label-3">{p.note}</span> : null}
                 </span>
-                {selected === p.id ? <Check size={18} className="text-brand-600" aria-hidden="true" /> : null}
+                {selected === p.id ? <Icon icon={Check} size="bar" className="text-brand-600" /> : null}
               </button>
             </li>
           ))}
@@ -109,7 +110,7 @@ const PremiumPage = () => {
           Si ton abonnement s’arrête, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.
         </p>
         <p className="mt-4 text-center">
-          <Link to="/" className="type-footnote text-brand-600 dark:text-brand-400">
+          <Link to="/" className="inline-flex min-h-11 items-center type-footnote font-medium text-brand-600 dark:text-brand-400">
             Retour à SeNote
           </Link>
         </p>

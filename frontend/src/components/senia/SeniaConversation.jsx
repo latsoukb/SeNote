@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { ArrowUp, FileImage, GraduationCap, MoreHorizontal, Plus, X } from 'lucide-react';
+import { ArrowUp, AudioLines, FileImage, FileText, GraduationCap, MoreHorizontal, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSenia } from '../../context/SeniaContext';
 import { LEVELS, SERIES, levelInfo } from '../../lib/senia/storage';
@@ -9,8 +9,16 @@ import { isPublicEdition } from '../../lib/edition';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { useSettingsLauncher } from '../TabletShell';
 import IconButton from '../ui/icon-button';
+import Icon from '../ui/icon';
 import ActionButton from '../ui/action-button';
 import SeniaName from '../SeniaName';
+import AttachMenu from './AttachMenu';
+import AttachmentTray from './AttachmentTray';
+import NotebookPagePicker from './NotebookPagePicker';
+import VoiceButton from './VoiceButton';
+import { LIMITS, prepareFile, transcriptAttachment } from '../../lib/senia/attachments';
+import { transcribeAudio } from '../../lib/senia/transcribe';
+import { toast } from 'sonner';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 
 /** Texte de SeNia qui s'écrit progressivement (sauf si l'appareil demande moins d'animations). */
@@ -164,8 +172,13 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
     finishStreaming,
   } = useSenia();
   const [draft, setDraft] = useState('');
-  const [page, setPage] = useState(null); // { image, preview }
+  const [page, setPage] = useState(null); // édition école : { image, preview }
+  const [attachments, setAttachments] = useState([]); // édition publique
+  const [pendingFiles, setPendingFiles] = useState([]); // lectures en cours : { id, name, step }
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [attaching, setAttaching] = useState(false);
+  const { premium, openPremium } = useEntitlement();
+  const draftRef = useRef(null);
   const [editingLevel, setEditingLevel] = useState(false);
   const listRef = useRef(null);
   const messages = current?.messages || [];
@@ -178,12 +191,74 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
 
   const submit = async (e) => {
     e?.preventDefault();
-    if (pending || (!draft.trim() && !page)) return;
+    if (pending || pendingFiles.length || (!draft.trim() && !page && !attachments.length)) return;
     const text = draft;
     const attached = page;
+    const files = attachments;
     setDraft('');
     setPage(null);
-    await send({ text, page: attached });
+    setAttachments([]);
+    await send(publicEdition ? { text, attachments: files } : { text, page: attached });
+  };
+
+  const room = () => LIMITS.files - attachments.length - pendingFiles.length;
+
+  const addAttachment = (a) => setAttachments((prev) => [...prev, a].slice(0, LIMITS.files));
+
+  /** Lit les fichiers choisis ; un audio est transcrit (Premium) avant d'être joint. */
+  const addFiles = async (files) => {
+    const free = room();
+    if (free <= 0) {
+      toast.error(`${LIMITS.files} pièces jointes au maximum par message.`);
+      return;
+    }
+    if (files.length > free) toast(`Seules ${free} pièce${free > 1 ? 's' : ''} jointe${free > 1 ? 's' : ''} ont été ajoutée${free > 1 ? 's' : ''}.`, { description: `Maximum : ${LIMITS.files} par message.` });
+    await Promise.all(
+      files.slice(0, free).map(async (file) => {
+        const id = `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+        const setStep = (step) => setPendingFiles((prev) => prev.map((p) => (p.id === id ? { ...p, step } : p)));
+        setPendingFiles((prev) => [...prev, { id, name: file.name, step: 'Lecture…' }]);
+        try {
+          let item = await prepareFile(file);
+          if (item.kind === 'audio') {
+            if (!premium) {
+              openPremium('audio');
+              return;
+            }
+            setStep('Transcription…');
+            item = transcriptAttachment(item, await transcribeAudio(item.file, item.name));
+          }
+          addAttachment(item);
+        } catch (e) {
+          toast.error('Fichier non joint', { description: e?.message || 'Impossible de lire ce fichier.' });
+        } finally {
+          setPendingFiles((prev) => prev.filter((p) => p.id !== id));
+        }
+      })
+    );
+  };
+
+  const addPageShot = (shot) => {
+    if (room() <= 0) {
+      toast.error(`${LIMITS.files} pièces jointes au maximum par message.`);
+      return;
+    }
+    addAttachment({ id: `pg${Date.now()}`, kind: 'page', name: shot.name || 'Page de cahier', image: shot.image, preview: shot.preview });
+  };
+
+  const attachCurrentPage = async () => {
+    if (!onAttachPage || attaching) return;
+    setAttaching(true);
+    try {
+      addPageShot({ ...(await onAttachPage()), name: 'Page affichée' });
+    } finally {
+      setAttaching(false);
+    }
+  };
+
+  const insertVoiceText = (text) => {
+    setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text));
+    requestAnimationFrame(() => draftRef.current?.focus());
   };
 
   const attach = async () => {
@@ -263,6 +338,23 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               m.role === 'eleve' ? (
                 <div key={m.id} className="flex justify-end">
                   <div className="max-w-[85%] rounded-2xl rounded-br-md bg-brand-500/15 px-3.5 py-2.5 dark:bg-brand-400/20">
+                    {m.previews?.length ? (
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {m.previews.map((src, i) => (
+                          <img key={i} src={src} alt="Image jointe" className="h-16 max-w-[7rem] rounded-md bg-white object-cover shadow-[0_0_0_0.5px_rgb(0_0_0/0.15)]" />
+                        ))}
+                      </div>
+                    ) : null}
+                    {m.files?.length ? (
+                      <ul className="mb-2 space-y-1">
+                        {m.files.map((f, i) => (
+                          <li key={i} className="flex items-center gap-1.5 type-caption text-ui-label-2">
+                            <Icon icon={f.fromAudio ? AudioLines : FileText} size="menu" />
+                            <span className="truncate">{f.name}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     {m.pagePreview ? (
                       <img
                         src={m.pagePreview}
@@ -302,7 +394,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   : 'Plus de messages pour aujourd’hui : reviens demain.'}
               </p>
             ) : null}
-            {page ? (
+            {!publicEdition && page ? (
               <div className="mb-2 flex items-center gap-2">
                 <div className="relative">
                   <img src={page.preview} alt="Aperçu de ta page" className="h-20 rounded-md bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.15)]" />
@@ -313,15 +405,23 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                     className="absolute -right-3 -top-3 flex h-11 w-11 items-center justify-center"
                   >
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ui-label text-ui-surface shadow">
-                      <X size={14} aria-hidden="true" />
+                      <Icon icon={X} size="menu" />
                     </span>
                   </button>
                 </div>
                 <p className="type-caption text-ui-label-2">Ta page partira avec ton prochain message.</p>
               </div>
             ) : null}
-            <div className="flex items-end gap-1">
-              {onAttachPage ? (
+            {publicEdition ? <AttachmentTray attachments={attachments} pending={pendingFiles} onRemove={(id) => setAttachments((prev) => prev.filter((x) => x.id !== id))} /> : null}
+            <div className="relative flex items-end gap-1">
+              {publicEdition ? (
+                <AttachMenu
+                  onFiles={addFiles}
+                  onPickNotebookPage={() => setPickerOpen(true)}
+                  onAttachCurrentPage={onAttachPage ? attachCurrentPage : undefined}
+                  disabled={quotaLeft === 0}
+                />
+              ) : onAttachPage ? (
                 <IconButton
                   icon={FileImage}
                   label="Joindre ma page"
@@ -333,6 +433,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               <label className="min-w-0 flex-1">
                 <span className="sr-only">Ton message à SeNia</span>
                 <textarea
+                  ref={draftRef}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -347,17 +448,19 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   className="max-h-32 min-h-11 w-full resize-none rounded-2xl bg-ui-fill/10 px-3.5 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
                 />
               </label>
+              {publicEdition ? <VoiceButton onText={insertVoiceText} disabled={pending || quotaLeft === 0} /> : null}
               <IconButton
                 type="submit"
                 icon={ArrowUp}
                 label="Envoyer"
-                disabled={pending || (!draft.trim() && !page)}
+                disabled={pending || pendingFiles.length > 0 || (!draft.trim() && !page && !attachments.length)}
                 className="bg-brand-600 text-white disabled:bg-ui-fill/20 disabled:text-ui-label-3 active:bg-brand-700"
               />
             </div>
           </form>
         </>
       )}
+      {publicEdition ? <NotebookPagePicker open={pickerOpen} onOpenChange={setPickerOpen} onPick={addPageShot} /> : null}
     </div>
   );
 };

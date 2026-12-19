@@ -12,6 +12,8 @@ const QUOTA_KEY = 'senote-senia-quota';
 export const MAX_CONVERSATIONS = 30;
 /** Seules les vignettes de page les plus récentes sont gardées (place limitée). */
 const MAX_STORED_PREVIEWS = 20;
+/** Texte relu des documents joints : gardé seulement pour les messages les plus récents (place limitée). */
+const MAX_STORED_DOC_MESSAGES = 6;
 /** Quota de démonstration ; plus tard, le serveur fait foi (décision 4). */
 export const DAILY_QUOTA = 30;
 
@@ -80,7 +82,22 @@ export const saveConversations = (conversations) => {
       return previews > MAX_STORED_PREVIEWS ? { ...m, pagePreview: null, pageRemoved: true } : m;
     }),
   }));
-  write(CONVERSATIONS_KEY, { version: 1, conversations: trimmed });
+  // Édition publique : aperçus d'images et textes de documents, les plus récents d'abord.
+  let imageMessages = 0;
+  let docMessages = 0;
+  const lean = trimmed.map((c) => ({
+    ...c,
+    messages: [...c.messages]
+      .reverse()
+      .map((m) => {
+        let next = m;
+        if (m.previews?.length && (imageMessages += 1) > MAX_STORED_PREVIEWS) next = { ...next, previews: [], pageRemoved: true };
+        if (m.docs?.length && (docMessages += 1) > MAX_STORED_DOC_MESSAGES) next = { ...next, docs: [] };
+        return next;
+      })
+      .reverse(),
+  }));
+  write(CONVERSATIONS_KEY, { version: 1, conversations: lean });
   return sorted.length - kept.length;
 };
 

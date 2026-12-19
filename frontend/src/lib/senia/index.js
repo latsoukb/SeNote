@@ -15,8 +15,8 @@ export const SENIA_MODE = isPublicEdition() ? 'live' : 'demo';
  * Envoie un message de l'élève et renvoie la réponse de SeNia : { text, kind }.
  * `image` (page jointe) n'est utilisée que par le vrai fournisseur.
  */
-export const sendToSenia = async ({ history, text, image, level, quotaExceeded, onDelta, signal }) => {
-  if (isPublicEdition()) return sendPublic({ history, text, image, level, onDelta, signal });
+export const sendToSenia = async ({ history, text, image, images, documents, level, quotaExceeded, onDelta, signal }) => {
+  if (isPublicEdition()) return sendPublic({ history, text, images: images || (image ? [image] : []), documents: documents || [], level, onDelta, signal });
   await new Promise((r) => setTimeout(r, demoDelay()));
   return demoReply({ history, text, hasPage: Boolean(image), level, quotaExceeded });
 };
