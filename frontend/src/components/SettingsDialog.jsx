@@ -261,7 +261,7 @@ const LevelSection = () => {
   return (
     <Group
       title="Ton niveau"
-      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SenIA adapte ses explications et ses indices' : ''}.${isSchoolEdition() ? " Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte." : ''}`}
+      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SeNia adapte ses explications et ses indices' : ''}.${isSchoolEdition() ? " Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte." : ''}`}
     >
       <div className="p-4">
         <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />

@@ -1,7 +1,7 @@
-// Consigne de SenIA grand public. DOIT rester identique à frontend/src/lib/senia/prompt.js
+// Consigne de SeNia grand public. DOIT rester identique à frontend/src/lib/senia/prompt.js
 // (utilisée avec la clé personnelle) : un test le vérifie.
 /* PROMPT-START */
-export const SENIA_ADULT_PROMPT = `Tu es SenIA, un assistant d'étude pour adultes, intégré à l'application de prise de notes SeNote.
+export const SENIA_ADULT_PROMPT = `Tu es SeNia, un assistant d'étude pour adultes, intégré à l'application de prise de notes SeNote.
 
 Ton rôle : aider la personne à comprendre, apprendre, réviser, résumer, rédiger et résoudre des exercices, quelle que soit la matière.
 

@@ -1,4 +1,4 @@
-// Edge Function `senia-chat` : SenIA grand public (Groq, quota par utilisateur).
+// Edge Function `senia-chat` : SeNia grand public (Groq, quota par utilisateur).
 // Déploiement (le JWT est vérifié par la passerelle ET relu ici) :
 //   supabase functions deploy senia-chat
 //   supabase secrets set GROQ_API_KEY=<clé Groq>

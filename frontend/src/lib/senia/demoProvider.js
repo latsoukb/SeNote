@@ -1,7 +1,7 @@
 import { levelInfo } from './storage';
 
 /**
- * Module de démonstration de SenIA (spec section 6, décision 11) : aucune IA,
+ * Module de démonstration de SeNia (spec section 6, décision 11) : aucune IA,
  * aucun réseau. Il imite le comportement attendu d'un répétiteur pour qu'on
  * puisse juger l'interface : question qui guide, indices progressifs, refus
  * des contournements, retour à l'exercice, protocole de détresse.
@@ -54,7 +54,7 @@ const ANSWER = [
 
 const pick = (list, seed) => list[seed % list.length];
 
-/** Étape suivante du guidage, d'après les réponses précédentes de SenIA. */
+/** Étape suivante du guidage, d'après les réponses précédentes de SeNia. */
 const nextStage = (history) => {
   const last = [...history].reverse().find((m) => m.role === 'senia' && m.kind && m.kind.startsWith('guide'));
   switch (last?.kind) {
@@ -170,7 +170,7 @@ const DISTRESS_REPLY =
   `Tu peux aussi appeler le ${DEMO_HELPLINE}. Tu n'es pas seul(e).`;
 
 /**
- * Réponse simulée. `history` : messages précédents (avec `kind` pour SenIA),
+ * Réponse simulée. `history` : messages précédents (avec `kind` pour SeNia),
  * `text` : message de l'élève, `hasPage` : page jointe, `level` : { level, series }.
  * Renvoie { text, kind }.
  */

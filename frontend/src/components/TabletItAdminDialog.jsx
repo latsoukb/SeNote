@@ -199,10 +199,10 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
 
             <div className="flex items-start justify-between gap-4 rounded-lg border border-slate-200 dark:border-chrome-700 p-3">
               <div className="text-sm">
-                <label htmlFor="it-senia" className="font-medium">SenIA (démonstration)</label>
+                <label htmlFor="it-senia" className="font-medium">SeNia (démonstration)</label>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Réservé aux adultes tant que le numéro d’aide à l’enfance n’est pas confirmé.
-                  Activé, SenIA apparaît dans la barre, la bibliothèque et Réglages.
+                  Activé, SeNia apparaît dans la barre, la bibliothèque et Réglages.
                 </p>
               </div>
               <ToggleSwitch
@@ -210,7 +210,7 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
                 checked={seniaEnabled}
                 onCheckedChange={(v) => {
                   setSeniaEnabled(v);
-                  toast(v ? 'SenIA activé sur cette tablette' : 'SenIA masqué sur cette tablette');
+                  toast(v ? 'SeNia activé sur cette tablette' : 'SeNia masqué sur cette tablette');
                 }}
               />
             </div>

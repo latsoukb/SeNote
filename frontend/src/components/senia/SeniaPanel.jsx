@@ -8,7 +8,7 @@ const GAP = 8;
 const WIDTH = 380;
 
 /**
- * Panneau SenIA de l'écran d'écriture (décision 6) :
+ * Panneau SeNia de l'écran d'écriture (décision 6) :
  * - paysage : flotte à droite, par-dessus la page, sans voile (miroir du
  *   panneau des pages) ; se ferme en le faisant glisser vers la droite ;
  * - portrait : monte du bas sur environ la moitié de l'écran ; se ferme vers le bas.
@@ -34,7 +34,7 @@ const SeniaPanel = ({ open, onOpenChange, top, wide, onAttachPage }) => {
   };
 
   const common = {
-    'aria-label': isPublicEdition() ? 'SenIA, ton assistant d’étude' : 'SenIA, ton répétiteur',
+    'aria-label': isPublicEdition() ? 'SeNia, ton assistant d’étude' : 'SeNia, ton répétiteur',
     'aria-hidden': !open,
     inert: !open,
     dragMomentum: false,

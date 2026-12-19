@@ -10,9 +10,10 @@ import { useEntitlement } from '../../context/EntitlementContext';
 import { useSettingsLauncher } from '../TabletShell';
 import IconButton from '../ui/icon-button';
 import ActionButton from '../ui/action-button';
+import SeniaName from '../SeniaName';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 
-/** Texte de SenIA qui s'écrit progressivement (sauf si l'appareil demande moins d'animations). */
+/** Texte de SeNia qui s'écrit progressivement (sauf si l'appareil demande moins d'animations). */
 const RevealText = ({ text, streaming, onDone }) => {
   const reduced = useReducedMotion();
   const [shown, setShown] = useState(streaming && !reduced ? 0 : text.length);
@@ -51,7 +52,7 @@ const Thinking = () => (
         />
       ))}
     </span>
-    SenIA réfléchit…
+    <SeniaName /> réfléchit…
   </div>
 );
 
@@ -130,8 +131,8 @@ const levelLabel = (lv) => {
 };
 
 /**
- * Conversation avec SenIA (spec section 3). Utilisée dans le panneau de l'écran
- * d'écriture (`onAttachPage` fourni) et dans la rubrique SenIA de la bibliothèque.
+ * Conversation avec SeNia (spec section 3). Utilisée dans le panneau de l'écran
+ * d'écriture (`onAttachPage` fourni) et dans la rubrique SeNia de la bibliothèque.
  */
 /** Boutons sous le message « quota atteint » (édition publique). */
 const QuotaActions = () => {
@@ -203,14 +204,14 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
       {showHeader ? (
         <div className="flex h-14 shrink-0 items-center gap-1 px-2">
           <div className="min-w-0 flex-1 px-2">
-            <p className="type-headline leading-tight">SenIA</p>
+            <p className="type-headline leading-tight"><SeniaName /></p>
             <p className="truncate type-caption text-ui-label-2">
               {publicEdition ? 'Ton assistant d’étude' : 'Ton répétiteur'}{level ? ` · ${levelLabel(level)}` : ''}
             </p>
           </div>
           <Menu>
             <MenuTrigger asChild>
-              <IconButton icon={MoreHorizontal} label="Options de SenIA" />
+              <IconButton icon={MoreHorizontal} label="Options de SeNia" />
             </MenuTrigger>
             <MenuContent align="end" className="w-[15rem]">
               <MenuItem icon={Plus} onSelect={newConversation}>
@@ -221,7 +222,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               </MenuItem>
             </MenuContent>
           </Menu>
-          {onClose ? <IconButton icon={X} label="Fermer SenIA" onClick={onClose} /> : null}
+          {onClose ? <IconButton icon={X} label="Fermer SeNia" onClick={onClose} /> : null}
         </div>
       ) : null}
 
@@ -235,7 +236,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <p className="type-headline">En quelle classe es-tu ?</p>
           <p className="mb-4 mt-1 type-callout text-ui-label-2">
-            SenIA adapte ses explications à ton niveau. Tu pourras le changer dans Réglages.
+            <SeniaName /> adapte ses explications à ton niveau. Tu pourras le changer dans Réglages.
           </p>
           <LevelPicker
             value={level}
@@ -253,8 +254,8 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                 <p className="type-headline">Sur quoi travailles-tu ?</p>
                 <p className="mx-auto mt-1 max-w-xs type-callout text-ui-label-2">
                   {publicEdition
-                    ? 'Pose ta question, demande un résumé ou une explication, ou joins ta page : SenIA t’aide sur toutes tes matières.'
-                    : 'Écris ta question ou joins ta page. SenIA ne te donnera pas la réponse : il t’aide à la trouver toi-même.'}
+                    ? 'Pose ta question, demande un résumé ou une explication, ou joins ta page : SeNia t’aide sur toutes tes matières.'
+                    : 'Écris ta question ou joins ta page. SeNia ne te donnera pas la réponse : il t’aide à la trouver toi-même.'}
                 </p>
               </div>
             ) : null}
@@ -277,7 +278,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               ) : (
                 <div key={m.id} className="flex">
                   <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-ui-surface px-3.5 py-2.5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
-                    <p className="mb-0.5 type-caption font-semibold text-brand-600 dark:text-brand-400">SenIA</p>
+                    <p className="mb-0.5 type-caption font-semibold text-ui-label"><SeniaName /></p>
                     <p className="whitespace-pre-wrap type-body">
                       <RevealText
                         text={m.text}
@@ -330,7 +331,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                 />
               ) : null}
               <label className="min-w-0 flex-1">
-                <span className="sr-only">Ton message à SenIA</span>
+                <span className="sr-only">Ton message à SeNia</span>
                 <textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}

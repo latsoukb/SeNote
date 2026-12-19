@@ -18,6 +18,7 @@ import { useNotes } from '../context/NotesContext';
 import { useStudentClass } from '../context/StudentClassContext';
 import { useAuth, accountInfo } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
+import SeniaName from '../components/SeniaName';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
@@ -275,7 +276,7 @@ const Library = () => {
       : view === 'deadlines'
         ? 'Échéances'
         : view === 'senia'
-          ? 'SenIA'
+          ? <SeniaName />
         : view === 'bibliotheque'
           ? 'Bibliothèque'
         : view === 'trash'

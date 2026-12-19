@@ -137,7 +137,7 @@ const EditorBars = ({
       {onToggleSenia ? (
         <IconButton
           icon={MessageCircleQuestion}
-          label="SenIA, ton répétiteur"
+          label="SeNia, ton répétiteur"
           active={seniaOpen}
           onClick={onToggleSenia}
         />

@@ -1,4 +1,4 @@
--- SenIA grand public : compteur de messages par utilisateur et par jour.
+-- SeNia grand public : compteur de messages par utilisateur et par jour.
 -- À exécuter une fois dans Supabase (SQL Editor), APRÈS profiles.sql. Rejouable sans danger.
 --
 -- Quota : 20 messages par jour en gratuit, 100 par jour pour un compte Premium actif
@@ -13,7 +13,33 @@ create table if not exists public.senia_usage (
   primary key (user_id, day)
 );
 
-comment on table public.senia_usage is 'Messages SenIA envoyés par utilisateur et par jour (UTC). Écrit par le serveur uniquement.';
+comment on table public.senia_usage is 'Messages SeNia envoyés par utilisateur et par jour (UTC). Écrit par le serveur uniquement.';
+
+-- Garde-fou : si une table senia_usage d'un autre schéma existait déjà, `create table if not exists`
+-- l'aurait laissée telle quelle et les fonctions ci-dessous échoueraient. On s'arrête avec un message clair.
+do $$
+declare
+  missing text;
+begin
+  select string_agg(c, ', ') into missing
+    from unnest(array['user_id', 'day', 'count']) as c
+   where not exists (
+     select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'senia_usage' and column_name = c);
+  if missing is not null then
+    raise exception 'public.senia_usage existe avec un autre schéma (colonnes manquantes : %). Renomme-la (alter table public.senia_usage rename to senia_usage_old;) puis relance ce script.', missing;
+  end if;
+  if not exists (
+    select 1 from pg_index i
+     where i.indrelid = 'public.senia_usage'::regclass and i.indisunique
+       and (select array_agg(a.attname::text order by a.attname)
+              from pg_attribute a
+             where a.attrelid = i.indrelid and a.attnum = any (i.indkey)) = array['day', 'user_id']
+  ) then
+    raise exception 'public.senia_usage n''a pas de clé unique (user_id, day). Renomme-la (alter table public.senia_usage rename to senia_usage_old;) puis relance ce script.';
+  end if;
+end;
+$$;
 
 alter table public.senia_usage enable row level security;
 alter table public.senia_usage force row level security;
@@ -112,3 +138,8 @@ grant execute on function public.senia_daily_limit(uuid) to service_role;
 grant execute on function public.consume_senia_message(uuid) to service_role;
 grant execute on function public.refund_senia_message(uuid) to service_role;
 grant execute on function public.senia_quota() to authenticated;
+
+-- Vérification (à lancer après ce script, en remplaçant l'e-mail) : doit renvoyer une ligne
+-- (allowed = true, used = 1, daily_limit = 20 ou 100). Elle consomme 1 message ; pour le rendre :
+--   select public.refund_senia_message((select id from auth.users where email = '<ton e-mail>'));
+--   select * from public.consume_senia_message((select id from auth.users where email = '<ton e-mail>'));

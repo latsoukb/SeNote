@@ -2,7 +2,7 @@ import { supabase } from '../supabase';
 import { ByokError, byokChat, loadByok } from './byok';
 
 /**
- * SenIA grand public. Deux voies :
+ * SeNia grand public. Deux voies :
  * - l'utilisateur a connecté sa clé : appel direct au fournisseur, aucun quota, rien ne passe par nous ;
  * - sinon : fonction Supabase `senia-chat` (Groq côté serveur), avec quota par jour.
  */
@@ -86,7 +86,7 @@ const callServer = async ({ messages, image, level, onDelta, signal }) => {
     });
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
-    throw new SeniaServiceError('offline', 'Pas de connexion. SenIA a besoin d’Internet pour répondre.');
+    throw new SeniaServiceError('offline', 'Pas de connexion. SeNia a besoin d’Internet pour répondre.');
   }
 
   if (res.status === 429) {
@@ -94,11 +94,11 @@ const callServer = async ({ messages, image, level, onDelta, signal }) => {
     throw new QuotaError(info.used ?? 0, info.limit ?? 20);
   }
   if (res.status === 401) throw new SeniaServiceError('auth', 'Ta session a expiré : reconnecte-toi.');
-  if (res.status === 503) throw new SeniaServiceError('busy', 'SenIA est très sollicité en ce moment. Réessaie dans une minute.');
-  if (!res.ok || !res.body) throw new SeniaServiceError('server', 'SenIA ne répond pas pour le moment.');
+  if (res.status === 503) throw new SeniaServiceError('busy', 'SeNia est très sollicité en ce moment. Réessaie dans une minute.');
+  if (!res.ok || !res.body) throw new SeniaServiceError('server', 'SeNia ne répond pas pour le moment.');
 
   const { text, done } = await readSeniaStream(res.body, onDelta);
-  if (!text) throw new SeniaServiceError('server', 'SenIA n’a pas pu répondre. Réessaie.');
+  if (!text) throw new SeniaServiceError('server', 'SeNia n’a pas pu répondre. Réessaie.');
   return { text, quota: done ? { used: done.used, limit: done.limit } : null };
 };
 

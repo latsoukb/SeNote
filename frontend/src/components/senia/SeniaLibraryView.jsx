@@ -11,7 +11,7 @@ import SeniaConversation from './SeniaConversation';
 import { isPublicEdition } from '../../lib/edition';
 
 /**
- * Rubrique SenIA de la bibliothèque (décision 6) : les conversations passées
+ * Rubrique SeNia de la bibliothèque (décision 6) : les conversations passées
  * et la conversation choisie. Paysage : liste à gauche, conversation à droite ;
  * portrait : la liste, puis la conversation avec un bouton retour.
  */
@@ -36,8 +36,8 @@ const SeniaLibraryView = () => {
       {conversations.length === 0 ? (
         <EmptyState icon={MessageCircleQuestion} title="Aucune conversation pour l’instant" className="py-8">
           {isPublicEdition()
-            ? 'Pose ta première question à SenIA : explications, résumés, aide à rédiger.'
-            : 'Pose ta première question à SenIA : il t’aide à trouver la réponse toi-même.'}
+            ? 'Pose ta première question à SeNia : explications, résumés, aide à rédiger.'
+            : 'Pose ta première question à SeNia : il t’aide à trouver la réponse toi-même.'}
         </EmptyState>
       ) : (
         <ul className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">

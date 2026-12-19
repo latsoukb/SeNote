@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import ActionButton from './ui/action-button';
+import SeniaName from './SeniaName';
 import { cn } from '@/lib/utils';
 import {
   PROVIDERS,
@@ -17,7 +18,7 @@ import {
 const STEPS = [
   'Crée une clé API chez ton fournisseur d’IA (lien ci-dessous).',
   'Copie la clé.',
-  'Colle-la ici : SenIA reconnaît le fournisseur tout seul.',
+  'Colle-la ici : SeNia reconnaît le fournisseur tout seul.',
 ];
 
 /** Rubrique « Connecte ton IA » : la clé reste sur cet appareil et n'est jamais envoyée à SeNote. */
@@ -49,7 +50,7 @@ const ByokSettings = () => {
       await testByokKey(detected, value.trim());
       await saveByok(detected, value);
       setValue('');
-      toast.success(`${PROVIDERS[detected].name} connecté`, { description: 'SenIA utilise maintenant ta clé, sans limite de messages.' });
+      toast.success(`${PROVIDERS[detected].name} connecté`, { description: 'SeNia utilise maintenant ta clé, sans limite de messages.' });
     } catch (err) {
       toast.error('Clé non enregistrée', { description: err?.message || 'Réessaie.' });
     } finally {
@@ -68,7 +69,7 @@ const ByokSettings = () => {
       <div className="space-y-3">
         <p className="type-body font-semibold text-ui-label">{p.name} est connecté</p>
         <p className="type-footnote text-ui-label-2">
-          Clé {maskKey(saved.key)}. SenIA répond avec ta clé : pas de limite de messages de notre côté. Les frais éventuels sont
+          Clé {maskKey(saved.key)}. <SeniaName /> répond avec ta clé : pas de limite de messages de notre côté. Les frais éventuels sont
           facturés par {p.name}.
         </p>
         <ActionButton variant="destructive" onClick={remove}>
@@ -85,7 +86,7 @@ const ByokSettings = () => {
   return (
     <div className="space-y-4">
       <p className="type-footnote text-ui-label-2">
-        Utilise ton propre compte d’IA : plus de limite quotidienne avec SenIA. Tes messages partent directement chez ton fournisseur.
+        Utilise ton propre compte d’IA : plus de limite quotidienne avec <SeniaName />. Tes messages partent directement chez ton fournisseur.
       </p>
       <ol className="space-y-1.5">
         {STEPS.map((s, i) => (

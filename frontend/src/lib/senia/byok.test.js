@@ -49,7 +49,7 @@ describe('requêtes aux fournisseurs', () => {
     expect(body.contents.map((c) => c.role)).toEqual(['user', 'model', 'user']);
     expect(body.contents[2].parts[1].inlineData).toEqual({ mimeType: 'image/jpeg', data: 'AAAA' });
     expect(body.contents[0].parts).toHaveLength(1);
-    expect(body.systemInstruction.parts[0].text).toContain('SenIA');
+    expect(body.systemInstruction.parts[0].text).toContain('SeNia');
   });
   test('Claude : en-têtes de version et d’accès navigateur, image avant le texte', () => {
     const { url, init } = buildRequest('anthropic', 'sk-ant-KEY', { messages, image: IMG });

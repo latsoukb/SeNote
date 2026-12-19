@@ -5,7 +5,7 @@ import { buildSystemPrompt } from './prompt';
  * « Connecte ton IA » : l'utilisateur colle sa propre clé Gemini, ChatGPT (OpenAI) ou Claude.
  * La clé reste sur l'appareil (localStorage sur le web, préférences Capacitor en natif) et
  * n'est JAMAIS envoyée à notre serveur : l'app appelle directement le fournisseur.
- * Avec sa clé, il n'y a pas de quota SenIA (le fournisseur facture l'utilisateur).
+ * Avec sa clé, il n'y a pas de quota SeNia (le fournisseur facture l'utilisateur).
  */
 export const PROVIDERS = {
   gemini: {

@@ -21,6 +21,7 @@ import Logo from '../Logo';
 import Icon from '../ui/icon';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 import { formatRelativeDate } from './LibraryCards';
+import SeniaName from '../SeniaName';
 
 /** Ligne de la barre latérale : 44 px, pastille d'accent quand elle est active. */
 const SidebarRow = React.forwardRef(
@@ -204,7 +205,7 @@ const LibrarySidebar = ({
       {showSenia ? (
         <SidebarRow
           icon={MessageCircleQuestion}
-          label="SenIA"
+          label={<SeniaName />}
           active={view === 'senia'}
           onClick={() => onNavigate('senia')}
         />

@@ -17,7 +17,7 @@ import { loadByok, onByokChange } from '../lib/senia/byok';
 import { QuotaError } from '../lib/senia/publicProvider';
 
 /**
- * État de SenIA partagé entre l'écran d'écriture et la bibliothèque
+ * État de SeNia partagé entre l'écran d'écriture et la bibliothèque
  * (décision 6 : deux points d'entrée, une seule conversation).
  */
 const SeniaContext = createContext(null);
@@ -77,7 +77,7 @@ export const SeniaProvider = ({ children }) => {
     const removed = saveConversations(conversations);
     if (removed > 0) {
       toast(`${removed} ancienne${removed > 1 ? 's' : ''} conversation${removed > 1 ? 's' : ''} effacée${removed > 1 ? 's' : ''}`, {
-        description: 'SenIA garde les 30 conversations les plus récentes.',
+        description: 'SeNia garde les 30 conversations les plus récentes.',
       });
     }
   }, [conversations]);
@@ -106,7 +106,7 @@ export const SeniaProvider = ({ children }) => {
     [conversations, currentId]
   );
 
-  /** Marque la réponse de SenIA comme entièrement affichée (fin de l'écriture progressive). */
+  /** Marque la réponse de SeNia comme entièrement affichée (fin de l'écriture progressive). */
   const finishStreaming = useCallback((conversationId, messageId) => {
     setConversations((prev) =>
       prev.map((c) =>
@@ -159,7 +159,7 @@ export const SeniaProvider = ({ children }) => {
       if (!publicEdition && !quotaExceeded) setQuotaUsed(incrementQuota());
 
       if (publicEdition) {
-        // SenIA grand public : réponse écrite au fil de l'eau, quota décidé par le serveur.
+        // SeNia grand public : réponse écrite au fil de l'eau, quota décidé par le serveur.
         const seniaId = makeId('m');
         const upsert = (textNow, extra = {}) =>
           setConversations((prev) =>
@@ -193,7 +193,7 @@ export const SeniaProvider = ({ children }) => {
               { kind: 'quota' }
             );
           } else {
-            upsert(err?.message || 'SenIA ne répond pas pour le moment. Réessaie dans un instant.', { kind: 'error' });
+            upsert(err?.message || 'SeNia ne répond pas pour le moment. Réessaie dans un instant.', { kind: 'error' });
           }
         } finally {
           pendingRef.current = false;
@@ -226,7 +226,7 @@ export const SeniaProvider = ({ children }) => {
           )
         );
       } catch {
-        toast.error('SenIA ne répond pas pour le moment', { description: 'Réessaie dans un instant.' });
+        toast.error('SeNia ne répond pas pour le moment', { description: 'Réessaie dans un instant.' });
       } finally {
         pendingRef.current = false;
         setPending(false);

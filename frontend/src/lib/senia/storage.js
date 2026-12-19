@@ -1,5 +1,5 @@
 /**
- * Stockage de SenIA, uniquement sur la tablette (décision 10 : personne
+ * Stockage de SeNia, uniquement sur la tablette (décision 10 : personne
  * d'autre que l'élève ne lit les conversations, pas de sauvegarde Drive).
  * Toutes les lectures et écritures tolèrent un localStorage plein ou bloqué.
  */

@@ -73,9 +73,9 @@ _À éviter_ : Boîte de réception, inbox, messagerie
 Une communication assortie d'une date limite que l'élève n'a pas encore marquée comme faite.
 _À éviter_ : Deadline, devoir à rendre
 
-### SenIA
+### SeNia
 
-**SenIA** :
+**SeNia** :
 Le répétiteur IA de SeNote, destiné aux élèves du collège et du lycée (de la 6ᵉ à la terminale, programme sénégalais). Il guide l'élève par la méthode, des questions et des indices de plus en plus précis, sans jamais donner la réponse ni faire le devoir à sa place.
 _À éviter_ : assistant, chatbot, IA, correcteur
 

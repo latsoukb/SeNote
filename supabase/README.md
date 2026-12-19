@@ -28,7 +28,7 @@ Tests : `node --test supabase/functions/webhook-paiement/core.test.ts`.
 - Les lignes `payments` sont créées en `pending` par la future fonction `create-payment` (avec la `reference`
   envoyée au fournisseur) ; l'app attend le contrat `POST { plan, method } -> { url }` (voir `src/lib/payments.js`).
 
-## SenIA grand public (`functions/senia-chat`)
+## SeNia grand public (`functions/senia-chat`)
 
 ```bash
 supabase functions deploy senia-chat
@@ -42,3 +42,7 @@ Quota (défini dans `senia.sql`, fonction `senia_daily_limit`) : 20 messages par
 Premium actif ou à vie. Le jour est en UTC (heure de Dakar). Aucune conversation n'est stockée côté serveur.
 Avec sa propre clé (Réglages → Connecte ton IA), l'utilisateur n'utilise ni la fonction ni le quota.
 Tests : `node --test supabase/functions/senia-chat/core.test.ts` ; côté app : `CI=true npx craco test --watchAll=false`.
+
+Noms des fonctions SQL attendues par `senia-chat` (définies dans `senia.sql`, rien d'autre) :
+`consume_senia_message(uuid)`, `refund_senia_message(uuid)`, `senia_daily_limit(uuid)` et, pour l'app, `senia_quota()`.
+Un 500 « consume_senia_message a échoué » dans les journaux (`PGRST202`, « function not found ») signifie que `senia.sql` n'a pas été exécuté tel quel.
