@@ -1,3 +1,5 @@
+import { isPublicEdition } from './edition';
+
 /** Détecte si l'app tourne dans Capacitor (APK natif) */
 export const isNativeApp = () => {
   if (typeof window === 'undefined') return false;
@@ -17,9 +19,9 @@ export const isAndroid = () => {
   }
 };
 
-/** Mode tablette dédiée : pas de PIN, stockage natif, ou kiosk web */
+/** Mode tablette dédiée : pas de PIN, stockage natif, ou kiosk web. Jamais en édition publique. */
 export const isKioskApp = () =>
-  isNativeApp() || process.env.REACT_APP_KIOSK_MODE === 'true';
+  !isPublicEdition() && (isNativeApp() || process.env.REACT_APP_KIOSK_MODE === 'true');
 
 /** Vue tablette (une page à la fois, page qui tourne) : APK, ou ?vue-tablette en développement pour la tester. */
 export const isTabletView = () =>

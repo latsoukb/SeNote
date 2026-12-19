@@ -43,6 +43,7 @@ import ActionButton from './ui/action-button';
 import ToggleSwitch from './ui/toggle-switch';
 import { useSenia } from '../context/SeniaContext';
 import { useSeniaEnabled } from '../lib/senia/access';
+import { isSchoolEdition } from '../lib/edition';
 import { LevelPicker } from './senia/SeniaConversation';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
@@ -252,7 +253,7 @@ const LevelSection = () => {
   return (
     <Group
       title="Ton niveau"
-      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SenIA adapte ses explications et ses indices' : ''}. Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte.`}
+      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SenIA adapte ses explications et ses indices' : ''}.${isSchoolEdition() ? " Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte." : ''}`}
     >
       <div className="p-4">
         <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />
@@ -306,7 +307,7 @@ const AboutSection = ({ onClose }) => {
         <Logo size="lg" />
         <p className="type-callout text-ui-label-2">Cahier numérique manuscrit pour la classe.</p>
       </div>
-      {studentSession ? (
+      {isSchoolEdition() && studentSession ? (
         <Group title="Cette tablette" footer="Ce code permet à un autre professeur d’inscrire cette tablette dans sa classe.">
           <Row
             label="Code de la tablette"
@@ -345,7 +346,7 @@ const SECTIONS = [
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
-  { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, render: () => <TabletSection /> },
+  { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
 ];
 
@@ -398,13 +399,14 @@ const SettingsDialog = ({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const sections = SECTIONS.filter((s) => !s.nativeOnly || isNativeApp());
+  const sections = SECTIONS.filter((s) => (!s.nativeOnly || isNativeApp()) && (!s.schoolOnly || isSchoolEdition()));
   const [current, setCurrent] = useState(null);
 
   // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.
   useEffect(() => {
     if (!open) return;
-    setCurrent(sectionForFocus(focusSection) || (wide ? 'apparence' : null));
+    const target = sectionForFocus(focusSection);
+    setCurrent(sections.some((s) => s.id === target) ? target : wide ? 'apparence' : null);
   }, [open, focusSection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Passage en paysage sans rubrique ouverte : afficher la première.

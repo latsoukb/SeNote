@@ -19,6 +19,7 @@ import { useStudentClass } from '../context/StudentClassContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
+import { isSchoolEdition } from '../lib/edition';
 import { notifyUndo } from '../lib/notify';
 import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
@@ -155,10 +156,11 @@ const Library = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const seniaEnabled = useSeniaEnabled();
   const viewParam = searchParams.get('view');
+  const school = isSchoolEdition();
   const mainView =
-    viewParam === 'reception'
+    viewParam === 'reception' && school
       ? 'inbox'
-      : viewParam === 'echeances'
+      : viewParam === 'echeances' && school
         ? 'deadlines'
         : viewParam === 'senia' && seniaEnabled
           ? 'senia'
@@ -464,11 +466,12 @@ const Library = () => {
     folders: sortedFolders,
     newCount,
     deadlineCount: deadlinePendingCount,
-    showDeadlines: Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines',
+    showClass: school,
+    showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines'),
     showSenia: seniaEnabled,
     trashCount,
-    onItAdminTap: isNativeApp() ? () => setItAdminOpen(true) : undefined,
-    student: {
+    onItAdminTap: school && isNativeApp() ? () => setItAdminOpen(true) : undefined,
+    student: school ? {
       student: currentStudent,
       deviceCode,
       syncing,
@@ -476,7 +479,7 @@ const Library = () => {
       onSync: handleSync,
       onLogout: logoutStudent,
       onLogin: () => navigateTo('inbox'),
-    },
+    } : null,
   };
 
   /* ── Rendu ────────────────────────────────────────────────────────────── */
@@ -779,7 +782,7 @@ const Library = () => {
         }}
       />
 
-      <TabletItAdminDialog open={itAdminOpen} onOpenChange={setItAdminOpen} />
+      {school ? <TabletItAdminDialog open={itAdminOpen} onOpenChange={setItAdminOpen} /> : null}
     </div>
   );
 };

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { isPublicEdition } from '../edition';
 
 /**
  * Accès à SenIA réservé aux adultes (décision de mise en ligne du 2026-12-14) :
  * tant que le numéro d'aide à l'enfance n'est pas confirmé, SenIA est caché aux
  * élèves. Seul un adulte peut l'activer, dans le panneau d'accès IT (7 taps sur
  * le logo + mot de passe IT), qui n'existe que sur la tablette.
+ * Édition publique : SenIA est toujours accessible (public d'adultes), sans panneau IT.
  * En développement, `?senia` dans l'adresse l'active pour la session (tests, captures).
  */
 const KEY = 'senote-senia-enabled';
@@ -16,7 +18,7 @@ const devOverride = () =>
   new URLSearchParams(window.location.search).has('senia');
 
 export const isSeniaEnabled = () => {
-  if (devOverride()) return true;
+  if (isPublicEdition() || devOverride()) return true;
   try {
     return localStorage.getItem(KEY) === 'true';
   } catch {

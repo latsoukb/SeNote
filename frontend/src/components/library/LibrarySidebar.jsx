@@ -141,6 +141,7 @@ const LibrarySidebar = ({
   folders,
   newCount,
   deadlineCount,
+  showClass,
   showDeadlines,
   showSenia,
   trashCount,
@@ -152,14 +153,16 @@ const LibrarySidebar = ({
       <Logo size="sm" onItAdminTap={onItAdminTap} />
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-      <GroupTitle>Ma classe</GroupTitle>
-      <SidebarRow
-        icon={Inbox}
-        label="Réception"
-        badge={newCount > 0 ? newCount : null}
-        active={view === 'inbox'}
-        onClick={() => onNavigate('inbox')}
-      />
+      {showClass ? <GroupTitle>Ma classe</GroupTitle> : null}
+      {showClass ? (
+        <SidebarRow
+          icon={Inbox}
+          label="Réception"
+          badge={newCount > 0 ? newCount : null}
+          active={view === 'inbox'}
+          onClick={() => onNavigate('inbox')}
+        />
+      ) : null}
       {showDeadlines ? (
         <SidebarRow
           icon={CalendarClock}
@@ -212,7 +215,7 @@ const LibrarySidebar = ({
       ))}
     </div>
     <div className="shrink-0 space-y-0.5 border-t border-ui-separator/70 px-3 py-2">
-      <StudentBlock {...student} />
+      {student ? <StudentBlock {...student} /> : null}
       <SidebarRow
         icon={Trash2}
         label="Corbeille"

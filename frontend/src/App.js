@@ -3,6 +3,7 @@ import './App.css';
 import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
+import { isSchoolEdition } from './lib/edition';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { NotesProvider } from './context/NotesContext';
@@ -26,7 +27,7 @@ import TabletShell from './components/TabletShell';
 function App() {
   React.useEffect(() => {
     ensureAppConfig();
-    initKioskLock();
+    if (isSchoolEdition()) initKioskLock();
   }, []);
 
   const native = isNativeApp();
@@ -38,10 +39,10 @@ function App() {
 
   const routes = (
     <Router>
-      {!native && <StudentNotifications />}
+      {!native && isSchoolEdition() && <StudentNotifications />}
       <Routes>
         <Route path="/" element={<Library />} />
-        <Route path="/view/:id" element={<CommViewer />} />
+        {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}
         <Route path="/notebook/:id" element={<NotebookEditor />} />
         <Route path="/notebook/:id/page/:pageId" element={<NotebookEditor />} />
       </Routes>

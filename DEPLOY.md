@@ -77,3 +77,15 @@ Envoyez l'IP affichée + le code. Pas d'URL permanente.
 - **Stylet** → écrit · **Doigt** → défile · **Paume** → ignorée
 
 Réglage : Paramètres → « Stylet uniquement pour écrire ».
+
+## Éditions : école et grand public
+
+Une seule base de code, deux éditions, choisies à la fabrication par `REACT_APP_EDITION` :
+
+| Édition | Commande (dans `frontend/`) | Usage |
+|---|---|---|
+| `school` (défaut) | `npm run build:school` (ou `npm run build`) | APK des tablettes d'école |
+| `public` | `npm run build:public` | App Store / Play Store |
+
+L'édition `public` masque : kiosque, codes appareil, accès IT, Ma classe, JokkoNote, Réception, Échéances.
+SenIA y est toujours accessible (sans le panneau IT). Pour une app native, enchaîner ensuite avec `npx cap sync`.

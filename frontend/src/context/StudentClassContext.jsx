@@ -18,6 +18,7 @@ import {
   markCommunicationSeen,
   saveStoredStudentName,
 } from '../lib/classSync';
+import { isPublicEdition } from '../lib/edition';
 
 const SEEN_KEY = 'senote-seen-comms';
 const ANNOUNCED_KEY = 'senote-announced-comms';
@@ -118,7 +119,7 @@ export const StudentClassProvider = ({ children }) => {
   }, []);
 
   const syncNow = useCallback(async () => {
-    if (!deviceId || !isSyncConfigured()) {
+    if (isPublicEdition() || !deviceId || !isSyncConfigured()) {
       return { ok: false, newItems: [] };
     }
     setSyncing(true);
@@ -167,7 +168,7 @@ export const StudentClassProvider = ({ children }) => {
   }, [deviceId]);
 
   useEffect(() => {
-    if (!deviceId || !isSyncConfigured()) return undefined;
+    if (isPublicEdition() || !deviceId || !isSyncConfigured()) return undefined;
     syncNow();
     const tick = () => syncNow();
     const id = setInterval(tick, enrolled ? 15_000 : 5_000);
