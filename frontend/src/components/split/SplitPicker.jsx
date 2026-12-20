@@ -1,6 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Clock, FileText, WifiOff } from 'lucide-react';
+import { Clock, FileText, FolderOpen, Play, WifiOff } from 'lucide-react';
+import { isPublicEdition } from '../../lib/edition';
+import { isPlayableVideoFile, parseVideoUrl } from '../../lib/split/video';
 import { useSplit } from '../../context/SplitContext';
 import { typeLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
@@ -15,7 +17,10 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
  * Bibliothèque ; ceux déjà ouverts sont proposés en premier et se rouvrent à la dernière page lue.
  */
 const SplitPicker = ({ open, onOpenChange }) => {
-  const { reference, recents, openReference, closeReference } = useSplit();
+  const { reference, recents, openReference, openVideo, closeReference } = useSplit();
+  const [link, setLink] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const fileRef = useRef(null);
   const { status, data } = useCatalogue();
   const [query, setQuery] = useState('');
   const [step, setStep] = useState(null);
@@ -44,6 +49,30 @@ const SplitPicker = ({ open, onOpenChange }) => {
       running.current = false;
       setStep(null);
     }
+  };
+
+  const openLink = (e) => {
+    e.preventDefault();
+    const v = parseVideoUrl(link);
+    if (!v) {
+      setLinkError('Ce lien n’est pas une vidéo YouTube ou Vimeo.');
+      return;
+    }
+    openVideo({ id: `${v.provider}-${v.id}`, titre: v.titre, provider: v.provider, embedUrl: v.embedUrl });
+    setLink('');
+    setLinkError('');
+    onOpenChange(false);
+  };
+  const openFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!isPlayableVideoFile(file)) {
+      toast.error('Fichier non lisible', { description: 'Choisis une vidéo (MP4, MOV ou WebM).' });
+      return;
+    }
+    openVideo({ id: `fichier-${file.name}-${file.size}`, titre: file.name.replace(/\.[^.]+$/, '') || 'Vidéo', objectUrl: URL.createObjectURL(file) });
+    onOpenChange(false);
   };
 
   const Row = ({ doc, recent }) => (
@@ -106,6 +135,40 @@ const SplitPicker = ({ open, onOpenChange }) => {
         aria-label="Chercher un document"
         className="mb-4 h-11 w-full rounded-xl bg-ui-fill/15 px-3 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
       />
+      {isPublicEdition() ? (
+        <section className="mb-5" aria-label="Vidéo">
+          <p className="mb-2 type-footnote font-semibold text-ui-label-2">Une vidéo</p>
+          <form onSubmit={openLink} className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <input
+                type="url"
+                inputMode="url"
+                value={link}
+                onChange={(e) => {
+                  setLink(e.target.value);
+                  setLinkError('');
+                }}
+                placeholder="Lien YouTube ou Vimeo"
+                aria-label="Lien d’une vidéo YouTube ou Vimeo"
+                aria-invalid={linkError ? true : undefined}
+                className="h-11 w-full rounded-xl bg-ui-fill/15 px-3 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+              />
+              {linkError ? (
+                <p className="mt-1 type-footnote text-ui-label" role="alert">
+                  {linkError}
+                </p>
+              ) : null}
+            </div>
+            <ActionButton type="submit" variant="primary" icon={Play} disabled={busy || !link.trim()}>
+              Lire
+            </ActionButton>
+          </form>
+          <ActionButton className="mt-2" icon={FolderOpen} disabled={busy} onClick={() => fileRef.current?.click()}>
+            Choisir une vidéo de l’appareil
+          </ActionButton>
+          <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={openFile} aria-hidden="true" tabIndex={-1} />
+        </section>
+      ) : null}
       {status === 'error' && !catalogueDocs.length && !recentList.length ? (
         <p className="flex items-center gap-2 type-callout text-ui-label-2">
           <Icon icon={WifiOff} size="menu" />

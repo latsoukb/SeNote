@@ -50,7 +50,7 @@ const PipWindow = () => {
       <button
         type="button"
         data-split-tab={base.dock}
-        aria-label={`Rouvrir le document « ${reference.doc.titre} » (page ${page + 1})`}
+        aria-label={`Rouvrir le document « ${reference.doc.titre} »${reference.video ? '' : ` (page ${page + 1})`}`}
         onClick={() => setPip({ ...base, dock: null })}
         className={`fixed z-[45] flex h-28 w-10 flex-col items-center justify-center gap-1.5 bg-brand-600 text-white shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-white ${
           base.dock === 'left' ? 'left-0 rounded-r-2xl' : 'right-0 rounded-l-2xl'

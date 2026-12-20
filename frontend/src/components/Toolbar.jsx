@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import { motion } from 'framer-motion';
-import { Eraser, Highlighter, MousePointer2, Pen, Plus, Ruler, Type } from 'lucide-react';
+import { Eraser, Highlighter, MousePointer2, Pen, Plus, Ruler, ScanText, Type } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { paletteForTool, THICKNESS_RANGE } from '../lib/toolFavorites';
@@ -367,7 +367,7 @@ const Toolbar = ({
   }
 
   return (
-    <div className="flex min-w-0 items-center" role="toolbar" aria-label="Outils d'écriture">
+    <div className="flex min-w-0 items-center overflow-x-auto thin-scroll" role="toolbar" aria-label="Outils d'écriture">
       <div className="flex shrink-0 items-center gap-0.5">
         {TOOLS.map((t) =>
           t.id === 'pen' ? (
@@ -392,6 +392,7 @@ const Toolbar = ({
         {onInsert ? (
           <>
             <IconButton icon={MousePointer2} size="tool" label="Objets : déplacer, redimensionner" active={tool === 'select'} onClick={() => setTool('select')} />
+            <IconButton icon={ScanText} size="tool" label="Écriture en texte : entoure ce que tu as écrit" active={tool === 'convert'} onClick={() => setTool('convert')} />
             <IconButton icon={Plus} size="tool" label="Insérer : image, sticker, cache, marge" onClick={onInsert} />
           </>
         ) : null}

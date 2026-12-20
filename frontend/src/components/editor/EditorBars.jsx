@@ -201,7 +201,7 @@ const EditorBars = ({
         // Paysage : une seule rangée
         <div className="flex h-14 items-center gap-2 px-1.5">
           <div className="flex min-w-0 flex-1 basis-0 justify-start">{nav}</div>
-          <div className="flex min-w-0 max-w-[48%] shrink justify-center">{tools}</div>
+          <div className="flex min-w-0 max-w-[56%] shrink justify-center">{tools}</div>
           <div className="flex flex-1 basis-0 justify-end">{actions}</div>
         </div>
       ) : (

@@ -22,6 +22,9 @@ import { createImageObject, createMask, setAllMasks } from '../lib/pageObjects';
 import { prepareImageFile, ImageFileError } from '../lib/imageFile';
 import { stickerToPngDataUrl } from '../lib/stickers';
 import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
+import HandwritingSheet from '../components/editor/HandwritingSheet';
+import { onRegion } from '../lib/regionBus';
+import { HandwritingError, boundsOfStrokes, renderStrokesImage, strokesInRect, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -86,6 +89,26 @@ const NotebookEditor = () => {
   const { openPremium } = useEntitlement();
   const { enabled: collabEnabled, openInvite, setOpenPage } = useCollab();
   const [insertOpen, setInsertOpen] = useState(false);
+  const [hw, setHw] = useState(null); // écriture → texte : { status, preview, text, message, pageId, ids, bounds, retry }
+  const hwAbort = useRef(null);
+  const pagesRef = useRef([]);
+  useEffect(() => {
+    if (!isPublicEdition()) return undefined;
+    return onRegion((pageId, rect) => {
+      const page = pagesRef.current.find((p) => p.id === pageId);
+      if (!page) return;
+      const found = strokesInRect(page.strokes, rect);
+      if (!found.length) {
+        toast('Aucune écriture dans ce cadre', { description: 'Entoure les mots à convertir.', id: 'hw-none' });
+        return;
+      }
+      const img = renderStrokesImage(found);
+      if (!img) return;
+      runTranscription({ pageId, ids: found.map((s) => s.id), bounds: boundsOfStrokes(found), dataUrl: img.dataUrl, preview: img.dataUrl });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => () => hwAbort.current?.abort(), []);
   const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
   // Cahier partagé en lecture seule : même verrou, mais sans proposer Premium.
@@ -479,6 +502,42 @@ const NotebookEditor = () => {
     setTool('select');
   }
 
+  /* ── Écriture → texte ── */
+  pagesRef.current = pages;
+  async function runTranscription(job) {
+    hwAbort.current?.abort();
+    const ctl = new AbortController();
+    hwAbort.current = ctl;
+    setHw({ ...job, status: 'working' });
+    try {
+      const text = await transcribeHandwriting(job.dataUrl, ctl.signal);
+      if (ctl.signal.aborted) return;
+      setHw({ ...job, status: 'ready', text });
+    } catch (err) {
+      if (err?.name === 'AbortError' || ctl.signal.aborted) return;
+      setHw({ ...job, status: 'error', message: err instanceof HandwritingError ? err.message : 'La conversion n’a pas pu se faire.', retry: true });
+    }
+  }
+  const closeHw = () => {
+    hwAbort.current?.abort();
+    setHw(null);
+  };
+  const applyHw = (replace) => {
+    if (!hw || deny()) return;
+    const page = pages.find((p) => p.id === hw.pageId);
+    if (!page) return closeHw();
+    const box = textBoxForTranscription(hw.text.trim(), hw.bounds);
+    pushUndo(page.id, clonePageSnapshot(page));
+    const gone = new Set(hw.ids);
+    handlePageUpdate(page.id, {
+      textBoxes: [...(page.textBoxes || []), box],
+      ...(replace ? { strokes: (page.strokes || []).filter((s) => !gone.has(s.id)) } : {}),
+    });
+    setPageSyncRevision((r) => r + 1);
+    setHw(null);
+    setTool('pen');
+  };
+
   const handleUndo = () => {
     if (deny()) return;
     const stack = undoStackRef.current[currentPage.id] || [];
@@ -617,6 +676,7 @@ const NotebookEditor = () => {
 
   return (
     <div className="h-dvh flex flex-col overflow-hidden bg-ui-canvas text-ui-label [.tablet-shell_&]:h-auto [.tablet-shell_&]:min-h-0 [.tablet-shell_&]:flex-1">
+      <HandwritingSheet state={hw} onChangeText={(text) => setHw((s) => (s ? { ...s, text } : s))} onReplace={() => applyHw(true)} onAdd={() => applyHw(false)} onClose={closeHw} onRetry={() => hw && runTranscription(hw)} />
       <InsertSheet open={insertOpen} onClose={() => setInsertOpen(false)} page={currentPage} actions={insertActions} />
       <div className="relative flex flex-1 min-h-0">
         {/* Barres translucides posées par-dessus la page (spec section 3). */}

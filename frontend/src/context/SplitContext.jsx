@@ -30,7 +30,7 @@ export const SplitProvider = ({ children }) => {
   const patchPrefs = useCallback((patch) => setPrefs((p) => ({ ...p, ...patch })), []);
 
   // La position de lecture suit le document : fermer puis rouvrir revient à la même page.
-  const docId = reference?.doc.id;
+  const docId = reference?.video ? null : reference?.doc.id;
   useEffect(() => {
     if (!docId) return;
     setPrefs((p) => {
@@ -57,10 +57,23 @@ export const SplitProvider = ({ children }) => {
     }));
   }, []);
 
+  // Vidéo : lien YouTube / Vimeo reconnu, ou fichier du téléphone lu sur place (jamais envoyé).
+  const openVideo = useCallback((video) => {
+    setPageRaw(0);
+    setZoomRaw(1);
+    setReference({ doc: { id: `video:${video.id}`, titre: video.titre, kind: 'video' }, pages: [], video });
+    setFullscreen(false);
+    setPrefs((p) => (p.pip?.dock ? { ...p, pip: { ...p.pip, dock: null } } : p));
+  }, []);
+
   const closeReference = useCallback(() => {
     setReference(null);
     setFullscreen(false);
   }, []);
+
+  // Le fichier local n'est libéré que quand on ferme ou qu'on passe à autre chose.
+  const objectUrl = reference?.video?.objectUrl;
+  useEffect(() => () => objectUrl && URL.revokeObjectURL(objectUrl), [objectUrl]);
 
   const count = reference?.pages.length || 0;
   const setPage = useCallback((n) => setPageRaw(clampPage(n, count)), [count]);
@@ -78,6 +91,7 @@ export const SplitProvider = ({ children }) => {
       pip: prefs.pip,
       recents: prefs.recents,
       openReference,
+      openVideo,
       closeReference,
       setPage,
       setZoom,
@@ -87,7 +101,7 @@ export const SplitProvider = ({ children }) => {
       setMode: (mode) => patchPrefs({ mode }),
       setPip: (pip) => patchPrefs({ pip }),
     }),
-    [reference, page, zoom, fullscreen, prefs, openReference, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

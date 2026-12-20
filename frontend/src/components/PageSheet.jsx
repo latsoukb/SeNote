@@ -22,6 +22,7 @@ import {
   textBoxesUnderScribble,
 } from '../lib/eraser';
 import { recognizeShape } from '../lib/shapeRecognizer';
+import { emitRegion } from '../lib/regionBus';
 import { useSettings } from '../context/SettingsContext';
 import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
@@ -100,6 +101,8 @@ const PageSheet = ({
   const [editingTextId, setEditingTextId] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [selectedObjectId, setSelectedObjectId] = useState(null);
+  const [region, setRegion] = useState(null); // cadre « écriture → texte », en unités de page
+  const regionStartRef = useRef(null);
   const [dragFrame, setDragFrame] = useState(0);
   const eraserPathRef = useRef([]);
   const strokesRef = useRef(page.strokes || []);
@@ -640,6 +643,10 @@ const PageSheet = ({
 
   const cancelActiveDraw = (e) => {
     clearHold();
+    if (regionStartRef.current) {
+      regionStartRef.current = null;
+      setRegion(null);
+    }
     if (isPanningRef.current) {
       setIsPanning(false);
       e?.currentTarget?.releasePointerCapture?.(e.pointerId);
@@ -734,6 +741,13 @@ const PageSheet = ({
 
     const pos = getPos(e);
 
+    if (tool === 'convert') {
+      regionStartRef.current = { x: pos.x, y: pos.y };
+      setRegion({ x: pos.x, y: pos.y, w: 0, h: 0 });
+      setIsDrawing(true);
+      return;
+    }
+
     if (tool === 'eraser') {
       pushUndo(cloneUndoSnapshot());
       liveStrokesRef.current = [...(strokesRef.current || [])];
@@ -808,6 +822,12 @@ const PageSheet = ({
     if (!isDrawing) return;
     e.preventDefault();
     const pos = getPos(e);
+
+    if (tool === 'convert' && regionStartRef.current) {
+      const s = regionStartRef.current;
+      setRegion({ x: Math.min(s.x, pos.x), y: Math.min(s.y, pos.y), w: Math.abs(pos.x - s.x), h: Math.abs(pos.y - s.y) });
+      return;
+    }
 
     if (tool === 'eraser') {
       eraserPathRef.current.push(pos);
@@ -962,6 +982,14 @@ const PageSheet = ({
     pointerLayerRef.current?.releasePointerCapture?.(e?.pointerId);
     setPenActive(false, e?.pointerType);
 
+    if (tool === 'convert') {
+      const r = region;
+      regionStartRef.current = null;
+      setRegion(null);
+      if (r && r.w > 24 && r.h > 16) emitRegion(page.id, r);
+      return;
+    }
+
     if (tool === 'eraser') {
       const radius = eraserRadius();
       const path = eraserPathRef.current;
@@ -1096,6 +1124,8 @@ const PageSheet = ({
         ? 'canvas-text'
         : tool === 'view' || tool === 'select'
           ? ''
+          : tool === 'convert'
+            ? 'cursor-crosshair'
           : 'canvas-pen';
 
   // Sous 100 %, c'est la vue parente qui rapetisse la page : ici, la page la remplit.
@@ -1170,6 +1200,13 @@ const PageSheet = ({
         onCommitStroke={commitInstrumentStroke}
         onMergeLockedArcs={mergeLockedArcs}
       />
+      {region ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute rounded-md border-2 border-dashed border-brand-600 bg-brand-500/10"
+          style={{ left: region.x * visualScale, top: region.y * visualScale, width: region.w * visualScale, height: region.h * visualScale, zIndex: 30 }}
+        />
+      ) : null}
       <PageObjectsOverlay
         page={page}
         scale={visualScale}

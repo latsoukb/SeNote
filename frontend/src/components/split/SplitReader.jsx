@@ -159,6 +159,25 @@ const ReaderBody = () => {
   );
 };
 
+/** Vidéo : lecteur officiel intégré (YouTube, Vimeo) ou lecteur du navigateur pour un fichier local. */
+const VideoBody = ({ video, title }) => (
+  <div className="flex min-h-0 flex-1 items-center justify-center bg-black" data-split-video>
+    {video.objectUrl ? (
+      <video src={video.objectUrl} controls playsInline preload="metadata" aria-label={title} className="max-h-full w-full" />
+    ) : (
+      <iframe
+        title={title}
+        src={video.embedUrl}
+        className="aspect-video w-full max-h-full border-0"
+        allow="accelerometer; autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+      />
+    )}
+  </div>
+);
+
 /**
  * Lecteur du document de référence, en volet (paysage), fenêtre flottante ou plein écran.
  * `headerProps` : poignée de déplacement de la fenêtre flottante ; `extraButtons` : ses boutons.
@@ -166,6 +185,7 @@ const ReaderBody = () => {
 const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
   const { reference, page, setPage, zoom, setZoom, mode, setMode, setFullscreen, closeReference, toggleSwap } = useSplit();
   if (!reference) return null;
+  const video = reference.video;
   const total = reference.pages.length;
   const step = (d) => setZoom(Math.round((zoom + d) * 100) / 100);
 
@@ -192,6 +212,7 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
         <ReaderButton icon={X} label="Fermer le document" onClick={closeReference} />
       </header>
 
+      {video ? null : (
       <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ui-separator/60 px-1 thin-scroll">
         <ReaderButton icon={ChevronLeft} label="Page précédente" disabled={page <= 0} onClick={() => setPage(page - 1)} />
         <span className="min-w-[3.25rem] text-center type-caption tabular-nums" aria-live="polite" data-split-page-indicator>
@@ -215,8 +236,9 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
         </button>
         <ReaderButton icon={Plus} label="Zoom avant" disabled={zoom >= MAX_ZOOM} onClick={() => step(0.25)} />
       </div>
+      )}
 
-      <ReaderBody />
+      {video ? <VideoBody video={video} title={reference.doc.titre} /> : <ReaderBody />}
     </section>
   );
 };
