@@ -5,8 +5,9 @@ import { useNotes } from './NotesContext';
 import { useFriends } from './FriendsContext';
 import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/collab/api';
-import { downloadMissingMedia, uploadMissingMedia } from '../lib/collab/media';
-import { applyRows, notebookFromRows, notebookToItems, trackInitial } from '../lib/collab/model';
+import { downloadMissingMedia, mediaKeys, uploadMissingMedia } from '../lib/collab/media';
+import { applyPushResults, applyRows, conflictCopyOfText, notebookFromRows, notebookToItems, planPush, trackInitial } from '../lib/collab/model';
+import { makeId } from '../lib/id';
 import { collabError } from '../lib/collab/errors';
 import InviteSheet from '../components/collab/InviteSheet';
 
@@ -39,6 +40,7 @@ const writeLeft = (set) => {
     /* ignoré */
   }
 };
+const mediaKeysSignature = (nb) => mediaKeys(nb).sort().join(',');
 const copyId = (id) => `${id}-copie-${Date.now().toString(36)}`;
 const debounced = (ref, fn, ms) => {
   clearTimeout(ref.current);
@@ -53,7 +55,7 @@ const debounced = (ref, fn, ms) => {
 const PublicCollabProvider = ({ children }) => {
   const { user } = useAuth();
   const me = user?.id || null;
-  const { collabBridge, deleteNotebook } = useNotes();
+  const { collabBridge, deleteNotebook, notebooks } = useNotes();
   const { friends } = useFriends();
   const [rows, setRows] = useState([]);
   const [invites, setInvites] = useState([]);
@@ -85,19 +87,112 @@ const PublicCollabProvider = ({ children }) => {
         if (!fresh.length) return;
         let newPages = [];
         collabBridge.update(id, (n) => {
-          const out = applyRows(n, fresh);
+          const out = applyRows(n, fresh, { me: meRef.current });
           newPages = out.newPages;
           return out.notebook;
         });
         if (newPages.length) {
           // Une page apparue ici : on va chercher son contenu, même plus ancien que le curseur.
           const content = await api.fetchPageRows(id, newPages);
-          collabBridge.update(id, (n) => applyRows(n, content).notebook);
+          collabBridge.update(id, (n) => applyRows(n, content, { me: meRef.current }).notebook);
         }
         downloadMissingMedia(collabBridge.read(id)).catch(() => {});
       }),
     [collabBridge, serial]
   );
+
+  /* ── Écriture : ce que j'ai écrit ici part vers les autres ── */
+  const present = useRef(new Map());
+  const lastSeen = useRef(new Map());
+  const pushTimers = useRef(new Map());
+  const mediaSig = useRef(new Map());
+  const refreshRef = useRef(null);
+  const schedulePushRef = useRef(null);
+
+  const pushNow = useCallback(
+    (id) =>
+      serial(id, async () => {
+        const nb = collabBridge.read(id);
+        if (!nb?.collab || !['owner', 'editor'].includes(nb.collab.role)) return;
+        const plan = planPush(nb, Date.now(), present.current.get(id) || null);
+        present.current.set(id, plan.keys);
+        if (plan.lost.length) {
+          // Écrasés ici par une écriture périmée : on les restaure, on ne les efface pas chez les autres.
+          const wanted = new Set(plan.lost);
+          const all = await api.fetchRows(id, 0);
+          const rows = all.filter((r) => wanted.has(`${r.kind}:${r.elem_id}`));
+          collabBridge.update(id, (n) => applyRows(n, rows, { me: meRef.current, moveCursor: false }).notebook);
+        }
+        const sig = mediaKeysSignature(nb);
+        if (sig !== mediaSig.current.get(id)) {
+          await uploadMissingMedia(nb);
+          mediaSig.current.set(id, sig);
+        }
+        if (!plan.items.length) return;
+        const results = await api.pushItems(id, plan.items);
+        const out = applyPushResults(nb, plan.items, results);
+        collabBridge.update(id, (n) => ({ ...n, collab: { ...n.collab, els: out.notebook.collab.els } }));
+        if (out.takeServer.length) {
+          // Le serveur a gardé une autre version (modification simultanée) : on la reprend.
+          collabBridge.update(id, (n) => applyRows(n, out.takeServer, { keepLocal: false, me: meRef.current, moveCursor: false }).notebook);
+        }
+        if (out.textConflicts.length) {
+          collabBridge.update(id, (n) => ({
+            ...n,
+            sections: n.sections.map((sec) => ({
+              ...sec,
+              pages: sec.pages.map((pg) => {
+                const copies = out.textConflicts.filter((c) => c.sent.page_id === pg.id).map((c) => conflictCopyOfText(c.sent.data, makeId('t')));
+                return copies.length ? { ...pg, textBoxes: [...(pg.textBoxes || []), ...copies] } : pg;
+              }),
+            })),
+          }));
+          toast('Deux personnes ont modifié le même texte', { description: 'Ta version est gardée juste à côté, rien n’est perdu.', duration: 8000 });
+        }
+        if (out.takeServer.length) schedulePushRef.current?.(id, 300);
+      }),
+    [collabBridge, serial]
+  );
+
+  const schedulePush = useCallback(
+    (id, ms = 700) => {
+      const timers = pushTimers.current;
+      clearTimeout(timers.get(id));
+      timers.set(
+        id,
+        setTimeout(() => {
+          pushNow(id).catch((err) => {
+            if (String(err?.message || err).includes('not_allowed')) refreshRef.current?.(); // mes droits ont peut-être changé
+            else schedulePushRef.current?.(id, 8000); // hors ligne ou erreur passagère : on réessaie
+          });
+        }, ms)
+      );
+    },
+    [pushNow]
+  );
+  schedulePushRef.current = schedulePush;
+
+  useEffect(() => {
+    notebooks.forEach((n) => {
+      if (!n.collab || !['owner', 'editor'].includes(n.collab.role)) return;
+      if (lastSeen.current.get(n.id) === n) return;
+      lastSeen.current.set(n.id, n);
+      schedulePush(n.id);
+    });
+  }, [notebooks, schedulePush]);
+
+  useEffect(() => {
+    if (!me) return undefined;
+    const all = () => collabBridge.all().forEach((n) => schedulePush(n.id, 50));
+    const t = setInterval(all, 20_000);
+    window.addEventListener('online', all);
+    const timers = pushTimers.current;
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('online', all);
+      timers.forEach((x) => clearTimeout(x));
+    };
+  }, [me, collabBridge, schedulePush]);
 
   /* ── Liste, invitations, droits ── */
   const refresh = useCallback(async () => {
@@ -135,7 +230,7 @@ const PublicCollabProvider = ({ children }) => {
       if (!local || !local.collab) {
         try {
           const rowsAll = await api.fetchRows(r.id, 0);
-          const built = collabBridge.normalize(notebookFromRows(rowsAll, info));
+          const built = collabBridge.normalize(notebookFromRows(rowsAll, info, meRef.current));
           collabBridge.upsert({ ...built, title: built.title || r.title });
           const missing = await downloadMissingMedia(built);
           if (missing) toast('Des images du cahier n’ont pas encore pu être téléchargées', { description: 'Elles arriveront à la prochaine ouverture.' });
@@ -169,6 +264,7 @@ const PublicCollabProvider = ({ children }) => {
     setMembers((prev) => ({ ...prev, ...Object.fromEntries(entries.filter(Boolean)) }));
   }, [collabBridge, pull]);
 
+  refreshRef.current = refresh;
   useEffect(() => {
     if (!me) return undefined;
     refresh();

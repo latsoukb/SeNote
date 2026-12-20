@@ -25,7 +25,7 @@ const PresenceFaces = ({ people, size = 28, max = 4, className }) => {
       {shown.map((p, i) => (
         <span
           key={p.user_id}
-          title={p.display_name}
+          title={p.hint ? `${p.display_name} · ${p.hint}` : p.display_name}
           className="rounded-full ring-2 ring-[hsl(var(--ui-surface))]"
           style={{ marginLeft: i === 0 ? 0 : -size * 0.28 }}
         >

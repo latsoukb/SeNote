@@ -83,11 +83,18 @@ export const elementsOf = (nb) => {
 export const notebookToItems = (nb, now = Date.now()) =>
   [...elementsOf(nb).values()].map((e) => ({ ...e, ts: now, base: null }));
 
-/** Ce qui a changé localement depuis le dernier échange. */
-export const diffNotebook = (nb, now = Date.now()) => {
+/**
+ * Ce qui a changé localement depuis le dernier échange.
+ * `present` : clés présentes lors du dernier passage. Un élément suivi mais absent qui n'y figurait pas n'a
+ * jamais été « vu » par l'utilisateur (une écriture locale périmée l'a écrasé) : on ne l'efface pas chez les
+ * autres, on le signale dans `lost` pour le restaurer.
+ * @returns {{ items: object[], lost: string[], keys: Set<string> }}
+ */
+export const planPush = (nb, now = Date.now(), present = null) => {
   const els = nb.collab?.els || {};
   const cur = elementsOf(nb);
   const items = [];
+  const lost = [];
   for (const [key, e] of cur) {
     const known = els[key];
     const fp = fingerprint(e.data, e.page_id);
@@ -96,24 +103,62 @@ export const diffNotebook = (nb, now = Date.now()) => {
   }
   const gonePages = new Set();
   Object.keys(els).forEach((key) => {
-    if (!cur.has(key) && key.startsWith('page:')) gonePages.add(splitKey(key)[1]);
+    if (!cur.has(key) && key.startsWith('page:') && (!present || present.has(key))) gonePages.add(splitKey(key)[1]);
   });
   Object.keys(els).forEach((key) => {
     if (cur.has(key)) return;
     const [kind, id] = splitKey(key);
+    if (kind === 'meta') return;
+    if (present && !present.has(key)) {
+      lost.push(key);
+      return;
+    }
     // Les éléments d'une page supprimée ne sont pas effacés un par un : la page suffit.
     if (CHILD_KINDS.includes(kind) && gonePages.has(els[key][2])) return;
-    if (kind === 'meta') return;
     items.push({ kind, id, page_id: els[key][2] || null, data: {}, deleted: true, ts: now, base: els[key][0] });
   });
-  return items;
+  return { items, lost, keys: new Set(cur.keys()) };
+};
+
+export const diffNotebook = (nb, now = Date.now(), present = null) => planPush(nb, now, present).items;
+
+/** L'élément est-il de moi (écrit ici, ou envoyé par moi) ? Sert à limiter « Annuler » à mes propres actions. */
+export const isMineElement = (nb, kind, id) => {
+  const known = nb.collab?.els?.[keyOf(kind, id)];
+  return !known || known[3] !== 0;
+};
+
+const ARRAY_KIND = { strokes: 'stroke', textBoxes: 'text', instruments: 'instrument' };
+/**
+ * « Annuler » / « Rétablir » dans un cahier partagé : applique l'instantané à MES éléments seulement.
+ * Ceux des autres, apparus ou modifiés depuis, restent tels quels.
+ */
+export const ownSnapshotPatch = (page, snapshot, isMine) => {
+  const patch = {};
+  Object.entries(ARRAY_KIND).forEach(([arr, kind]) => {
+    const current = page[arr] || [];
+    const snap = snapshot[arr] || [];
+    const snapById = new Map(snap.map((e) => [e.id, e]));
+    const curIds = new Set(current.map((e) => e.id));
+    const kept = [];
+    current.forEach((e) => {
+      if (!isMine(kind, e.id)) kept.push(e); // pas le mien : intact
+      else if (snapById.has(e.id)) kept.push(snapById.get(e.id)); // le mien : comme dans l'instantané
+      // le mien, absent de l'instantané : annulé
+    });
+    snap.forEach((e) => {
+      if (!curIds.has(e.id) && isMine(kind, e.id)) kept.push(e); // le mien, effacé depuis : rétabli
+    });
+    patch[arr] = kept;
+  });
+  return patch;
 };
 
 /** Marque des éléments comme connus du serveur (après un envoi réussi ou une lecture). */
-const track = (els, row, data) => {
+const track = (els, row, data, me) => {
   const key = keyOf(row.kind, row.id ?? row.elem_id);
   if (row.deleted) delete els[key];
-  else els[key] = [Number(row.seq), fingerprint(data ?? row.data, row.page_id), row.page_id || ''];
+  else els[key] = [Number(row.seq), fingerprint(data ?? row.data, row.page_id), row.page_id || '', me && row.author && row.author !== me ? 0 : 1];
 };
 
 const ORDER = { meta: 0, section: 1, page: 2 };
@@ -126,9 +171,10 @@ const idOf = (r) => r.elem_id ?? r.id;
  * Applique des lignes du serveur (ordre : méta, sections, pages, puis contenus ; par séquence).
  * Les modifications locales non envoyées d'un élément sont respectées : l'élément local est gardé
  * tant que son empreinte diffère de celle du dernier échange (il sera envoyé, la fusion se fait au serveur).
+ * `moveCursor: false` : lignes reprises après un envoi (réponses du serveur) — elles ne prouvent pas qu'on a tout lu avant.
  * @returns {{ notebook, newPages: string[], cursor: number }}
  */
-export const applyRows = (nb, rows, { keepLocal = true } = {}) => {
+export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = true } = {}) => {
   const els = { ...(nb.collab?.els || {}) };
   let out = { ...nb };
   let sections = (nb.sections || []).map((s) => ({ ...s, pages: [...(s.pages || [])] }));
@@ -157,17 +203,16 @@ export const applyRows = (nb, rows, { keepLocal = true } = {}) => {
   for (const row of sorted) {
     const id = idOf(row);
     const kind = row.kind;
-    cursor = Math.max(cursor, Number(row.seq));
-    if (dirty(kind, id) && !row.deleted && kind !== 'meta') {
-      // Modifié ici et ailleurs : on garde la version locale ; elle repartira avec la séquence reçue.
-      const known = els[keyOf(kind, id)];
-      els[keyOf(kind, id)] = [Number(row.seq), known[1], known[2]];
+    if (moveCursor) cursor = Math.max(cursor, Number(row.seq));
+    if (dirty(kind, id) && kind !== 'meta') {
+      // Modifié ici et ailleurs : on garde la version locale. Sa base reste l'ancienne séquence :
+      // à l'envoi, le serveur voit la modification d'un autre et tranche (copie pour un texte).
       continue;
     }
     if (kind === 'meta') {
       if (!dirty('meta', 'meta')) {
         out = { ...out, ...row.data };
-        track(els, { ...row, id }, row.data);
+        track(els, { ...row, id }, row.data, me);
       }
     } else if (kind === 'section') {
       const at = sections.findIndex((s) => s.id === id);
@@ -179,7 +224,7 @@ export const applyRows = (nb, rows, { keepLocal = true } = {}) => {
         if (at >= 0) sections[at] = { ...sections[at], ...rest, id };
         else sections.push({ ...rest, id, pages: [] });
       }
-      track(els, { ...row, id });
+      track(els, { ...row, id }, undefined, me);
     } else if (kind === 'page') {
       const found = findPage(id);
       if (row.deleted) {
@@ -200,7 +245,7 @@ export const applyRows = (nb, rows, { keepLocal = true } = {}) => {
           newPages.push(id);
         }
       }
-      track(els, { ...row, id });
+      track(els, { ...row, id }, undefined, me);
     } else if (KIND_TO_ARRAY[kind]) {
       const arr = KIND_TO_ARRAY[kind];
       const found = findPage(row.page_id);
@@ -214,9 +259,9 @@ export const applyRows = (nb, rows, { keepLocal = true } = {}) => {
           else list.push(el);
         }
         found.s.pages[found.i] = { ...page, [arr]: list };
-        track(els, { ...row, id });
+        track(els, { ...row, id }, undefined, me);
       } else if (row.deleted) {
-        track(els, { ...row, id });
+        track(els, { ...row, id }, undefined, me);
       }
       // page inconnue : contenu lu avec la page quand elle arrivera (voir `newPages`)
     }
@@ -245,7 +290,7 @@ export const applyPushResults = (nb, items, results) => {
     if (!sent) return;
     if (r.status === 'ok') {
       if (sent.deleted) delete els[keyOf(sent.kind, sent.id)];
-      else els[keyOf(sent.kind, sent.id)] = [Number(r.seq), fingerprint(sent.data, sent.page_id), sent.page_id || ''];
+      else els[keyOf(sent.kind, sent.id)] = [Number(r.seq), fingerprint(sent.data, sent.page_id), sent.page_id || '', 1];
     } else {
       // kept / stale / conflict : le serveur a une version qui l'emporte ; on la reprend.
       takeServer.push({ ...r, elem_id: r.id });
@@ -256,9 +301,9 @@ export const applyPushResults = (nb, items, results) => {
 };
 
 /** Cahier local construit à partir de toutes les lignes (première réception). */
-export const notebookFromRows = (rows, collab) => {
+export const notebookFromRows = (rows, collab, me = null) => {
   const base = { id: collab.id, sections: [], collab: { ...collab, els: {}, seq: 0 } };
-  return applyRows(base, rows, { keepLocal: false }).notebook;
+  return applyRows(base, rows, { keepLocal: false, me }).notebook;
 };
 
 /** Suivi d'un cahier qu'on vient d'envoyer en entier (création du partage). */
@@ -266,7 +311,7 @@ export const trackInitial = (nb, items, results) => {
   const els = {};
   results.forEach((r, i) => {
     const sent = items[i];
-    if (sent && r.status === 'ok') els[keyOf(sent.kind, sent.id)] = [Number(r.seq), fingerprint(sent.data, sent.page_id), sent.page_id || ''];
+    if (sent && r.status === 'ok') els[keyOf(sent.kind, sent.id)] = [Number(r.seq), fingerprint(sent.data, sent.page_id), sent.page_id || '', 1];
   });
   const seq = results.reduce((m, r) => Math.max(m, Number(r.seq) || 0), 0);
   return { ...nb, collab: { ...(nb.collab || {}), els, seq } };

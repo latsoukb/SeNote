@@ -16,6 +16,7 @@ import { useFriends } from '../context/FriendsContext';
 import { useCollab } from '../context/CollabContext';
 import { useAuth } from '../context/AuthContext';
 import PresenceFaces, { usePeopleHere } from '../components/collab/PresenceFaces';
+import { isMineElement, ownSnapshotPatch } from '../lib/collab/model';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -418,6 +419,10 @@ const NotebookEditor = () => {
     instruments: (page.instruments || []).map((i) => ({ ...i })),
   });
 
+  // Cahier partagé : annuler / rétablir ne concerne que mes éléments, jamais ceux des autres.
+  const snapshotPatch = (snap) =>
+    notebook?.collab ? ownSnapshotPatch(currentPage, snap, (kind, id) => isMineElement(notebook, kind, id)) : clonePageSnapshot(snap);
+
   const handleUndo = () => {
     if (deny()) return;
     const stack = undoStackRef.current[currentPage.id] || [];
@@ -426,7 +431,7 @@ const NotebookEditor = () => {
     const redo = redoStackRef.current[currentPage.id] || [];
     redo.push(clonePageSnapshot(currentPage));
     redoStackRef.current[currentPage.id] = redo;
-    handlePageUpdate(currentPage.id, clonePageSnapshot(prev));
+    handlePageUpdate(currentPage.id, snapshotPatch(prev));
     setPageSyncRevision((r) => r + 1);
   };
 
@@ -438,7 +443,7 @@ const NotebookEditor = () => {
     const stack = undoStackRef.current[currentPage.id] || [];
     stack.push(clonePageSnapshot(currentPage));
     undoStackRef.current[currentPage.id] = stack;
-    handlePageUpdate(currentPage.id, clonePageSnapshot(next));
+    handlePageUpdate(currentPage.id, snapshotPatch(next));
     setPageSyncRevision((r) => r + 1);
   };
 
@@ -583,7 +588,7 @@ const NotebookEditor = () => {
                 ? { label: notebook.collab && notebook.collab.role !== 'owner' ? 'Membres du cahier' : 'Inviter un ami', action: () => openInvite(notebook) }
                 : undefined
             }
-            presence={peopleHere.length ? <PresenceFaces people={peopleHere} size={28} className="ml-1 shrink-0" /> : null}
+            presence={peopleHere.length ? <PresenceFaces people={peopleHere.map((p) => ({ ...p, hint: `page ${Math.max(1, pages.findIndex((x) => x.id === p.page) + 1)}` }))} size={28} className="ml-1 shrink-0" /> : null}
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}
