@@ -14,6 +14,7 @@ import {
   Settings,
   Share,
   Undo2,
+  Users,
 } from 'lucide-react';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
@@ -94,6 +95,8 @@ const EditorBars = ({
   onExport,
   onExportSenote,
   onShareToFriend,
+  onInvite,
+  presence,
   onNotebookStyle,
   onGoToPage,
   onOpenSettings,
@@ -117,6 +120,7 @@ const EditorBars = ({
         pageCount={pageCount}
         sectionTitle={sectionTitle}
       />
+      {presence}
     </div>
   );
 
@@ -162,6 +166,11 @@ const EditorBars = ({
           {onShareToFriend ? (
             <MenuItem icon={Send} onSelect={onShareToFriend}>
               Partager à un ami
+            </MenuItem>
+          ) : null}
+          {onInvite ? (
+            <MenuItem icon={Users} onSelect={onInvite.action}>
+              {onInvite.label}
             </MenuItem>
           ) : null}
         </MenuContent>

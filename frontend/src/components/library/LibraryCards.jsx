@@ -16,6 +16,7 @@ import {
   Star,
   StarOff,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
@@ -35,6 +36,7 @@ import {
   MenuTrigger,
 } from '../ui/menu';
 import { MoveSubmenuItems } from './MoveItems';
+import SharedBadge from '../collab/SharedBadge';
 import { FolderCover, NewCover, NotebookCover, SelectionCheck, coverColor } from './Covers';
 import { countNotebookPages } from '../../lib/notebookSections';
 import { licenceLabel } from '../../lib/bibliotheque/catalogue';
@@ -100,6 +102,7 @@ export const NotebookCard = ({
   onExport,
   onExportSenote,
   onShare,
+  onInvite,
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -112,6 +115,7 @@ export const NotebookCard = ({
   const cover = (
     <div className="relative">
       <NotebookCover color={coverColor(notebook.cover)} favorite={notebook.pinned} />
+      {notebook.collab ? <SharedBadge notebook={notebook} /> : null}
       {locked ? (
         <span
           className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white"
@@ -208,9 +212,14 @@ export const NotebookCard = ({
                     Partager à un ami
                   </MenuItem>
                 ) : null}
+                {onInvite ? (
+                  <MenuItem icon={Users} onSelect={() => onInvite(notebook)}>
+                    {notebook.collab && notebook.collab.role !== 'owner' ? 'Membres du cahier' : 'Inviter un ami'}
+                  </MenuItem>
+                ) : null}
                 <MenuSeparator />
                 <MenuItem icon={Trash2} destructive onSelect={() => onDelete([notebook.id])}>
-                  Supprimer
+                  {notebook.collab ? (notebook.collab.role === 'owner' ? 'Mettre fin au partage' : 'Quitter le cahier') : 'Supprimer'}
                 </MenuItem>
               </MenuContent>
             </Menu>

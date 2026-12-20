@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { useFriends } from '../../context/FriendsContext';
+import { useCollab } from '../../context/CollabContext';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
 import { formatFriendCode, formatMessageTime, friendlyError } from '../../lib/friends/logic';
 import ActionButton from '../ui/action-button';
@@ -213,9 +214,59 @@ const Friends = ({ onChat }) => {
 };
 
 /* ── Reçus ── */
+const CollabInvites = () => {
+  const { invites, actions } = useCollab();
+  const [busy, setBusy] = useState(null);
+  if (!invites?.length) return null;
+  return (
+    <ul className="mb-3 space-y-1">
+      {invites.map((i) => (
+        <li key={i.id} className="rounded-2xl bg-ui-fill/10 p-3">
+          <div className="flex items-center gap-3">
+            <FriendAvatar name={i.inviter_name} url={i.inviter_avatar} size={44} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate type-callout font-semibold">{i.title}</p>
+              <p className="truncate type-footnote text-ui-label-2">
+                {i.inviter_name} t’invite à {i.role === 'editor' ? 'modifier ce cahier' : 'lire ce cahier'} · {formatMessageTime(i.created_at)}
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <ActionButton
+              variant="secondary"
+              disabled={busy === i.id}
+              onClick={async () => {
+                setBusy(i.id);
+                await actions.respond(i.id, false).catch(() => {});
+                setBusy(null);
+              }}
+            >
+              Refuser
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              icon={BookOpen}
+              disabled={busy === i.id}
+              onClick={async () => {
+                setBusy(i.id);
+                await actions.respond(i.id, true).catch(() => {});
+                setBusy(null);
+              }}
+            >
+              Rejoindre le cahier
+            </ActionButton>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 const Received = () => {
   const { inbox, people, acceptShare, declineShare } = useFriends();
+  const { invites } = useCollab();
   const [busy, setBusy] = useState(null);
+  if (inbox.length === 0 && invites?.length) return <CollabInvites />;
   if (inbox.length === 0) {
     return (
       <EmptyState icon={Inbox} title="Rien de reçu" className="py-10">
@@ -224,6 +275,8 @@ const Received = () => {
     );
   }
   return (
+    <>
+    <CollabInvites />
     <ul className="space-y-1">
       {inbox.map((s) => {
         const from = people.get(s.sender_id);
@@ -259,6 +312,7 @@ const Received = () => {
         );
       })}
     </ul>
+    </>
   );
 };
 
@@ -268,8 +322,9 @@ const Received = () => {
  */
 const FriendsView = ({ initialTab }) => {
   const { enabled, ready, refreshAll, unreadMessages, incoming, inbox } = useFriends();
+  const { invites: collabInvites } = useCollab();
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const [tab, setTab] = useState(initialTab || (inbox.length ? 'received' : 'messages'));
+  const [tab, setTab] = useState(initialTab || (inbox.length + (collabInvites?.length || 0) ? 'received' : 'messages'));
   const [chat, setChat] = useState(null);
 
   useEffect(() => {
@@ -280,7 +335,7 @@ const FriendsView = ({ initialTab }) => {
   const items = [
     { id: 'messages', label: 'Messages', badge: unreadMessages },
     { id: 'friends', label: 'Amis', badge: incoming.length },
-    { id: 'received', label: 'Reçus', badge: inbox.length },
+    { id: 'received', label: 'Reçus', badge: inbox.length + (collabInvites?.length || 0) },
   ];
   const openChat = (p) => {
     setTab('messages');

@@ -58,11 +58,19 @@ export const NotesProvider = ({ children }) => {
   const [notebooks, setNotebooksRaw] = useState([]);
   const { limited, openPremium } = useEntitlement();
   // Cahiers verrouillés (gratuit, au-delà de 3) : lecture seule, jamais supprimés.
-  const lockedIds = useMemo(() => lockedNotebookIds(notebooks, limited), [notebooks, limited]);
+  // Les cahiers partagés d'un autre ne comptent pas dans les 3 cahiers gratuits ; en lecture seule, ils sont verrouillés.
+  const countable = useMemo(() => notebooks.filter((n) => !(n.collab && n.collab.role !== 'owner')), [notebooks]);
+  const lockedIds = useMemo(() => {
+    const ids = lockedNotebookIds(countable, limited);
+    notebooks.forEach((n) => {
+      if (n.collab?.role === 'viewer') ids.add(n.id);
+    });
+    return ids;
+  }, [notebooks, countable, limited]);
   const lockedRef = useRef(lockedIds);
   lockedRef.current = lockedIds;
   const notebookCountRef = useRef(0);
-  notebookCountRef.current = notebooks.length;
+  notebookCountRef.current = countable.length;
   const limitedRef = useRef(limited);
   limitedRef.current = limited;
 
@@ -370,12 +378,17 @@ export const NotesProvider = ({ children }) => {
     return nb;
   }, [creationAllowed, setNotebooks]);
 
+  const collabHooksRef = useRef({});
   const moveNotebookToTrash = useCallback((id) => {
     let entry = null;
     setNotebooks((prev) => {
       const nb = prev.find((n) => n.id === id);
       if (!nb) return prev;
-      entry = { ...nb, deletedAt: Date.now() };
+      // Un cahier partagé mis à la corbeille devient une copie ordinaire (on quitte ou on met fin au partage).
+      // eslint-disable-next-line no-unused-vars
+      const { collab, ...plain } = nb;
+      entry = { ...plain, deletedAt: Date.now() };
+      if (collab) collabHooksRef.current.onTrash?.(nb);
       return prev.filter((n) => n.id !== id);
     });
     if (entry) {
@@ -730,7 +743,11 @@ export const NotesProvider = ({ children }) => {
     let batchBytes = 0;
     const size = (v) => (v ? JSON.stringify(v).length : 0);
     return {
-      read: () => workspaceRef.current,
+      // Les cahiers partagés ont leur propre échange : la synchronisation personnelle ne les voit pas.
+      read: () => {
+        const w = workspaceRef.current;
+        return w.notebooks.some((n) => n.collab) ? { ...w, notebooks: w.notebooks.filter((n) => !n.collab) } : w;
+      },
       normalize: migrateNotebook,
       canFit: (incoming, replacing) => {
         const extra = size(incoming) - size(replacing);
@@ -745,6 +762,37 @@ export const NotesProvider = ({ children }) => {
         setNotebooksRaw((prev) => dedupeNotebooks(applyChanges({ notebooks: prev }, changes).notebooks));
         setTrash((t) => applyChanges({ trash: t }, changes).trash);
         setFolders((f) => applyChanges({ folders: f }, changes).folders);
+      },
+    };
+  }, []);
+
+  /**
+   * Pont pour les cahiers partagés : écrit sans passer par le verrou de lecture seule (c'est le serveur
+   * qui décide des droits), et sans toucher à la date de modification locale.
+   */
+  const collabBridge = useMemo(() => {
+    const write = (fn) => {
+      workspaceRef.current = { ...workspaceRef.current, notebooks: fn(workspaceRef.current.notebooks) };
+      setNotebooksRaw((prev) => fn(prev));
+    };
+    return {
+      read: (id) => workspaceRef.current.notebooks.find((n) => n.id === id) || null,
+      all: () => workspaceRef.current.notebooks.filter((n) => n.collab),
+      upsert: (nb) => write((list) => (list.some((n) => n.id === nb.id) ? list.map((n) => (n.id === nb.id ? nb : n)) : [nb, ...list])),
+      update: (id, fn) => write((list) => list.map((n) => (n.id === id ? fn(n) : n))),
+      normalize: migrateNotebook,
+      // Plus de partage : le cahier reste, comme copie ordinaire (nouvel identifiant, pour pouvoir être réinvité).
+      detach: (id, copyId) =>
+        write((list) =>
+          list.map((n) => {
+            if (n.id !== id) return n;
+            // eslint-disable-next-line no-unused-vars
+            const { collab, ...plain } = n;
+            return { ...plain, id: copyId, title: `${plain.title} (copie)` };
+          })
+        ),
+      setHooks: (h) => {
+        collabHooksRef.current = h || {};
       },
     };
   }, []);
@@ -800,9 +848,10 @@ export const NotesProvider = ({ children }) => {
         deleteSection,
         getNotebook,
         syncBridge,
+        collabBridge,
         syncReady: bootSyncDone,
         isNotebookLocked: (id) => lockedIds.has(id),
-        canCreateNotebook: canCreateNotebook(notebooks.length, limited),
+        canCreateNotebook: canCreateNotebook(countable.length, limited),
       }}
     >
       {children}

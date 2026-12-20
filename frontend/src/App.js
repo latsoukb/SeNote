@@ -30,6 +30,7 @@ import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
 import AdController from './components/AdController';
 import { FriendsProvider } from './context/FriendsContext';
+import { CollabProvider } from './context/CollabContext';
 
 
 function App() {
@@ -72,6 +73,7 @@ function App() {
           <NotesProvider>
             <SyncProvider>
             <FriendsProvider>
+            <CollabProvider>
             <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <SplitProvider>
@@ -85,6 +87,7 @@ function App() {
             </StudentClassProvider>
             </SplitProvider>
             </OpenNotebooksProvider>
+            </CollabProvider>
             </FriendsProvider>
             </SyncProvider>
           </NotesProvider>

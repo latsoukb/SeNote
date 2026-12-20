@@ -24,6 +24,7 @@ import { FOLDER_COLORS } from '../mock/mock';
 import { isNativeApp } from '../lib/platform';
 import { isPublicEdition, isSchoolEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
+import { useCollab } from '../context/CollabContext';
 import FriendsView from '../components/friends/FriendsView';
 import { notifyUndo } from '../lib/notify';
 import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
@@ -168,7 +169,9 @@ const Library = () => {
   const school = isSchoolEdition();
   const { user: authUser } = useAuth();
   const { openPremium } = useEntitlement();
-  const { enabled: friendsEnabled, badge: friendsBadge, openShare } = useFriends();
+  const { enabled: friendsEnabled, badge: friendsRawBadge, openShare } = useFriends();
+  const { enabled: collabEnabled, openInvite, inviteCount } = useCollab();
+  const friendsBadge = friendsRawBadge + (inviteCount || 0);
   const mainView =
     viewParam === 'reception' && school
       ? 'inbox'
@@ -529,6 +532,7 @@ const Library = () => {
     onExport: handleExport,
     onExportSenote: isPublicEdition() ? handleExportSenote : undefined,
     onShare: friendsEnabled ? (nb) => openShare({ type: 'notebook', notebook: nb }) : undefined,
+    onInvite: collabEnabled ? (nb) => openInvite(nb) : undefined,
     onDelete: handleDeleteNotebooks,
   };
 

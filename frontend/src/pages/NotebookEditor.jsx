@@ -13,6 +13,9 @@ import { useSettingsLauncher } from '../components/TabletShell';
 import EditorBars from '../components/editor/EditorBars';
 import { isPublicEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
+import { useCollab } from '../context/CollabContext';
+import { useAuth } from '../context/AuthContext';
+import PresenceFaces, { usePeopleHere } from '../components/collab/PresenceFaces';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -75,11 +78,18 @@ const NotebookEditor = () => {
   const { isNotebookLocked } = useNotes();
   const { enabled: friendsEnabled, openShare } = useFriends();
   const { openPremium } = useEntitlement();
+  const { enabled: collabEnabled, openInvite, setOpenPage } = useCollab();
+  const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
+  // Cahier partagé en lecture seule : même verrou, mais sans proposer Premium.
+  const viewerOnly = Boolean(notebook?.collab?.role === 'viewer');
+  const peopleHere = usePeopleHere(notebook?.collab ? notebook.id : null, authUser?.id);
   /** Vrai (et ouvre l'écran Premium) si l'action est refusée parce que le cahier est verrouillé. */
   const deny = () => {
-    if (locked) openPremium('locked');
-    return locked;
+    if (!locked) return false;
+    if (viewerOnly) toast('Lecture seule', { description: 'Le propriétaire t’a invité à lire ce cahier.', id: 'collab-viewer' });
+    else openPremium('locked');
+    return true;
   };
   const sections = notebook ? getNotebookSections(notebook) : [];
   const initialSession = id ? getNotebookSession(id) : null;
@@ -242,6 +252,18 @@ const NotebookEditor = () => {
   );
 
   const currentPage = pages[currentPageIdx] || pages[0];
+  // Cahier partagé : dire aux autres sur quelle page je suis, et partir proprement.
+  const collabId = notebook?.collab ? notebook.id : null;
+  const presencePageId = currentPage?.id || 'cover';
+  useEffect(() => {
+    if (collabId) setOpenPage(collabId, presencePageId);
+  }, [collabId, presencePageId, setOpenPage]);
+  useEffect(
+    () => () => {
+      if (collabId) setOpenPage(collabId, null);
+    },
+    [collabId, setOpenPage]
+  );
 
   useEffect(() => {
     const blockSafariZoom = (e) => e.preventDefault();
@@ -545,7 +567,7 @@ const NotebookEditor = () => {
             sectionTitle={sections.length > 1 ? sectionOfPage(currentPage?.id)?.title : null}
             pagesOpen={sidebarOpen}
             onTogglePages={() => setSidebarOpen((v) => !v)}
-            tools={locked ? <LockedNotice onUpgrade={() => openPremium('locked')} /> : toolbar}
+            tools={locked ? <LockedNotice viewer={viewerOnly} onUpgrade={() => openPremium('locked')} /> : toolbar}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onAddPage={() => handleAddPage(undefined, 'after')}
@@ -556,6 +578,12 @@ const NotebookEditor = () => {
             onExport={handleExport}
             onExportSenote={isPublicEdition() ? handleExportSenote : undefined}
             onShareToFriend={friendsEnabled ? () => openShare({ type: 'notebook', notebook }) : undefined}
+            onInvite={
+              collabEnabled && notebook
+                ? { label: notebook.collab && notebook.collab.role !== 'owner' ? 'Membres du cahier' : 'Inviter un ami', action: () => openInvite(notebook) }
+                : undefined
+            }
+            presence={peopleHere.length ? <PresenceFaces people={peopleHere} size={28} className="ml-1 shrink-0" /> : null}
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}

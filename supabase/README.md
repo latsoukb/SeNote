@@ -77,3 +77,11 @@ Non synchronisées : les pages individuelles de la Corbeille (seuls les cahiers 
 3. Temps réel : le script ajoute `messages`, `friendships` et `shares` à la publication `supabase_realtime`. Vérifie dans Database → Replication que Realtime est actif ; sans lui, l'app se met à jour à l'ouverture et chaque minute.
 4. Les signalements (`reports`) ne sont lisibles que par toi, dans le tableau de bord (rôle `service_role`) : `select * from public.reports order by created_at desc;`.
 5. Les fichiers partagés sont supprimés du stockage quand le destinataire accepte ou refuse, et par l'expéditeur au démarrage suivant pour les partages périmés (30 jours).
+
+## Cahiers partagés en temps réel (`collab.sql`)
+
+1. SQL Editor : exécuter `supabase/collab.sql` en entier (rejouable, **après `friends.sql`** : il s'appuie sur ses fonctions d'amitié). Il crée `collab_notebooks`, `collab_members`, `collab_invites`, `collab_elements`, les fonctions `collab_*` et le stockage privé `collab-files`.
+2. Un cahier partagé est stocké **élément par élément** (une ligne par section, page, trait, texte, instrument) avec un numéro de séquence serveur. Aucune écriture directe : tout passe par `collab_push`, qui lit l'identité dans `auth.uid()` et vérifie le rôle (`owner`, `editor`, `viewer`) **à chaque appel** — une révocation est donc immédiate. Rien n'est jamais supprimé réellement (marque `deleted`).
+3. Règles de fusion côté serveur : un trait ne peut pas entrer en conflit (ajout ou effacement) ; une modification l'emporte sur une suppression concurrente ; deux modifications simultanées d'un même texte → le serveur garde la première, l'appareil retardataire garde la sienne comme copie décalée (rien n'est perdu).
+4. Realtime : les tables `collab_*` sont ajoutées à la publication `supabase_realtime` (vérifier Database → Replication). La présence (« qui est dans le cahier ») utilise un canal **privé** `collab:<id du cahier>` : vérifier dans Realtime → Settings que « Allow public access » est **désactivé** ; les politiques sur `realtime.messages` du script réservent ces canaux aux membres.
+5. Limites : 8 membres par cahier, 50 cahiers partagés par propriétaire, 60 000 éléments par cahier, 500 éléments et 4 Mo par envoi.
