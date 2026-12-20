@@ -13,7 +13,9 @@ export const PROVIDERS = {
   gemini: {
     id: 'gemini',
     name: 'Gemini',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
+    // Si Google retire un modèle (erreur 404), les suivants sont essayés dans l'ordre.
+    fallbackModels: ['gemini-3.8-flash', 'gemini-2.5-flash-lite'],
     keyUrl: 'https://aistudio.google.com/apikey',
     keyHint: 'Google AI Studio → « Créer une clé API ». Gemini propose un palier gratuit.',
   },
@@ -116,7 +118,7 @@ const parseDataUrl = (url) => {
 };
 
 /** `messages` : [{ role: 'user' | 'assistant', content }] ; `image` (data URL) joint au dernier message. */
-export const buildRequest = (provider, key, { messages, image, images, documents = [], level, maxTokens = 1500 }) => {
+export const buildRequest = (provider, key, { messages, image, images, documents = [], level, maxTokens = 1500, model }) => {
   const system = buildSystemPrompt(level);
   const urls = (images || (image ? [image] : [])).filter((u) => parseDataUrl(u));
   const imgs = urls.map((u) => ({ url: u, ...parseDataUrl(u) }));
@@ -139,7 +141,7 @@ export const buildRequest = (provider, key, { messages, image, images, documents
       ],
     }));
     return {
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${PROVIDERS.gemini.model}:generateContent`,
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${model || PROVIDERS.gemini.model}:generateContent`,
       init: {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -221,17 +223,23 @@ const explain = (status) =>
     ? new ByokError('bad_key', 'Le fournisseur refuse cette clé. Vérifie qu’elle est complète et active.')
     : status === 429
       ? new ByokError('rate_limit', 'Ta limite chez le fournisseur est atteinte (quota ou crédit). Réessaie plus tard.')
-      : new ByokError('provider', `Le fournisseur a répondu une erreur (${status}).`);
+      : status === 404
+        ? new ByokError('provider', 'Aucun modèle du fournisseur n’est disponible pour cette clé. Vérifie qu’elle est bien activée pour Gemini.')
+        : new ByokError('provider', `Le fournisseur a répondu une erreur (${status}).`);
 
 /** Envoie la conversation directement au fournisseur de l'utilisateur. Renvoie le texte. */
 export const byokChat = async ({ provider, key, messages, image, images, documents, level, maxTokens, signal }) => {
-  const { url, init } = buildRequest(provider, key, { messages, image, images, documents, level, maxTokens });
+  const models = provider === 'gemini' ? [PROVIDERS.gemini.model, ...PROVIDERS.gemini.fallbackModels] : [undefined];
   let res;
-  try {
-    res = await fetch(url, { ...init, signal });
-  } catch (e) {
-    if (e?.name === 'AbortError') throw e;
-    throw new ByokError('offline', 'Pas de connexion au fournisseur. Vérifie ton réseau.');
+  for (const model of models) {
+    const { url, init } = buildRequest(provider, key, { messages, image, images, documents, level, maxTokens, model });
+    try {
+      res = await fetch(url, { ...init, signal });
+    } catch (e) {
+      if (e?.name === 'AbortError') throw e;
+      throw new ByokError('offline', 'Pas de connexion au fournisseur. Vérifie ton réseau.');
+    }
+    if (res.status !== 404) break; // modèle retiré ou indisponible pour cette clé : on essaie le suivant
   }
   if (!res.ok) throw explain(res.status);
   const text = parseResponse(provider, await res.json().catch(() => null));

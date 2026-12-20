@@ -2,7 +2,7 @@ import fs from 'fs';
 import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from 'util';
 import { ReadableStream as NodeReadableStream } from 'stream/web';
 import path from 'path';
-import { buildRequest, detectProvider, maskKey, parseResponse } from './byok';
+import { PROVIDERS, buildRequest, byokChat, detectProvider, maskKey, parseResponse } from './byok';
 import { buildSystemPrompt } from './prompt';
 import { readSeniaStream, toChatMessages } from './publicProvider';
 
@@ -137,5 +137,30 @@ describe('consigne identique côté serveur et côté app', () => {
     const client = extract(path.resolve(__dirname, 'prompt.js'));
     expect(server.length).toBeGreaterThan(200);
     expect(client).toBe(server);
+  });
+});
+
+describe('modèle Gemini retiré (404)', () => {
+  const ok = { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }) };
+  const ask = () => byokChat({ provider: 'gemini', key: 'AQ.Ab8RN6Kexample_abcdefghijklmnopqrstuvwxyz', messages: [{ role: 'user', content: 'x' }], maxTokens: 16 });
+  afterEach(() => {
+    delete global.fetch;
+  });
+  test('le modèle par défaut n’est plus gemini-2.5-flash', () => {
+    expect(PROVIDERS.gemini.model).toBe('gemini-3.5-flash-lite');
+    expect(buildRequest('gemini', 'k', { messages: [{ role: 'user', content: 'x' }] }).url).toContain('gemini-3.5-flash-lite:generateContent');
+  });
+  test('sur 404, le modèle suivant est essayé puis la réponse est renvoyée', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce(ok);
+    await expect(ask()).resolves.toBe('OK');
+    expect(global.fetch.mock.calls.map((c) => c[0].match(/models\/([^:]+):/)[1])).toEqual(['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  });
+  test('si tous les modèles manquent, message clair ; une clé refusée ne boucle pas', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+    await expect(ask()).rejects.toThrow(/Aucun modèle/);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 401 });
+    await expect(ask()).rejects.toMatchObject({ code: 'bad_key' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
