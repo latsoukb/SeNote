@@ -19,6 +19,10 @@ describe('détection du fournisseur', () => {
   test('reconnaît Claude, Gemini et OpenAI', () => {
     expect(detectProvider('sk-ant-api03-abcdefghijklmnopqrstuvwxyz')).toBe('anthropic');
     expect(detectProvider('AIzaSyA1234567890abcdefghijklmnopqrstuv')).toBe('gemini');
+    expect(detectProvider('AQ.Ab8RN6Kexample_abcdefghijklmnopqrstuvwxyz-0123')).toBe('gemini');
+    expect(detectProvider('  AQ.Ab8RN6Kexample_abcdefghijklmnopqrstuvwxyz-0123\n')).toBe('gemini');
+    expect(detectProvider('AQ.court')).toBeNull();
+    expect(detectProvider('AQ_Ab8RN6Kexample_abcdefghijklmnopqrstuvwxyz')).toBeNull();
     expect(detectProvider('sk-proj-abcdefghijklmnopqrstuvwxyz0123')).toBe('openai');
     expect(detectProvider('sk-abcdefghijklmnopqrstuvwxyz0123456789')).toBe('openai');
   });

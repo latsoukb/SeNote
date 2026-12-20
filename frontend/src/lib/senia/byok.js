@@ -37,7 +37,8 @@ export const PROVIDERS = {
 export const detectProvider = (rawKey) => {
   const key = (rawKey || '').trim();
   if (/^sk-ant-/.test(key)) return 'anthropic';
-  if (/^AIza[0-9A-Za-z_-]{20,}$/.test(key)) return 'gemini';
+  // Clés Gemini : « AIza… » (anciennes) et « AQ.… » (nouvelles, Google Cloud / AI Studio).
+  if (/^(AIza|AQ\.)[0-9A-Za-z_-]{20,}$/.test(key)) return 'gemini';
   if (/^sk-[0-9A-Za-z_-]{20,}$/.test(key)) return 'openai';
   return null;
 };
