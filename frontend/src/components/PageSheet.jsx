@@ -17,7 +17,13 @@ import {
   eraseStrokes,
   eraseTextBoxes,
   eraseInstruments,
+  isScribbleGesture,
+  strokesUnderScribble,
+  textBoxesUnderScribble,
 } from '../lib/eraser';
+import { recognizeShape } from '../lib/shapeRecognizer';
+import { useSettings } from '../context/SettingsContext';
+import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
 import TextBoxToolbar from './TextBoxToolbar';
 import GeometryInstruments from './GeometryInstruments';
@@ -129,6 +135,18 @@ const PageSheet = ({
   stylusOnlyRef.current = stylusOnly;
   onZoomRef.current = onWriteZoomChange;
   onPanRef.current = onWritePanChange;
+
+  // Notes+ (édition publique) : gribouiller pour effacer, formes nettes quand le stylet s'arrête.
+  const { settings: appSettings } = useSettings();
+  const scribbleOn = isPublicEdition() && appSettings.scribbleErase !== false;
+  const shapeSnapOn = isPublicEdition() && appSettings.shapeSnap !== false;
+  const holdTimerRef = useRef(null);
+  const holdAnchorRef = useRef(null);
+  const snappedRef = useRef(false);
+  const clearHold = () => {
+    clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = null;
+  };
 
   const strokesDataChanged = (prop, local) => {
     if ((prop?.length ?? 0) !== (local?.length ?? 0)) return true;
@@ -617,6 +635,7 @@ const PageSheet = ({
     Boolean(touchPanRef.current);
 
   const cancelActiveDraw = (e) => {
+    clearHold();
     if (isPanningRef.current) {
       setIsPanning(false);
       e?.currentTarget?.releasePointerCapture?.(e.pointerId);
@@ -759,6 +778,9 @@ const PageSheet = ({
     }
 
     currentStrokeRef.current = stroke;
+    snappedRef.current = false;
+    holdAnchorRef.current = { x: pos.x, y: pos.y };
+    if (shapeSnapOn && tool === 'pen' && !instrumentStartRef.current) armHold();
     if (curveStartRef.current != null) followProtractorCurve(pos);
     setIsDrawing(true);
     scheduleRender();
@@ -841,7 +863,7 @@ const PageSheet = ({
       return;
     }
 
-    if (currentStrokeRef.current?.points) {
+    if (currentStrokeRef.current?.points && !snappedRef.current) {
       const pts = currentStrokeRef.current.points;
       const events = getCoalescedPointerEvents(e);
       let changed = false;
@@ -870,10 +892,38 @@ const PageSheet = ({
         }
       });
       if (changed) scheduleRender();
+      const anchor = holdAnchorRef.current;
+      const last = pts[pts.length - 1];
+      if (anchor && last && Math.hypot(last.x - anchor.x, last.y - anchor.y) > 7) {
+        holdAnchorRef.current = { x: last.x, y: last.y };
+        if (holdTimerRef.current) armHold(); // le stylet bouge : le délai repart
+      }
     }
   };
 
+  /** Stylet immobile en fin de tracé : le trait devient une forme nette, comme dans Notes. */
+  function armHold() {
+    clearHold();
+    holdTimerRef.current = setTimeout(() => {
+      const s = currentStrokeRef.current;
+      if (!s || snappedRef.current || !s.points || !shapeSnapOn) return;
+      const found = recognizeShape(s.points);
+      if (!found) return;
+      snappedRef.current = true;
+      delete s.pen;
+      s.thickness = pressureWidth(thickness, 0.5, 'pen');
+      s.points = found.points;
+      try {
+        navigator.vibrate?.(8);
+      } catch {
+        /* sans vibration */
+      }
+      scheduleRender();
+    }, 550);
+  }
+
   const endDraw = (e) => {
+    clearHold();
     if (tool === 'text' && textTapRef.current) {
       const tap = textTapRef.current;
       textTapRef.current = null;
@@ -943,6 +993,20 @@ const PageSheet = ({
     if (!stroke) return;
 
     if (stroke.points?.length >= 1) {
+      // Gribouiller sur des traits ou du texte : ils disparaissent, le gribouillis aussi (« Annuler » les rend).
+      if (scribbleOn && tool === 'pen' && !snappedRef.current && isScribbleGesture(stroke.points)) {
+        const hitStrokes = strokesUnderScribble(strokesRef.current || [], stroke.points, 14);
+        const hitTexts = textBoxesUnderScribble(page.textBoxes || [], stroke.points, 14);
+        if (hitStrokes.length || hitTexts.length) {
+          const gone = new Set(hitStrokes.map((s) => s.id));
+          const goneText = new Set(hitTexts.map((t) => t.id));
+          const nextStrokes = (strokesRef.current || []).filter((s) => !gone.has(s.id));
+          strokesRef.current = nextStrokes;
+          onChange({ strokes: nextStrokes, textBoxes: (page.textBoxes || []).filter((t) => !goneText.has(t.id)) });
+          bumpInk();
+          return;
+        }
+      }
       let saved = stroke;
       if (saved.points.length === 1) {
         const p = saved.points[0];

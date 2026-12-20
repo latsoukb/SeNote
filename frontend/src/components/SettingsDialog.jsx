@@ -37,6 +37,7 @@ import { useStudentClass } from '../context/StudentClassContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { isNativeApp, isTabletView } from '../lib/platform';
+import { isPublicEdition } from '../lib/edition';
 import GoogleDriveSettings from './GoogleDriveSettings';
 import ByokSettings from './ByokSettings';
 import AppUpdateSettings from './AppUpdateSettings';
@@ -222,6 +223,34 @@ const WritingSection = () => {
             />
           }
         />
+        {isPublicEdition() ? (
+          <>
+            <Row
+              label="Gribouiller pour effacer"
+              htmlFor="scribble-erase"
+              description="Un zigzag serré avec le stylet sur un mot le fait disparaître. « Annuler » le rend."
+              control={
+                <ToggleSwitch
+                  id="scribble-erase"
+                  checked={settings.scribbleErase !== false}
+                  onCheckedChange={(v) => updateSettings({ scribbleErase: v })}
+                />
+              }
+            />
+            <Row
+              label="Formes automatiques"
+              htmlFor="shape-snap"
+              description="Trace un cercle, un cœur, un losange… et garde le stylet immobile : le trait devient net."
+              control={
+                <ToggleSwitch
+                  id="shape-snap"
+                  checked={settings.shapeSnap !== false}
+                  onCheckedChange={(v) => updateSettings({ shapeSnap: v })}
+                />
+              }
+            />
+          </>
+        ) : null}
       </Group>
       {isTabletView() ? (
         <Group
