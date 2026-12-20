@@ -150,9 +150,27 @@ export const drawPageToCanvas = async (ctx, page, destW, destH, { forExport = fa
     drawTemplateOnCanvas(ctx, templateId, destW, destH);
   }
 
+  if (page.margin === 'left' || page.margin === 'right') {
+    const w = destW * 0.27;
+    const x = page.margin === 'left' ? 0 : destW - w;
+    ctx.fillStyle = 'rgba(79,70,229,0.06)';
+    ctx.fillRect(x, 0, w, destH);
+    ctx.fillStyle = 'rgba(79,70,229,0.28)';
+    ctx.fillRect(page.margin === 'left' ? w - 1 : x, 0, 1.5, destH);
+  }
+  for (const im of page.images || []) {
+    const img = await loadBgImage(im.src);
+    if (img) ctx.drawImage(img, im.x * sx, im.y * sy, im.w * sx, im.h * sy);
+  }
+
   const strokes = page.strokes || [];
   strokes.filter((s) => s.type === 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy));
   strokes.filter((s) => s.type !== 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy));
+  (page.masks || []).forEach((m) => {
+    if (m.hidden === false) return;
+    ctx.fillStyle = m.color || '#4f46e5';
+    ctx.fillRect(m.x * sx, m.y * sy, m.w * sx, m.h * sy);
+  });
 };
 
 export { seyesLoad };

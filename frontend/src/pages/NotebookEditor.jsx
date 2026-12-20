@@ -17,6 +17,11 @@ import { useCollab } from '../context/CollabContext';
 import { useAuth } from '../context/AuthContext';
 import PresenceFaces, { usePeopleHere } from '../components/collab/PresenceFaces';
 import { isMineElement, ownSnapshotPatch } from '../lib/collab/model';
+import InsertSheet from '../components/editor/InsertSheet';
+import { createImageObject, createMask, setAllMasks } from '../lib/pageObjects';
+import { prepareImageFile, ImageFileError } from '../lib/imageFile';
+import { stickerToPngDataUrl } from '../lib/stickers';
+import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
 import FloatingPills from '../components/editor/FloatingPills';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
@@ -80,6 +85,7 @@ const NotebookEditor = () => {
   const { enabled: friendsEnabled, openShare } = useFriends();
   const { openPremium } = useEntitlement();
   const { enabled: collabEnabled, openInvite, setOpenPage } = useCollab();
+  const [insertOpen, setInsertOpen] = useState(false);
   const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
   // Cahier partagé en lecture seule : même verrou, mais sans proposer Premium.
@@ -417,11 +423,61 @@ const NotebookEditor = () => {
     })),
     textBoxes: (page.textBoxes || []).map((t) => ({ ...t })),
     instruments: (page.instruments || []).map((i) => ({ ...i })),
+    images: (page.images || []).map((i) => ({ ...i })),
+    masks: (page.masks || []).map((m) => ({ ...m })),
   });
 
   // Cahier partagé : annuler / rétablir ne concerne que mes éléments, jamais ceux des autres.
   const snapshotPatch = (snap) =>
     notebook?.collab ? ownSnapshotPatch(currentPage, snap, (kind, id) => isMineElement(notebook, kind, id)) : clonePageSnapshot(snap);
+
+  /* ── Notes+ : images, stickers, caches et marge ── */
+  const insertActions = {
+    addImageFile: async (file) => {
+      if (deny()) return;
+      try {
+        const { dataUrl, w, h } = await prepareImageFile(file);
+        await placeImage(dataUrl, w, h);
+      } catch (err) {
+        toast.error('Image non ajoutée', { description: err instanceof ImageFileError ? err.message : 'Elle n’a pas pu être ouverte.' });
+      }
+    },
+    addSticker: async (sticker) => {
+      if (deny()) return;
+      try {
+        await placeImage(await stickerToPngDataUrl(sticker), 1, 1, 0.2);
+      } catch {
+        toast.error('Sticker non ajouté');
+      }
+    },
+    addMask: () => {
+      if (deny() || !currentPage) return;
+      pushUndo(currentPage.id, clonePageSnapshot(currentPage));
+      handlePageUpdate(currentPage.id, { masks: [...(currentPage.masks || []), createMask((currentPage.masks || []).length)] });
+      setTool('select');
+    },
+    setMasks: (hidden) => {
+      if (deny() || !currentPage) return;
+      pushUndo(currentPage.id, clonePageSnapshot(currentPage));
+      handlePageUpdate(currentPage.id, { masks: setAllMasks(currentPage.masks, hidden) });
+    },
+    setMargin: (side, wholeNotebook) => {
+      if (deny() || !currentPage) return;
+      (wholeNotebook ? pages : [currentPage]).forEach((p) => handlePageUpdate(p.id, { margin: side || undefined }));
+    },
+  };
+  async function placeImage(dataUrl, w, h, frac = 0.45) {
+    if (!currentPage) return;
+    if (!(await hasRoomForPageImages(dataUrl.length * 0.75))) {
+      toast.error('Plus de place sur cet appareil', { description: 'Supprime des PDF ou des cahiers, puis réessaie.' });
+      return;
+    }
+    const [ref] = await storePageImages([dataUrl]);
+    const obj = createImageObject(ref, w, h, ((currentPage.images || []).length % 6) * 18, frac);
+    pushUndo(currentPage.id, clonePageSnapshot(currentPage));
+    handlePageUpdate(currentPage.id, { images: [...(currentPage.images || []), obj] });
+    setTool('select');
+  }
 
   const handleUndo = () => {
     if (deny()) return;
@@ -555,11 +611,13 @@ const NotebookEditor = () => {
       onSetThickness={(t, i, value) => updateThickness((st) => withFavoriteValue(st, t, i, value))}
       onAddInstrument={handleAddInstrument}
       instrumentsActive={instrumentsActive}
+      onInsert={isPublicEdition() && !locked ? () => setInsertOpen(true) : undefined}
     />
   );
 
   return (
     <div className="h-dvh flex flex-col overflow-hidden bg-ui-canvas text-ui-label [.tablet-shell_&]:h-auto [.tablet-shell_&]:min-h-0 [.tablet-shell_&]:flex-1">
+      <InsertSheet open={insertOpen} onClose={() => setInsertOpen(false)} page={currentPage} actions={insertActions} />
       <div className="relative flex flex-1 min-h-0">
         {/* Barres translucides posées par-dessus la page (spec section 3). */}
         <div ref={barsRef} className="absolute inset-x-0 top-0 z-40">

@@ -11,6 +11,8 @@ const CHILD_ARRAYS = [
   ['strokes', 'stroke'],
   ['textBoxes', 'text'],
   ['instruments', 'instrument'],
+  ['images', 'image'],
+  ['masks', 'mask'],
 ];
 const KIND_TO_ARRAY = Object.fromEntries(CHILD_ARRAYS.map(([a, k]) => [k, a]));
 export const CHILD_KINDS = CHILD_ARRAYS.map(([, k]) => k);
@@ -58,7 +60,7 @@ const without = (obj, skip) => {
   return out;
 };
 const SECTION_SKIP = new Set(['pages']);
-const PAGE_SKIP = new Set(['strokes', 'textBoxes', 'instruments']);
+const PAGE_SKIP = new Set(['strokes', 'textBoxes', 'instruments', 'images', 'masks']);
 
 /** Tous les éléments d'un cahier local : Map clé → { kind, id, page_id, data }. */
 export const elementsOf = (nb) => {
@@ -128,7 +130,7 @@ export const isMineElement = (nb, kind, id) => {
   return !known || known[3] !== 0;
 };
 
-const ARRAY_KIND = { strokes: 'stroke', textBoxes: 'text', instruments: 'instrument' };
+const ARRAY_KIND = { strokes: 'stroke', textBoxes: 'text', instruments: 'instrument', images: 'image', masks: 'mask' };
 /**
  * « Annuler » / « Rétablir » dans un cahier partagé : applique l'instantané à MES éléments seulement.
  * Ceux des autres, apparus ou modifiés depuis, restent tels quels.
@@ -241,7 +243,7 @@ export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = 
           if (found.s === target) found.s.pages[found.i] = merged;
           else target.pages.push(merged);
         } else {
-          target.pages.push({ strokes: [], textBoxes: [], instruments: [], ...rest, id });
+          target.pages.push({ strokes: [], textBoxes: [], instruments: [], images: [], masks: [], ...rest, id });
           newPages.push(id);
         }
       }

@@ -65,6 +65,9 @@ export const collectMedia = (nb) => {
     if (typeof p?.pdfBackground === 'string' && p.pdfBackground.startsWith(IMG_PREFIX)) {
       images.add(p.pdfBackground.slice(IMG_PREFIX.length));
     }
+    (Array.isArray(p?.images) ? p.images : []).forEach((im) => {
+      if (typeof im?.src === 'string' && im.src.startsWith(IMG_PREFIX)) images.add(im.src.slice(IMG_PREFIX.length));
+    });
     if (typeof p?.pdfSource?.id === 'string') sources.add(p.pdfSource.id);
   });
   return { images: [...images], sources: [...sources] };
@@ -251,6 +254,23 @@ export const prepareImport = ({ notebook, media }, { folderId = null, now = Date
       } else {
         delete page.pdfBackground; // image absente : page blanche plutôt qu'une page cassée
       }
+    }
+    if (Array.isArray(page.images)) {
+      // Images posées sur la page : même règle (une image absente du fichier est simplement retirée).
+      page.images = page.images
+        .map((im) => {
+          if (!isObject(im) || typeof im.src !== 'string' || !im.src.startsWith(IMG_PREFIX)) return null;
+          const oldId = im.src.slice(IMG_PREFIX.length);
+          const item = mediaFor('img', oldId);
+          if (!item) return null;
+          if (!imgMap.has(oldId)) {
+            const id = randomId('img');
+            imgMap.set(oldId, id);
+            images.push([id, item.blob]);
+          }
+          return { ...im, id: randomId('im'), src: `${IMG_PREFIX}${imgMap.get(oldId)}` };
+        })
+        .filter(Boolean);
     }
     if (isObject(page.pdfSource) && typeof page.pdfSource.id === 'string') {
       const oldId = page.pdfSource.id;

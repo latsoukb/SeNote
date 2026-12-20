@@ -49,7 +49,7 @@ create index if not exists collab_invites_invitee_idx on public.collab_invites (
 
 create table if not exists public.collab_elements (
   notebook_id uuid        not null references public.collab_notebooks (id) on delete cascade,
-  kind        text        not null check (kind in ('meta', 'section', 'page', 'stroke', 'text', 'instrument')),
+  kind        text        not null check (kind in ('meta', 'section', 'page', 'stroke', 'text', 'instrument', 'image', 'mask')),
   elem_id     text        not null check (char_length(elem_id) between 1 and 80),
   page_id     text        check (page_id is null or char_length(page_id) <= 80),
   data        jsonb       not null default '{}'::jsonb,
@@ -60,6 +60,11 @@ create table if not exists public.collab_elements (
   primary key (notebook_id, kind, elem_id)
 );
 create index if not exists collab_elements_seq_idx on public.collab_elements (notebook_id, seq);
+
+-- Rejouable : met à jour la liste des sortes d'éléments (images et caches ajoutés après la première version).
+alter table public.collab_elements drop constraint if exists collab_elements_kind_check;
+alter table public.collab_elements add constraint collab_elements_kind_check
+  check (kind in ('meta', 'section', 'page', 'stroke', 'text', 'instrument', 'image', 'mask'));
 
 /* ───────────────────────── Fonctions internes ───────────────────────── */
 

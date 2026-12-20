@@ -206,6 +206,9 @@ export const collectPageImageRefs = (data) => {
   const refs = new Set();
   forEachPage(data, (p) => {
     if (isPageImageRef(p?.pdfBackground)) refs.add(p.pdfBackground);
+    (p?.images || []).forEach((im) => {
+      if (isPageImageRef(im?.src)) refs.add(im.src);
+    });
   });
   return refs;
 };

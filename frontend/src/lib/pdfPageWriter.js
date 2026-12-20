@@ -8,6 +8,7 @@ import {
   setLineJoin,
 } from 'pdf-lib';
 import { PAGE_W } from './pageDimensions';
+import { marginBand } from './pageObjects';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
 import { strokeToSvgPath } from './strokeSvg';
 
@@ -190,6 +191,26 @@ export const drawTextBoxes = (pdfPage, textBoxes = [], font) => {
   });
 };
 
+const objectRect = (o) => ({ x: o.x * PDF_SCALE, y: PDF_H - (o.y + o.h) * PDF_SCALE, width: o.w * PDF_SCALE, height: o.h * PDF_SCALE });
+
+/** Bande de marge : teinte légère et filet, comme à l'écran. */
+const drawMargin = (pdfPage, page) => {
+  const band = marginBand(page?.margin);
+  if (!band) return;
+  pdfPage.drawRectangle({ ...objectRect({ x: band.x, y: 0, w: band.w, h: band.h }), color: rgb(0.31, 0.27, 0.9), opacity: 0.06 });
+  const lineX = (page.margin === 'left' ? band.x + band.w : band.x) * PDF_SCALE;
+  pdfPage.drawLine({ start: { x: lineX, y: 0 }, end: { x: lineX, y: PDF_H }, thickness: 1, color: rgb(0.31, 0.27, 0.9), opacity: 0.28 });
+};
+
+/** Caches de révision : tels qu'à l'écran (un cache levé n'est qu'un contour, un cache posé couvre). */
+const drawMasks = (pdfPage, masks) => {
+  masks.forEach((m) => {
+    const { color } = parseCssColor(m.color || '#4f46e5');
+    if (m.hidden !== false) pdfPage.drawRectangle({ ...objectRect(m), color, opacity: 1 });
+    else pdfPage.drawRectangle({ ...objectRect(m), borderColor: color, borderWidth: 1, borderDashArray: [4, 3], borderOpacity: 0.75 });
+  });
+};
+
 /**
  * Fige une page terminée : ses opérateurs (gardés en objets par pdf-lib
  * jusqu'à l'enregistrement) deviennent un flux compressé, nombres arrondis
@@ -217,11 +238,16 @@ export const freezePage = (pdfPage) => {
  * `{ image }` (image intégrée) ou null ; il est étiré sur toute la page,
  * comme à l'écran.
  */
-export const writePage = (pdfPage, page, { background, font }) => {
+export const writePage = (pdfPage, page, { background, font, images = [] }) => {
   const box = { x: 0, y: 0, width: PDF_W, height: PDF_H };
   if (background?.page) pdfPage.drawPage(background.page, box);
   else if (background?.image) pdfPage.drawImage(background.image, box);
+  drawMargin(pdfPage, page);
+  images.forEach(({ object, image }) => {
+    if (image) pdfPage.drawImage(image, objectRect(object));
+  });
   drawStrokes(pdfPage, page?.strokes || []);
   drawTextBoxes(pdfPage, page?.textBoxes || [], font);
+  drawMasks(pdfPage, page?.masks || []);
   freezePage(pdfPage);
 };

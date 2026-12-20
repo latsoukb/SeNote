@@ -25,6 +25,7 @@ import { recognizeShape } from '../lib/shapeRecognizer';
 import { useSettings } from '../context/SettingsContext';
 import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
+import { PageObjectsOverlay, PageUnderlay } from './PageObjects';
 import TextBoxToolbar from './TextBoxToolbar';
 import GeometryInstruments from './GeometryInstruments';
 import {
@@ -98,6 +99,7 @@ const PageSheet = ({
   const curveStartRef = useRef(null);
   const [editingTextId, setEditingTextId] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState(null);
+  const [selectedObjectId, setSelectedObjectId] = useState(null);
   const [dragFrame, setDragFrame] = useState(0);
   const eraserPathRef = useRef([]);
   const strokesRef = useRef(page.strokes || []);
@@ -170,8 +172,10 @@ const PageSheet = ({
       })),
       textBoxes: (page.textBoxes || []).map((t) => ({ ...t })),
       instruments: (page.instruments || []).map((i) => ({ ...i })),
+      images: (page.images || []).map((i) => ({ ...i })),
+      masks: (page.masks || []).map((m) => ({ ...m })),
     }),
-    [page.textBoxes, page.instruments]
+    [page.textBoxes, page.instruments, page.images, page.masks]
   );
 
   const applyStrokesFromProps = useCallback(() => {
@@ -698,7 +702,7 @@ const PageSheet = ({
       onRequestActivate?.();
     }
 
-    if (tool === 'ruler' || tool === 'view') return; // 'view' : cahier en lecture seule
+    if (tool === 'ruler' || tool === 'view' || tool === 'select') return; // 'view' : lecture seule ; 'select' : objets
     if (stylusOnly && !canDrawWithPointer(e, stylusOnly)) return;
 
     if (tool === 'text') {
@@ -1090,7 +1094,7 @@ const PageSheet = ({
       ? 'canvas-eraser'
       : tool === 'text'
         ? 'canvas-text'
-        : tool === 'view'
+        : tool === 'view' || tool === 'select'
           ? ''
           : 'canvas-pen';
 
@@ -1134,6 +1138,7 @@ const PageSheet = ({
           style={paperZoomStyle}
         />
       )}
+      <PageUnderlay page={page} scale={visualScale} />
       <InkSvgLayer
         strokes={inkStrokes}
         livePathRef={livePathRef}
@@ -1164,6 +1169,15 @@ const PageSheet = ({
         penThickness={pressureWidth(thickness, 0.5, 'pen')}
         onCommitStroke={commitInstrumentStroke}
         onMergeLockedArcs={mergeLockedArcs}
+      />
+      <PageObjectsOverlay
+        page={page}
+        scale={visualScale}
+        tool={tool}
+        selectedId={selectedObjectId}
+        onSelect={setSelectedObjectId}
+        onChange={onChange}
+        onBegin={() => pushUndo(cloneUndoSnapshot())}
       />
       <div
         className="absolute inset-0"

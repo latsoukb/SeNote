@@ -44,6 +44,9 @@ export const imageKeys = (nb) => {
   (nb?.sections || []).forEach((s) =>
     (s.pages || []).forEach((p) => {
       if (typeof p?.pdfBackground === 'string' && p.pdfBackground.startsWith('img:')) keys.add(`i:${p.pdfBackground.slice(4)}`);
+      (p?.images || []).forEach((im) => {
+        if (typeof im?.src === 'string' && im.src.startsWith('img:')) keys.add(`i:${im.src.slice(4)}`);
+      });
       if (p?.pdfSource?.id) keys.add(`s:${p.pdfSource.id}`);
     })
   );

@@ -198,7 +198,10 @@ export const buildNotebookPdf = async (notebook) => {
   for (const page of pages) {
     const pdfPage = doc.addPage([PDF_W, PDF_H]);
     const background = await pageBackground(page, res);
-    writePage(pdfPage, page, { background, font });
+    const images = await Promise.all(
+      (page.images || []).map(async (object) => ({ object, image: await res.image(object.src).catch(() => null) }))
+    );
+    writePage(pdfPage, page, { background, font, images });
   }
 
   return doc;

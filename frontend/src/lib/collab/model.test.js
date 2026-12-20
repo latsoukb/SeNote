@@ -347,4 +347,21 @@ describe('cahier partagé : modèle', () => {
       });
     }
   });
+
+  test('images, caches et marge d’une page voyagent comme les autres éléments', () => {
+    const { a, b } = setup();
+    const p = a.nb.sections[0].pages[0];
+    a.nb = { ...a.nb, sections: [{ ...a.nb.sections[0], pages: [{ ...p, margin: 'right', images: [{ id: 'im1', src: 'img:z', x: 1, y: 2, w: 3, h: 4 }], masks: [{ id: 'mk1', x: 0, y: 0, w: 9, h: 9, hidden: true }] }, a.nb.sections[0].pages[1]] }] };
+    a.push();
+    b.pull();
+    const pb = b.nb.sections[0].pages[0];
+    expect(pb.margin).toBe('right');
+    expect(pb.images.map((i) => i.id)).toEqual(['im1']);
+    expect(pb.masks[0].hidden).toBe(true);
+    // un cache levé chez Bob se voit chez Awa
+    b.nb = { ...b.nb, sections: [{ ...b.nb.sections[0], pages: [{ ...pb, masks: pb.masks.map((m) => ({ ...m, hidden: false })) }, b.nb.sections[0].pages[1]] }] };
+    b.push();
+    a.pull();
+    expect(a.nb.sections[0].pages[0].masks[0].hidden).toBe(false);
+  });
 });
