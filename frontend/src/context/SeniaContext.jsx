@@ -1,3 +1,4 @@
+import { track } from '../lib/telemetry';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { splitAttachments, withEarlierDocuments } from '../lib/senia/attachments';
 import { toast } from 'sonner';
@@ -169,6 +170,7 @@ export const SeniaProvider = ({ children }) => {
       if (!publicEdition && !quotaExceeded) setQuotaUsed(incrementQuota());
 
       if (publicEdition) {
+        track('senia_used', { mode: page ? 'page' : files.some((a) => a.fromAudio) ? 'voice' : files.length ? 'file' : 'text' });
         // SeNia grand public : réponse écrite au fil de l'eau, quota décidé par le serveur.
         const seniaId = makeId('m');
         const upsert = (textNow, extra = {}) =>

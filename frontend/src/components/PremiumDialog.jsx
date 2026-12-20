@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { track } from '../lib/telemetry';
 import { Check, X } from 'lucide-react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import Icon from './ui/icon';
@@ -17,7 +18,11 @@ const MESSAGES = {
 };
 
 /** Écran d'abonnement SeNote Premium. Le paiement (Wave) viendra plus tard. */
-const PremiumDialog = ({ reason, onClose }) => (
+const PremiumDialog = ({ reason, onClose }) => {
+  useEffect(() => {
+    if (reason) track('premium_viewed');
+  }, [reason]);
+  return (
   <Dialog open={Boolean(reason)} onOpenChange={(open) => !open && onClose()}>
     <DialogContent className="max-w-4xl overflow-y-auto pt-8" hideClose>
       <DialogClose asChild>
@@ -38,6 +43,7 @@ const PremiumDialog = ({ reason, onClose }) => (
       </ActionButton>
     </DialogContent>
   </Dialog>
-);
+  );
+};
 
 export default PremiumDialog;

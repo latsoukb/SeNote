@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
+import { track } from '../lib/telemetry';
 import {
   newNotebook as createNotebook,
   newPage as createPage,
@@ -374,6 +375,7 @@ export const NotesProvider = ({ children }) => {
   const addNotebook = useCallback((title, cover, pageTemplate, folderId = null) => {
     if (!creationAllowed()) return null;
     const nb = createNotebook(title, cover, pageTemplate, folderId);
+    track('notebook_created', { cover: typeof cover === 'string' ? cover : '' });
     setNotebooks((prev) => [nb, ...prev]);
     return nb;
   }, [creationAllowed, setNotebooks]);

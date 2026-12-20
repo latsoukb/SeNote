@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
+import { initTelemetry } from "@/lib/telemetry";
 
 const isNative =
   typeof window !== "undefined" &&
@@ -28,6 +29,11 @@ window.addEventListener("unhandledrejection", (e) => {
     console.error("[SeNote APK] Rejet non géré", e.reason);
     e.preventDefault();
   }
+});
+
+initTelemetry({
+  platform: window.Capacitor?.getPlatform?.() || "web",
+  version: process.env.REACT_APP_VERSION || "",
 });
 
 const queryClient = new QueryClient({

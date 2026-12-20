@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { track } from '../lib/telemetry';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,6 +24,9 @@ const PremiumPage = () => {
   const [selected, setSelected] = useState('yearly');
   const [busy, setBusy] = useState(false);
   const payRef = useRef(null);
+  useEffect(() => {
+    track('premium_viewed');
+  }, []);
   const chosenPlan = PLANS.find((p) => p.id === selected) || PLANS[1];
 
   const pay = async (method) => {

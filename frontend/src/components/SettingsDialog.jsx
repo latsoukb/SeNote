@@ -252,6 +252,25 @@ const WritingSection = () => {
           </>
         ) : null}
       </Group>
+      {isPublicEdition() ? (
+        <Group
+          title="Confidentialité"
+          footer="Seuls ces quatre gestes sont comptés : ouvrir l’app, créer un cahier, voir l’écran Premium, utiliser SeNia. Jamais le contenu de tes cahiers ni tes messages. Les plantages sont signalés sans aucune donnée personnelle."
+        >
+          <Row
+            label="Statistiques anonymes"
+            htmlFor="analytics"
+            description="Aide à améliorer SeNote. Désactive-les quand tu veux."
+            control={
+              <ToggleSwitch
+                id="analytics"
+                checked={settings.analytics !== false}
+                onCheckedChange={(v) => updateSettings({ analytics: v })}
+              />
+            }
+          />
+        </Group>
+      ) : null}
       {isTabletView() ? (
         <Group
           title="Tourner les pages"
