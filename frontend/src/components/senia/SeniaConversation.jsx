@@ -16,6 +16,7 @@ import AttachMenu from './AttachMenu';
 import AttachmentTray from './AttachmentTray';
 import NotebookPagePicker from './NotebookPagePicker';
 import VoiceButton from './VoiceButton';
+import ProviderPill from './ProviderPill';
 import { LIMITS, prepareFile, transcriptAttachment } from '../../lib/senia/attachments';
 import { transcribeAudio } from '../../lib/senia/transcribe';
 import { toast } from 'sonner';
@@ -396,7 +397,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-ui-surface px-3.5 py-2.5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
                     <p className="mb-0.5 type-caption font-semibold text-ui-label">
                       <SeniaName />
-                      {m.via === 'byok' ? <span className="font-normal text-ui-label-2"> · via ton IA</span> : null}
+                      {m.via === 'byok' ? <ProviderPill provider={m.provider} /> : null}
                     </p>
                     {publicEdition ? (
                       <div className="type-body">

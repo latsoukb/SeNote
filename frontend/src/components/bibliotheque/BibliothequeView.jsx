@@ -40,6 +40,8 @@ import { formatRelativeDate } from '../library/LibraryCards';
 import { coverColor, NotebookCover } from '../library/Covers';
 import { LevelPicker } from '../senia/SeniaConversation';
 import ActionButton from '../ui/action-button';
+import BookCard from './BookCard';
+import { isPublicEdition } from '../../lib/edition';
 import BottomSheet from '../ui/bottom-sheet';
 import EmptyState from '../ui/empty-state';
 import Icon from '../ui/icon';
@@ -611,10 +613,16 @@ const BibliothequeView = () => {
             : 'Aucun document ne correspond à ces filtres.'}
         </EmptyState>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
-          {docs.map((d) => (
-            <DocumentCard key={d.id} doc={d} matiere={matieres.get(d.matiere)} onOpen={() => setOpenId(d.id)} />
-          ))}
+        <div
+          className={cn(
+            'grid',
+            isPublicEdition() ? 'grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-5 gap-y-6' : 'grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4'
+          )}
+        >
+          {docs.map((d) => {
+            const Card = isPublicEdition() ? BookCard : DocumentCard;
+            return <Card key={d.id} doc={d} matiere={matieres.get(d.matiere)} onOpen={() => setOpenId(d.id)} />;
+          })}
         </div>
       )}
 

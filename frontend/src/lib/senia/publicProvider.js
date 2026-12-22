@@ -129,7 +129,7 @@ export const sendPublic = async ({ history, text, images = [], documents = [], l
       throw err; // clé refusée ou épuisée : on garde le message de SeNia, sans détail technique
     }
     onDelta?.(reply);
-    return { text: reply, quota: err instanceof QuotaError ? { used: err.used, limit: err.limit } : null, via: 'byok' };
+    return { text: reply, quota: err instanceof QuotaError ? { used: err.used, limit: err.limit } : null, via: 'byok', provider: byok.provider };
   }
 };
 

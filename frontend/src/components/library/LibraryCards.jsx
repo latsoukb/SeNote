@@ -38,6 +38,8 @@ import {
 import { MoveSubmenuItems } from './MoveItems';
 import SharedBadge from '../collab/SharedBadge';
 import { FolderCover, NewCover, NotebookCover, SelectionCheck, coverColor } from './Covers';
+import CustomCoverSheet from './CustomCoverSheet';
+import { isPublicEdition } from '../../lib/edition';
 import { countNotebookPages } from '../../lib/notebookSections';
 import { licenceLabel } from '../../lib/bibliotheque/catalogue';
 
@@ -106,6 +108,7 @@ export const NotebookCard = ({
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pickingCover, setPickingCover] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true), { disabled: selectMode });
   const pages = countNotebookPages(notebook);
   const created = notebook.createdAt
@@ -154,6 +157,9 @@ export const NotebookCard = ({
           </Link>
         </motion.div>
       )}
+      {pickingCover ? (
+        <CustomCoverSheet open onOpenChange={setPickingCover} notebook={notebook} onSave={(c) => onSetCover(notebook.id, c)} />
+      ) : null}
       <CardCaption
         title={notebook.title}
         subtitle={formatRelativeDate(notebook.updatedAt)}
@@ -186,6 +192,11 @@ export const NotebookCard = ({
                       value={notebook.cover}
                       onSelect={(id) => onSetCover(notebook.id, id)}
                     />
+                    {isPublicEdition() ? (
+                      <MenuItem icon={Palette} onSelect={() => setPickingCover(true)}>
+                        Autre couleur…
+                      </MenuItem>
+                    ) : null}
                   </MenuSubContent>
                 </MenuSub>
                 <MenuItem

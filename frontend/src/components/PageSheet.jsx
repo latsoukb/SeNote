@@ -49,6 +49,7 @@ import {
 import { strokeToSvgPath } from '../lib/strokeSvg';
 import { createInkSignal, isVariableStroke, roundPoint, variableStrokePath } from '../lib/inkOutline';
 import { markPressureSeen, strokePenFor, usePenStyle } from '../lib/penStyle';
+import { dashPattern, lineWidthOf } from '../lib/lineStyle';
 import InkSvgLayer from './InkSvgLayer';
 import { MAX_ZOOM } from './NoteCanvas';
 import InstrumentReach from './InstrumentReach';
@@ -85,6 +86,8 @@ const PageSheet = ({
   const livePathRef = useRef(null);
   // Plume, Pinceau : réglages du stylo et signal (pression ou vitesse) du trait en cours.
   const penStyle = usePenStyle();
+  // Tirets ou pointillés (édition publique, stylo et compas) : `dash` enregistré dans le trait.
+  const penDash = isPublicEdition() && penStyle.line !== 'solid' ? { dash: penStyle.line } : null;
   const inkSignalRef = useRef(null);
   const [inkVersion, setInkVersion] = useState(0);
   const [eraserRing, setEraserRing] = useState(null);
@@ -522,6 +525,7 @@ const PageSheet = ({
     }
     if (isVariableStroke(stroke)) {
       el.setAttribute('d', variableStrokePath(stroke, { live: true }));
+      el.removeAttribute('stroke-dasharray');
       el.setAttribute('fill', stroke.color);
       el.setAttribute('stroke', 'none');
       el.setAttribute('opacity', '1');
@@ -532,8 +536,11 @@ const PageSheet = ({
     el.setAttribute('fill', 'none');
     el.setAttribute('d', strokeToSvgPath(stroke));
     el.setAttribute('stroke', stroke.color);
-    el.setAttribute('stroke-width', String(stroke.thickness));
+    el.setAttribute('stroke-width', String(lineWidthOf(stroke)));
     el.setAttribute('stroke-linecap', isHi ? 'butt' : 'round');
+    const dash = dashPattern(stroke);
+    if (dash) el.setAttribute('stroke-dasharray', dash.join(' '));
+    else el.removeAttribute('stroke-dasharray');
     el.setAttribute('opacity', isHi ? '0.5' : '1');
     el.style.mixBlendMode = isHi ? 'multiply' : '';
   }, []);
@@ -771,7 +778,8 @@ const PageSheet = ({
       thickness: pressureWidth(thickness, pos.pressure, tool),
       points: [{ x: pos.x, y: pos.y }],
     };
-    const pen = tool === 'pen' ? strokePenFor(penStyle) : null;
+    if (tool === 'pen') Object.assign(stroke, penDash);
+    const pen = tool === 'pen' && !penDash ? strokePenFor(penStyle) : null;
     if (pen) {
       // Épaisseur de base, puis un signal par point.
       inkSignalRef.current = createInkSignal();
@@ -1062,6 +1070,7 @@ const PageSheet = ({
       thickness: pressureWidth(thickness, 0.5, 'pen'),
       shape,
       points,
+      ...penDash,
     };
     const nextStrokes = [...(strokesRef.current || []), stroke];
     strokesRef.current = nextStrokes;
@@ -1075,13 +1084,14 @@ const PageSheet = ({
     const parts = cur.filter((st) => st.shape?.lockId === lockId);
     if (!parts.length) return;
     // Arcs de couleurs ou d'épaisseurs différentes : on les laisse tels quels.
-    if (parts.some((st) => st.color !== parts[0].color || st.thickness !== parts[0].thickness)) return;
+    if (parts.some((st) => st.color !== parts[0].color || st.thickness !== parts[0].thickness || st.dash !== parts[0].dash)) return;
     pushUndo(cloneUndoSnapshot());
     const circle = {
       id: makeId('s'),
       type: 'pen',
       color: parts[0].color,
       thickness: parts[0].thickness,
+      ...(parts[0].dash ? { dash: parts[0].dash } : null),
       shape,
       points: arcPoints(shape),
     };

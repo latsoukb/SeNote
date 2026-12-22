@@ -1,5 +1,6 @@
 import { storageKey } from './dataStore';
 import { useEffect, useState } from 'react';
+import { isLineStyle } from './lineStyle';
 
 /**
  * Type de stylo et ses réglages (types de stylo, décisions 1 à 3).
@@ -48,7 +49,7 @@ const sanitize = (raw) => {
       sensitivity: Number.isFinite(Number(s.sensitivity)) ? clamp01(s.sensitivity) : DEFAULT_SETTINGS[id].sensitivity,
     };
   });
-  return { type, settings };
+  return { type, line: isLineStyle(raw?.line) ? raw.line : 'solid', settings };
 };
 
 const write = (style) => {
@@ -86,6 +87,7 @@ export const savePenStyle = (next) => {
 };
 
 /** Réglages à enregistrer dans un trait, ou null pour la Bille (rendu actuel). */
+// (Les tirets et pointillés passent aussi par le rendu Bille : voir PageSheet.)
 export const strokePenFor = (style) => {
   if (!style || style.type === 'bille') return null;
   const s = style.settings[style.type];

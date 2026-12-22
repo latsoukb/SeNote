@@ -4,7 +4,9 @@ import { PAGE_TEMPLATES } from '../../mock/mock';
 import BottomSheet from '../ui/bottom-sheet';
 import ActionButton from '../ui/action-button';
 import PageTemplatePreview from '../PageTemplatePreview';
-import { NotebookCover } from './Covers';
+import { NotebookCover, coverColor as colorOf } from './Covers';
+import ColorPicker from '../ui/color-picker';
+import { isPublicEdition } from '../../lib/edition';
 import { COVER_SWATCHES } from './LibraryCards';
 
 const DEFAULTS = { title: '', cover: 'cover-blue', template: 'seyes' };
@@ -17,15 +19,18 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
   const [title, setTitle] = useState(DEFAULTS.title);
   const [cover, setCover] = useState(DEFAULTS.cover);
   const [template, setTemplate] = useState(DEFAULTS.template);
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setTitle(DEFAULTS.title);
     setCover(DEFAULTS.cover);
     setTemplate(DEFAULTS.template);
+    setPicking(false);
   }, [open]);
 
-  const coverColor = COVER_SWATCHES.find((c) => c.id === cover)?.color;
+  const coverColor = colorOf(cover);
+  const custom = cover.startsWith('#');
   const submit = () => onCreate({ title: title.trim() || 'Sans titre', cover, template });
 
   return (
@@ -82,7 +87,10 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
                 role="radio"
                 aria-checked={cover === c.id}
                 aria-label={c.name}
-                onClick={() => setCover(c.id)}
+                onClick={() => {
+                  setCover(c.id);
+                  setPicking(false);
+                }}
                 className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
               >
                 <span
@@ -94,7 +102,31 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
                 />
               </button>
             ))}
+            {isPublicEdition() ? (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={custom}
+                aria-label="Couleur libre"
+                aria-expanded={picking}
+                onClick={() => {
+                  setCover(coverColor.toUpperCase());
+                  setPicking(true);
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <span
+                  className={cn('h-8 w-8 rounded-full', custom && 'scale-110 ring-2 ring-brand-500 ring-offset-2 ring-offset-[hsl(var(--ui-panel))]')}
+                  style={{ background: 'conic-gradient(#f43f5e,#f59e0b,#84cc16,#06b6d4,#6366f1,#d946ef,#f43f5e)' }}
+                />
+              </button>
+            ) : null}
           </div>
+          {picking ? (
+            <div className="mt-3 max-w-xs">
+              <ColorPicker value={coverColor} onChange={setCover} />
+            </div>
+          ) : null}
         </fieldset>
 
         <fieldset>

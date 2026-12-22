@@ -1,3 +1,4 @@
+import { dashPattern, lineWidthOf } from './lineStyle';
 import { PAGE_W, PAGE_H, getTemplateImageUrl } from './pageDimensions';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
 import { isPageImageRef, resolvePageImage } from './pageImages';
@@ -79,7 +80,7 @@ const drawStroke = (ctx, s, sx, sy) => {
   }
   ctx.save();
   ctx.strokeStyle = s.color;
-  ctx.lineWidth = s.thickness * sx;
+  ctx.lineWidth = lineWidthOf(s) * sx;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (s.type === 'highlighter') {
@@ -87,6 +88,8 @@ const drawStroke = (ctx, s, sx, sy) => {
     ctx.globalAlpha = 0.5;
     ctx.lineCap = 'butt';
   }
+  const dash = dashPattern(s);
+  if (dash) ctx.setLineDash(dash.map((n) => n * sx));
   ctx.beginPath();
   if (s.shape) {
     const sh = s.shape;

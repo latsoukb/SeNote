@@ -197,7 +197,7 @@ export const SeniaProvider = ({ children }) => {
             level,
             onDelta: (t) => upsert(t),
           });
-          upsert(reply.text, reply.via ? { via: reply.via } : {});
+          upsert(reply.text, reply.via ? { via: reply.via, provider: reply.provider } : {});
           if (reply.quota) setServerQuota({ used: reply.quota.used, limit: reply.quota.limit });
         } catch (err) {
           if (err instanceof QuotaError) {

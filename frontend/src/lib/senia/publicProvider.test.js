@@ -56,7 +56,7 @@ test('saturation avec clé : bascule, « via ton IA », pièces jointes transmis
   byokChat.mockResolvedValue('Via clé');
   const onDelta = jest.fn();
   const documents = [{ name: 'a', text: 'b' }];
-  expect(await send({ images: ['img'], documents, onDelta })).toEqual({ text: 'Via clé', quota: null, via: 'byok' });
+  expect(await send({ images: ['img'], documents, onDelta })).toEqual({ text: 'Via clé', quota: null, via: 'byok', provider: 'gemini' });
   expect(byokChat).toHaveBeenCalledWith(expect.objectContaining({ images: ['img'], documents, provider: 'gemini' }));
   expect(onDelta).toHaveBeenLastCalledWith('Via clé');
 });
@@ -79,7 +79,7 @@ test.each([20, 100])('quota %s atteint avec clé : la clé prend le relais', asy
   withKey();
   fetch.mockResolvedValue(quotaRes(n)());
   byokChat.mockResolvedValue('ok');
-  expect(await send()).toEqual({ text: 'ok', quota: { used: n, limit: n }, via: 'byok' });
+  expect(await send()).toEqual({ text: 'ok', quota: { used: n, limit: n }, via: 'byok', provider: 'gemini' });
 });
 
 test('message trop long : refusé par SeNia, la clé répond (pas de limite perdue)', async () => {

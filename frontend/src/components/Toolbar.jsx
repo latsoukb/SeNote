@@ -8,6 +8,9 @@ import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { paletteForTool, THICKNESS_RANGE } from '../lib/toolFavorites';
 import { hasSeenPressure, PEN_TYPES, savePenStyle, usePenStyle } from '../lib/penStyle';
 import { variableStrokePath } from '../lib/inkOutline';
+import { dashPattern, lineWidthOf, LINE_STYLES } from '../lib/lineStyle';
+import { isPublicEdition } from '../lib/edition';
+import ColorPicker from './ui/color-picker';
 import IconButton from './ui/icon-button';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuTrigger } from './ui/menu';
 
@@ -135,8 +138,10 @@ const ThicknessPanel = ({ tool, value, onChange }) => {
   );
 };
 
-const PalettePanel = ({ tool, value, onPick }) => {
+const PalettePanel = ({ tool, value, onPick, onLive }) => {
   const palette = paletteForTool(tool);
+  // Couleur libre (édition publique) : ouverte d'emblée si le favori n'est pas dans la palette.
+  const [custom, setCustom] = useState(() => isPublicEdition() && !palette.some((c) => c.toLowerCase() === value.toLowerCase()));
   return (
     <div className="w-[13.5rem]">
       <p className="mb-2 px-1 type-footnote font-semibold">Couleur du favori</p>
@@ -155,6 +160,24 @@ const PalettePanel = ({ tool, value, onPick }) => {
           </button>
         ))}
       </div>
+      {isPublicEdition() ? (
+        <div className="mt-2 border-t border-ui-separator/60 pt-2">
+          <button
+            type="button"
+            aria-expanded={custom}
+            onClick={() => setCustom((c) => !c)}
+            className="mb-1 flex min-h-10 w-full items-center gap-2 rounded-xl px-1 type-footnote font-semibold outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            <span
+              className="h-5 w-5 rounded-full"
+              style={{ background: 'conic-gradient(#f43f5e,#f59e0b,#84cc16,#06b6d4,#6366f1,#d946ef,#f43f5e)' }}
+              aria-hidden="true"
+            />
+            Couleur libre
+          </button>
+          {custom ? <ColorPicker value={value} onChange={onLive} /> : null}
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -191,10 +214,13 @@ const PREVIEW_POINTS = Array.from({ length: 90 }, (_, i) => {
   };
 });
 
-const PenPreview = ({ style, color, thickness }) => {
+const PenPreview = ({ style, color, thickness, line = 'solid' }) => {
   const scale = 1.6; // l'aperçu est petit : on grossit un peu le trait
   const base = thickness * scale;
-  const pen = style.type === 'bille' ? null : { type: style.type, ...style.settings[style.type] };
+  const drawn = { dash: line, thickness: base * 0.675 };
+  const dash = dashPattern(drawn);
+  // Tirets et pointillés : épaisseur constante, comme à la Bille.
+  const pen = dash || style.type === 'bille' ? null : { type: style.type, ...style.settings[style.type] };
   const d = pen
     ? variableStrokePath({ type: 'pen', pen, thickness: base, points: PREVIEW_POINTS }, { live: true })
     : null;
@@ -207,9 +233,10 @@ const PenPreview = ({ style, color, thickness }) => {
           points={PREVIEW_POINTS.map((p) => `${p.x},${p.y}`).join(' ')}
           fill="none"
           stroke={color}
-          strokeWidth={base * 0.675}
+          strokeWidth={lineWidthOf(drawn)}
           strokeLinecap="round"
           strokeLinejoin="round"
+          strokeDasharray={dash ? dash.join(' ') : undefined}
         />
       )}
     </svg>
@@ -220,6 +247,7 @@ const PenPreview = ({ style, color, thickness }) => {
 const PenPanel = ({ color, thickness }) => {
   const style = usePenStyle();
   const settings = style.settings[style.type];
+  const line = isPublicEdition() ? style.line : 'solid';
   const setSetting = (key, value) =>
     savePenStyle({ ...style, settings: { ...style.settings, [style.type]: { ...settings, [key]: value } } });
   return (
@@ -245,8 +273,32 @@ const PenPanel = ({ color, thickness }) => {
           );
         })}
       </div>
-      <PenPreview style={style} color={color} thickness={thickness} />
-      {settings ? (
+      <PenPreview style={style} color={color} thickness={thickness} line={line} />
+      {isPublicEdition() ? (
+        <div role="radiogroup" aria-label="Style de trait" className="grid grid-cols-3 gap-1">
+          {LINE_STYLES.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              role="radio"
+              aria-checked={line === l.id}
+              onClick={() => savePenStyle({ ...style, line: l.id })}
+              className={cn(
+                'flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-xl type-caption outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+                line === l.id ? 'bg-brand-500/15 font-semibold dark:bg-brand-400/20' : 'bg-ui-fill/10 text-ui-label-2'
+              )}
+            >
+              <svg viewBox="0 0 64 8" className="h-2 w-16" aria-hidden="true">
+                <line x1="4" y1="4" x2="60" y2="4" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray={{ dashed: '8 7', dotted: '0.1 7' }[l.id]} />
+              </svg>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {line !== 'solid' ? (
+        <p className="type-caption text-ui-label-2">Tirets et pointillés ont une épaisseur régulière.</p>
+      ) : settings ? (
         <>
           <PanelSlider label="Finesse de la pointe" value={settings.finesse} onChange={(v) => setSetting('finesse', v)} />
           <PanelSlider
@@ -340,6 +392,7 @@ const Toolbar = ({
                 onReplaceColor(tool, i, next);
                 close();
               }}
+              onLive={(next) => onReplaceColor(tool, i, next)}
             />
           )}
         >

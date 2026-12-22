@@ -4,8 +4,11 @@ import { cn } from '@/lib/utils';
 import { COVER_TEMPLATES } from '../../mock/mock';
 import Icon from '../ui/icon';
 
+/** Couleur d'une couverture : un modèle (`cover-blue`…) ou une couleur libre « #rrggbb ». */
 export const coverColor = (coverId) =>
-  (COVER_TEMPLATES.find((c) => c.id === coverId) || COVER_TEMPLATES[0]).color;
+  /^#[0-9a-f]{6}$/i.test(coverId || '')
+    ? coverId
+    : (COVER_TEMPLATES.find((c) => c.id === coverId) || COVER_TEMPLATES[0]).color;
 
 /** Ombre douce commune aux couvertures et aux chemises. */
 const COVER_SHADOW = '0 1px 2px rgb(0 0 0 / 0.10), 0 10px 20px -10px rgb(0 0 0 / 0.40)';

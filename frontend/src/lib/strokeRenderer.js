@@ -1,5 +1,6 @@
 import { drawShape } from './shapeGeometry';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
+import { dashPattern, lineWidthOf } from './lineStyle';
 
 export const drawStrokePath = (ctx, s) => {
   if (s.shape) {
@@ -33,7 +34,7 @@ export const drawStroke = (ctx, s) => {
   }
   ctx.save();
   ctx.strokeStyle = s.color;
-  ctx.lineWidth = s.thickness;
+  ctx.lineWidth = lineWidthOf(s);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (s.type === 'highlighter') {
@@ -41,6 +42,8 @@ export const drawStroke = (ctx, s) => {
     ctx.globalAlpha = 0.5;
     ctx.lineCap = 'butt';
   }
+  const dash = dashPattern(s);
+  if (dash) ctx.setLineDash(dash);
   drawStrokePath(ctx, s);
   ctx.restore();
 };

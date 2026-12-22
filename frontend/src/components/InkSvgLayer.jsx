@@ -2,6 +2,7 @@ import React from 'react';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { strokeToSvgPath } from '../lib/strokeSvg';
 import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
+import { dashPattern, lineWidthOf } from '../lib/lineStyle';
 
 const StrokePath = ({ stroke }) => {
   // Plume et Pinceau : contour rempli, épaisseur variable.
@@ -16,9 +17,10 @@ const StrokePath = ({ stroke }) => {
       d={d}
       fill="none"
       stroke={stroke.color}
-      strokeWidth={stroke.thickness}
+      strokeWidth={lineWidthOf(stroke)}
       strokeLinecap={isHi ? 'butt' : 'round'}
       strokeLinejoin="round"
+      strokeDasharray={dashPattern(stroke)?.join(' ')}
       opacity={isHi ? 0.5 : 1}
       style={isHi ? { mixBlendMode: 'multiply' } : undefined}
     />

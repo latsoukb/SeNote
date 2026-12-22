@@ -1,3 +1,4 @@
+import { dashPattern, lineWidthOf } from './lineStyle';
 import {
   BlendMode,
   LineCapStyle,
@@ -119,9 +120,10 @@ const drawStroke = (pdfPage, s) => {
   pdfPage.drawSvgPath(d, {
     ...svgOpts,
     borderColor: color,
-    borderWidth: s.thickness || 2,
+    borderWidth: lineWidthOf(s),
     borderLineCap: isHi ? LineCapStyle.Butt : LineCapStyle.Round,
     borderOpacity: isHi ? 0.5 * alpha : alpha,
+    borderDashArray: dashPattern(s) || undefined,
     blendMode: isHi ? BlendMode.Multiply : undefined,
   });
 };
