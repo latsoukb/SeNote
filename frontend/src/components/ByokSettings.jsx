@@ -51,7 +51,7 @@ const ByokSettings = () => {
       await testByokKey(detected, value.trim());
       await saveByok(detected, value);
       setValue('');
-      toast.success(`${PROVIDERS[detected].name} connecté`, { description: 'SeNia utilise maintenant ta clé, sans limite de messages.' });
+      toast.success(`${PROVIDERS[detected].name} connecté`, { description: 'Ta clé prend le relais quand SeNia est saturé ou que ton quota du jour est atteint.' });
     } catch (err) {
       toast.error('Clé non enregistrée', { description: err?.message || 'Réessaie.' });
     } finally {
@@ -70,8 +70,8 @@ const ByokSettings = () => {
       <div className="space-y-3">
         <p className="type-body font-semibold text-ui-label">{p.name} est connecté</p>
         <p className="type-footnote text-ui-label-2">
-          Clé {maskKey(saved.key)}. <SeniaName /> répond avec ta clé : pas de limite de messages de notre côté. Les frais éventuels sont
-          facturés par {p.name}.
+          Clé {maskKey(saved.key)}. <SeniaName /> répond d’abord avec son service gratuit. Quand ton quota du jour est atteint ou
+          qu’il est saturé, ta clé prend le relais (« via ton IA »), sans limite de notre côté. Les frais éventuels sont facturés par {p.name}.
         </p>
         <ActionButton variant="destructive" onClick={remove}>
           Supprimer la clé
@@ -87,7 +87,8 @@ const ByokSettings = () => {
   return (
     <div className="space-y-4">
       <p className="type-footnote text-ui-label-2">
-        Utilise ton propre compte d’IA : plus de limite quotidienne avec <SeniaName />. Tes messages partent directement chez ton fournisseur.
+        Utilise ton propre compte d’IA en secours : quand ton quota du jour est atteint ou que <SeniaName /> est saturé, tes messages
+        partent directement chez ton fournisseur.
       </p>
       <ol className="space-y-1.5">
         {STEPS.map((s, i) => (

@@ -45,7 +45,7 @@ export const SeniaProvider = ({ children }) => {
   const [quotaUsed, setQuotaUsed] = useState(loadQuotaUsed);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
-  // Édition publique : quota du serveur ({ used, limit }) et clé personnelle éventuelle (aucun quota).
+  // Édition publique : quota du serveur ({ used, limit }) et clé personnelle éventuelle (prend le relais, sans limite).
   const publicEdition = isPublicEdition();
   const [serverQuota, setServerQuota] = useState(null);
   const [byok, setByok] = useState(null);
@@ -62,9 +62,9 @@ export const SeniaProvider = ({ children }) => {
     };
   }, [publicEdition]);
 
-  // Quota restant côté serveur, au démarrage (sans clé personnelle).
+  // Quota restant côté serveur, au démarrage.
   useEffect(() => {
-    if (!publicEdition || byok || !supabase) return;
+    if (!publicEdition || !supabase) return;
     supabase
       .rpc('senia_quota')
       .then(({ data }) => {
@@ -72,7 +72,7 @@ export const SeniaProvider = ({ children }) => {
         if (row) setServerQuota({ used: row.used, limit: row.daily_limit });
       })
       .catch(() => {});
-  }, [publicEdition, byok]);
+  }, [publicEdition]);
 
   // Enregistrement sur la tablette à chaque changement.
   useEffect(() => {
@@ -197,7 +197,7 @@ export const SeniaProvider = ({ children }) => {
             level,
             onDelta: (t) => upsert(t),
           });
-          upsert(reply.text);
+          upsert(reply.text, reply.via ? { via: reply.via } : {});
           if (reply.quota) setServerQuota({ used: reply.quota.used, limit: reply.quota.limit });
         } catch (err) {
           if (err instanceof QuotaError) {
@@ -206,6 +206,8 @@ export const SeniaProvider = ({ children }) => {
               `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, passe à Premium (plus de messages par jour) ou connecte ta propre IA dans les Réglages : sans limite de notre côté.`,
               { kind: 'quota' }
             );
+          } else if (err?.code === 'saturated') {
+            upsert(err.message, { kind: 'saturated' });
           } else {
             upsert(err?.message || 'SeNia ne répond pas pour le moment. Réessaie dans un instant.', { kind: 'error' });
           }

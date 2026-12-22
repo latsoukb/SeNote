@@ -47,16 +47,36 @@ update public.profiles set plan = 'free', premium_until = null
 
 ```bash
 supabase functions deploy senia-chat
-supabase secrets set GROQ_API_KEY=<clé Groq>            # serveur uniquement
-supabase secrets set GROQ_MODEL=<modèle texte> GROQ_VISION_MODEL=<modèle image>   # facultatif
+supabase secrets set GROQ_API_KEY=… GEMINI_API_KEY=… CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… OPENROUTER_API_KEY=…   # serveur uniquement
 ```
 
-Modèles par défaut (vérifiés sur la doc Groq le 2026-12-19) : texte `llama-3.3-70b-versatile` (modèle « production »), vision `qwen/qwen3.8-27b` (le modèle image de la doc Groq ; l'ancien `llama-4-scout` n'y figure plus). Surchargeables avec `GROQ_MODEL` / `GROQ_VISION_MODEL`.
-Dépannage : chaque erreur est écrite dans Edge Functions → senia-chat → Logs (statut et message de Groq, erreur du compteur), sans jamais afficher de clé. Un 500 vient du compteur (`consume_senia_message`), un 502/503 de Groq.
+SeNia essaie les fournisseurs gratuits dans l'ordre, une fois chacun par message. Tout échec avant le premier mot (429,
+panne, réponse vide, 20 s sans rien) passe au suivant. S'il n'en reste aucun : message rendu et `503 {"error":"saturated"}` ;
+l'app bascule alors sur la clé personnelle si elle existe. Seuls les 6 derniers messages sont transmis.
+
+Réglages (secrets, pris en compte sans republier l'app) :
+
+| Secret | Rôle | Défaut |
+| --- | --- | --- |
+| `SENIA_PROVIDERS` | ordre et activation (un nom retiré = désactivé) | `groq,gemini,cloudflare,openrouter` |
+| `GROQ_MODEL` / `GROQ_VISION_MODEL` | modèles Groq | `openai/gpt-oss-120b` / `qwen/qwen3.8-27b` |
+| `GEMINI_MODEL` | | `gemini-3.5-flash-lite` |
+| `CLOUDFLARE_MODEL` / `CLOUDFLARE_VISION_MODEL` | | `@cf/google/gemma-4-26b-a4b-it` |
+| `OPENROUTER_MODEL` / `OPENROUTER_VISION_MODEL` | | `openrouter/free` |
+| `OPENROUTER_DATA_COLLECTION` | `deny` : hébergeurs qui ne conservent pas les messages ; `allow` sinon | `deny` |
+
+Un fournisseur sans clé est ignoré. Si un ancien secret `GROQ_MODEL=llama-3.3-70b-versatile` existe, supprime-le :
+Groq a retiré ce modèle du palier gratuit le 16 août 2026.
+Journaux (Edge Functions → senia-chat → Logs) : `réponse par <fournisseur>` ou `<fournisseur> indisponible : …`, sans clé.
+
+Données : le palier gratuit de Gemini autorise Google à réutiliser et faire relire les messages, et ses conditions
+interdisent ce palier pour des utilisateurs de l'EEE, de Suisse ou du Royaume-Uni (retirer `gemini` si l'app y est ouverte).
+
 Quota (défini dans `senia.sql`, fonction `senia_daily_limit`) : 20 messages par jour en gratuit, 100 pour un compte
 Premium actif ou à vie. Le jour est en UTC (heure de Dakar). Aucune conversation n'est stockée côté serveur.
-Avec sa propre clé (Réglages → Connecte ton IA), l'utilisateur n'utilise ni la fonction ni le quota.
-Tests : `node --test supabase/functions/senia-chat/core.test.ts` ; côté app : `CI=true npx craco test --watchAll=false`.
+Avec sa propre clé (Réglages → Connecte ton IA), l'app passe d'abord par la fonction ; la clé ne sert qu'en secours
+(saturation, quota atteint, panne) et ne quitte jamais l'appareil.
+Tests : `node --test supabase/functions/senia-chat/*.test.ts` ; côté app : `CI=true npx craco test --watchAll=false`.
 
 Noms des fonctions SQL attendues par `senia-chat` (définies dans `senia.sql`, rien d'autre) :
 `consume_senia_message(uuid)`, `refund_senia_message(uuid)`, `senia_daily_limit(uuid)` et, pour l'app, `senia_quota()`.

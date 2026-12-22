@@ -37,7 +37,7 @@ export const PLANS = [
 export const PREMIUM_BENEFITS = [
   'Cahiers en nombre illimité',
   'Plus aucune publicité',
-  'SeNia : 100 messages par jour, et la voix',
+  'SeNia incluse, avec la voix',
 ];
 
 /** Vrai si le profil donne droit au Premium à l'instant `now` (ms). */

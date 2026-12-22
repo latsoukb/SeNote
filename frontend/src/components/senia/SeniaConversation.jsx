@@ -153,6 +153,19 @@ const levelLabel = (lv) => {
  * Conversation avec SeNia (spec section 3). Utilisée dans le panneau de l'écran
  * d'écriture (`onAttachPage` fourni) et dans la rubrique SeNia de la bibliothèque.
  */
+/** Bouton sous le message « SeNia se repose » : ouvre l'écran de la clé. */
+const SaturatedActions = () => {
+  const { openSettings, settingsDialog } = useSettingsLauncher();
+  return (
+    <div className="mt-2">
+      <ActionButton variant="primary" onClick={() => openSettings('ia')}>
+        Connecte ton IA
+      </ActionButton>
+      {settingsDialog}
+    </div>
+  );
+};
+
 /** Boutons sous le message « quota atteint » (édition publique). */
 const QuotaActions = () => {
   const { openPremium } = useEntitlement();
@@ -381,7 +394,10 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               ) : (
                 <div key={m.id} className="flex">
                   <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-ui-surface px-3.5 py-2.5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
-                    <p className="mb-0.5 type-caption font-semibold text-ui-label"><SeniaName /></p>
+                    <p className="mb-0.5 type-caption font-semibold text-ui-label">
+                      <SeniaName />
+                      {m.via === 'byok' ? <span className="font-normal text-ui-label-2"> · via ton IA</span> : null}
+                    </p>
                     {publicEdition ? (
                       <div className="type-body">
                         <RevealText
@@ -401,6 +417,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                       </p>
                     )}
                     {publicEdition && m.kind === 'quota' ? <QuotaActions /> : null}
+                    {publicEdition && m.kind === 'saturated' ? <SaturatedActions /> : null}
                   </div>
                 </div>
               )
