@@ -201,6 +201,23 @@ test("clés : live refusées sans feu vert, clés absentes ou mélangées refus�
   assert.equal(environmentOf({ apiKey: "", apiSecret: "" }, true), null);
 });
 
+test("préfixes réels du tableau de bord (sk_sandbox_ / ss_sandbox_) : sandbox, avec ou sans ALLOW_LIVE", () => {
+  const keys = { apiKey: "sk_sandbox_x", apiSecret: "ss_sandbox_y" };
+  assert.equal(environmentOf(keys, false), "sandbox");
+  assert.equal(environmentOf(keys, true), "sandbox");
+});
+
+test("préfixes réels : clés inversées, mélangées ou live refusées", () => {
+  const env = (apiKey: string, apiSecret: string, allow = false) => environmentOf({ apiKey, apiSecret }, allow);
+  assert.equal(env("ss_sandbox_y", "sk_sandbox_x"), null); // inversées
+  assert.equal(env("sk_sandbox_x", "sk_sandbox_x"), null); // deux fois la publique
+  assert.equal(env("pk_sandbox_x", "ss_sandbox_y"), null);
+  assert.equal(env("sk_sandbox_x", "ss_live_y", true), null);
+  assert.equal(env("sk_live_x", "ss_sandbox_y", true), null);
+  assert.equal(env("sk_live_x", "ss_live_y"), null);
+  assert.equal(env("pk_live_x", "sk_live_y"), null);
+});
+
 test("client GeniusPay : bons en-têtes, et aucune clé dans le message d'erreur", async () => {
   let seen: any;
   const client = geniusPayClient({ apiKey: "pk_sandbox_K", apiSecret: "sk_sandbox_S" }, (async (url: string, init: any) => {

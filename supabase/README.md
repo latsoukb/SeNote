@@ -16,7 +16,7 @@ Secrets, à saisir dans le tableau de bord (Edge Functions → Secrets), jamais 
 
 | Nom | Rôle |
 | --- | --- |
-| `GENIUSPAY_API_KEY`, `GENIUSPAY_API_SECRET` | clés `pk_sandbox_…` / `sk_sandbox_…` |
+| `GENIUSPAY_API_KEY`, `GENIUSPAY_API_SECRET` | clés sandbox : `sk_sandbox_…` (publique) / `ss_sandbox_…` (secrète) au tableau de bord |
 | `GENIUSPAY_WEBHOOK_SECRET` | `whsec_…`, donné à la création du webhook |
 | `GENIUSPAY_TEST_EMAILS` | en sandbox, seuls ces comptes peuvent payer (séparés par des virgules) |
 | `APP_URL` | adresse web de SeNote, pour le retour après paiement (facultatif) |

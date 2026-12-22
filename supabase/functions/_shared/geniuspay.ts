@@ -16,11 +16,17 @@ export interface Keys {
 }
 
 /**
+ * Paires de préfixes (clé publique, clé secrète) acceptées en sandbox. Le tableau de bord GeniusPay
+ * délivre `sk_sandbox_` / `ss_sandbox_` ; la doc annonce `pk_sandbox_` / `sk_sandbox_`.
+ */
+const SANDBOX_PREFIXES = [["sk_sandbox_", "ss_sandbox_"], ["pk_sandbox_", "sk_sandbox_"]];
+
+/**
  * Environnement des clés. Les clés live sont refusées tant que `allowLive` est faux ;
- * des clés absentes, mélangées ou inconnues sont refusées (null).
+ * des clés absentes, mélangées, inversées ou inconnues sont refusées (null).
  */
 export function environmentOf({ apiKey, apiSecret }: Keys, allowLive: boolean): Environment | null {
-  if (apiKey.startsWith("pk_sandbox_") && apiSecret.startsWith("sk_sandbox_")) return "sandbox";
+  if (SANDBOX_PREFIXES.some(([k, s]) => apiKey.startsWith(k) && apiSecret.startsWith(s))) return "sandbox";
   if (allowLive && apiKey.startsWith("pk_live_") && apiSecret.startsWith("sk_live_")) return "live";
   return null;
 }
