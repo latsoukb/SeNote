@@ -104,6 +104,7 @@ const EditorBars = ({
   onToggleSenia,
   splitOpen,
   onSplit,
+  focus = false,
 }) => {
   const addPageLongPress = useLongPress(onAddPageOptions);
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -150,6 +151,8 @@ const EditorBars = ({
           onClick={onToggleSenia}
         />
       ) : null}
+      {focus ? null : (
+      <>
       <Menu>
         <MenuTrigger asChild>
           <IconButton icon={Share} label="Partager" />
@@ -192,6 +195,8 @@ const EditorBars = ({
           </MenuItem>
         </MenuContent>
       </Menu>
+      </>
+      )}
     </div>
   );
 

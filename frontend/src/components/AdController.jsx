@@ -7,6 +7,7 @@ import { useEntitlement } from '../context/EntitlementContext';
 import { decideOpenAd, routeKind } from '../lib/ads/policy';
 import { loadLastActive, saveLastActive } from '../lib/ads/openTracker';
 import { showInterstitial } from '../lib/ads/admob';
+import { loadSession } from '../lib/exam/store';
 
 const TICK_MS = 500;
 const ACTIVE_BEAT_MS = 60_000;
@@ -58,7 +59,8 @@ const AdController = () => {
         now,
         shown: open.shown,
         route: live.current.route,
-        dialogOpen: Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]')),
+        // Jamais de pub pendant une épreuve.
+        dialogOpen: Boolean(loadSession() || document.querySelector('[role="dialog"], [role="alertdialog"]')),
       });
       if (action === 'wait') return undefined;
       open.done = true;

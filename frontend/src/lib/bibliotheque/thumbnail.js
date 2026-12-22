@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { documentUrl } from './catalogue';
+import { createStore } from '../idbStore';
 
 /**
  * Vignette de la première page d'un document de la Bibliothèque. Fabriquée quand la carte
@@ -41,29 +42,7 @@ const next = () => {
 };
 
 // IndexedDB et non localStorage : les vignettes ne doivent jamais prendre la place des cahiers.
-const STORE = 'vignettes';
-let dbPromise = null;
-const withStore = async (mode, action) => {
-  try {
-    if (!dbPromise) {
-      dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open('senote-vignettes', 1);
-        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-    const db = await dbPromise;
-    return await new Promise((resolve, reject) => {
-      const req = action(db.transaction(STORE, mode).objectStore(STORE));
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    dbPromise = null; // sans IndexedDB ou place pleine : la vignette sera refaite
-    return undefined;
-  }
-};
+const store = createStore('senote-vignettes-v2');
 
 const pending = new Map();
 const enqueue = (job) =>
@@ -77,12 +56,13 @@ export const loadThumbnail = (doc) => {
   if (!pending.has(key)) {
     pending.set(
       key,
-      withStore('readonly', (s) => s.get(key))
+      store
+        .get(key)
         .then(
           (cached) =>
             cached ||
             enqueue(() => render(doc)).then(async (url) => {
-              await withStore('readwrite', (s) => s.put(url, key));
+              await store.set(key, url);
               return url;
             })
         )

@@ -43,6 +43,8 @@ import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
 import SeniaLibraryView from '../components/senia/SeniaLibraryView';
 import BibliothequeView from '../components/bibliotheque/BibliothequeView';
+import PlanningView from '../components/planning/PlanningView';
+import ExamsView from '../components/exam/ExamsView';
 import { useSeniaEnabled } from '../lib/senia/access';
 import LibrarySidebar from '../components/library/LibrarySidebar';
 import SidebarDrawer from '../components/library/SidebarDrawer';
@@ -183,7 +185,9 @@ const Library = () => {
             ? 'friends'
             : viewParam === 'bibliotheque'
               ? 'bibliotheque'
-              : 'library';
+              : isPublicEdition() && (viewParam === 'planning' || viewParam === 'examens')
+                ? viewParam
+                : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
 
   const [itAdminOpen, setItAdminOpen] = useState(false);
@@ -217,6 +221,7 @@ const Library = () => {
     else if (target === 'senia') setSearchParams({ view: 'senia' }, { replace: true });
     else if (target === 'friends') setSearchParams({ view: 'friends' }, { replace: true });
     else if (target === 'bibliotheque') setSearchParams({ view: 'bibliotheque' }, { replace: true });
+    else if (target === 'planning' || target === 'examens') setSearchParams({ view: target }, { replace: true });
     else {
       setSearchParams({}, { replace: true });
       setSelectedFolder(target);
@@ -290,6 +295,10 @@ const Library = () => {
           ? <SeniaName />
         : view === 'bibliotheque'
           ? 'Bibliothèque'
+        : view === 'planning'
+          ? 'Emploi du temps'
+        : view === 'examens'
+          ? 'Examens'
         : view === 'friends'
           ? 'Amis'
         : view === 'trash'
@@ -320,6 +329,10 @@ const Library = () => {
             ? 'Messages, demandes d’amis et cahiers reçus'
           : view === 'bibliotheque'
             ? 'Fascicules, livres, devoirs et annales à télécharger dans tes cahiers'
+          : view === 'planning'
+            ? 'Tes cours et tes programmes, avec des rappels'
+          : view === 'examens'
+            ? 'Une épreuve en conditions réelles, puis la correction'
           : view === 'deadlines'
             ? deadlinePendingCount > 0
               ? `${plural(deadlinePendingCount, 'travail en cours', 'travaux en cours')}`
@@ -545,6 +558,7 @@ const Library = () => {
     showClass: school,
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines'),
     showSenia: seniaEnabled,
+    showStudy: isPublicEdition(),
     showFriends: friendsEnabled,
     friendsBadge,
     trashCount,
@@ -654,6 +668,8 @@ const Library = () => {
     if (view === 'senia') return <SeniaLibraryView />;
     if (view === 'friends') return <FriendsView />;
     if (view === 'bibliotheque') return <BibliothequeView />;
+    if (view === 'planning') return <PlanningView />;
+    if (view === 'examens') return <ExamsView />;
     return null;
   };
 

@@ -29,6 +29,8 @@ import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
 import AdController from './components/AdController';
+import ExamGuard from './components/exam/ExamGuard';
+import PlanningReminders from './components/planning/PlanningReminders';
 import { FriendsProvider } from './context/FriendsContext';
 import { CollabProvider } from './context/CollabContext';
 
@@ -50,6 +52,8 @@ function App() {
     <Router>
       {!native && isSchoolEdition() && <StudentNotifications />}
       {isPublicEdition() && native && <AdController />}
+      {isPublicEdition() && <ExamGuard />}
+      {isPublicEdition() && <PlanningReminders />}
       <Routes>
         <Route path="/" element={<Library />} />
         {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}

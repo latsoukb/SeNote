@@ -40,6 +40,9 @@ import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { notifyUndo } from '../lib/notify';
 import TextPromptDialog from '../components/ui/text-prompt-dialog';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
+import ExamBar from '../components/exam/ExamBar';
+import { useExamMode } from '../components/exam/useExamMode';
+import { clearSession } from '../lib/exam/store';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { flattenPages, getNotebookSections, locatePage } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
@@ -60,6 +63,9 @@ import { MIN_ZOOM, MAX_ZOOM, DEFAULT_WRITE_ZOOM } from '../components/NoteCanvas
 import { doubleTapTarget, minZoomFor } from '../lib/zoomRange';
 import { useDoubleTap } from '../lib/useMarginZoom';
 import { toast } from 'sonner';
+
+/** Sans document à côté : l'écran d'écriture seul (épreuve). */
+const Alone = ({ children }) => <div className="flex min-h-0 min-w-0 flex-1">{children}</div>;
 
 const NotebookEditor = () => {
   const { id } = useParams();
@@ -111,6 +117,8 @@ const NotebookEditor = () => {
   useEffect(() => () => hwAbort.current?.abort(), []);
   const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
+  // Épreuve : ni SeNia, ni document à côté, ni insertion, ni partage.
+  const { exam, finishing, finish: finishExam, abandon: abandonExam } = useExamMode(notebook);
   // Cahier partagé en lecture seule : même verrou, mais sans proposer Premium.
   const viewerOnly = Boolean(notebook?.collab?.role === 'viewer');
   const peopleHere = usePeopleHere(notebook?.collab ? notebook.id : null, authUser?.id);
@@ -142,7 +150,8 @@ const NotebookEditor = () => {
   const [seniaOpen, setSeniaOpen] = useState(false);
   const [splitPickerOpen, setSplitPickerOpen] = useState(false);
   const { reference: splitReference } = useSplit();
-  const seniaEnabled = useSeniaEnabled();
+  const seniaAccess = useSeniaEnabled();
+  const seniaEnabled = seniaAccess && !exam;
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [barsHeight, setBarsHeight] = useState(0);
   const barsRef = useRef(null);
@@ -346,13 +355,15 @@ const NotebookEditor = () => {
     },
   });
 
+  const Workspace = exam ? Alone : SplitLayout;
+
   if (!notebook) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <p className="text-slate-500 mb-4">Cahier introuvable</p>
           <Button asChild>
-            <Link to="/">Retour à la bibliothèque</Link>
+            <Link to="/" onClick={() => clearSession()}>Retour à la bibliothèque</Link>
           </Button>
         </div>
       </div>
@@ -360,7 +371,7 @@ const NotebookEditor = () => {
   }
 
   const renameNotebook = (title) => {
-    if (deny()) return;
+    if (exam || deny()) return;
     updateNotebook(notebook.id, { title });
   };
 
@@ -670,7 +681,7 @@ const NotebookEditor = () => {
       onSetThickness={(t, i, value) => updateThickness((st) => withFavoriteValue(st, t, i, value))}
       onAddInstrument={handleAddInstrument}
       instrumentsActive={instrumentsActive}
-      onInsert={isPublicEdition() && !locked ? () => setInsertOpen(true) : undefined}
+      onInsert={isPublicEdition() && !locked && !exam ? () => setInsertOpen(true) : undefined}
     />
   );
 
@@ -681,7 +692,11 @@ const NotebookEditor = () => {
       <div className="relative flex flex-1 min-h-0">
         {/* Barres translucides posées par-dessus la page (spec section 3). */}
         <div ref={barsRef} className="absolute inset-x-0 top-0 z-40">
-          <OpenNotebookTabBar activeId={id} alwaysShow />
+          {exam ? (
+            <ExamBar session={exam} busy={finishing} onFinish={finishExam} onExpire={finishExam} onAbandon={abandonExam} />
+          ) : (
+            <OpenNotebookTabBar activeId={id} alwaysShow />
+          )}
           <EditorBars
             title={notebook.title}
             onRename={renameNotebook}
@@ -710,10 +725,11 @@ const NotebookEditor = () => {
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}
+            focus={Boolean(exam)}
             seniaOpen={seniaOpen}
             onToggleSenia={seniaEnabled ? () => setSeniaOpen((v) => !v) : undefined}
-            splitOpen={Boolean(splitReference)}
-            onSplit={() => setSplitPickerOpen(true)}
+            splitOpen={Boolean(splitReference) && !exam}
+            onSplit={exam ? undefined : () => setSplitPickerOpen(true)}
           />
         </div>
 
@@ -741,7 +757,7 @@ const NotebookEditor = () => {
           onDelete={handleDeletePage}
         />
 
-        <SplitLayout topInset={barsHeight}>
+        <Workspace topInset={barsHeight}>
         <div ref={viewAreaRef} className="relative flex-1 flex flex-col min-w-0 min-h-0">
           {tabletView ? (
             // APK : une seule page en mémoire à la fois pour éviter les crashs WebView
@@ -760,7 +776,7 @@ const NotebookEditor = () => {
                   (isPdfPage(last) ? 'blank' : last?.template) || notebook.pageTemplate || 'blank'
                 );
               }}
-              tool={locked ? 'view' : tool}
+              tool={locked || finishing ? 'view' : tool}
               color={color}
               thickness={thickness}
               onPageUpdate={handlePageUpdate}
@@ -788,7 +804,7 @@ const NotebookEditor = () => {
               scrollDirection={settings.scrollDirection}
               autoAddPage={settings.autoAddPage && !locked}
               onAutoAddPage={handleAutoAddPage}
-              tool={locked ? 'view' : tool}
+              tool={locked || finishing ? 'view' : tool}
               color={color}
               thickness={thickness}
               onPageUpdate={handlePageUpdate}
@@ -804,7 +820,7 @@ const NotebookEditor = () => {
           )}
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
         </div>
-        </SplitLayout>
+        </Workspace>
       </div>
 
       <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} />

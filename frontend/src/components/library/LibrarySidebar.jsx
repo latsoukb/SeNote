@@ -2,6 +2,8 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   CalendarClock,
+  CalendarDays,
+  Timer,
   Copy,
   Folder,
   Inbox,
@@ -189,6 +191,7 @@ const LibrarySidebar = ({
   showClass,
   showDeadlines,
   showSenia,
+  showStudy,
   showFriends,
   friendsBadge,
   trashCount,
@@ -246,6 +249,12 @@ const LibrarySidebar = ({
           active={view === 'bibliotheque'}
           onClick={() => onNavigate('bibliotheque')}
         />
+        {showStudy ? (
+          <>
+            <SidebarRow icon={CalendarDays} label="Emploi du temps" active={view === 'planning'} onClick={() => onNavigate('planning')} />
+            <SidebarRow icon={Timer} label="Examens" active={view === 'examens'} onClick={() => onNavigate('examens')} />
+          </>
+        ) : null}
       </div>
 
       <GroupTitle>Mes cahiers</GroupTitle>
