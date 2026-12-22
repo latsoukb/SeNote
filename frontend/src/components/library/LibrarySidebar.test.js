@@ -9,7 +9,7 @@ jest.mock('../Logo', () => () => null);
 jest.mock('./LibraryCards', () => ({ formatRelativeDate: () => '' }));
 
 const render = (premium, props = {}) => {
-  useEntitlement.mockReturnValue({ premium });
+  useEntitlement.mockReturnValue({ premium, tier: premium ? 'yearly' : null });
   return renderToStaticMarkup(
     <LibrarySidebar view="all" folders={[]} onNavigate={() => {}} account={{ name: 'Awa Diop', email: 'awa@test.sn' }} {...props} />
   );

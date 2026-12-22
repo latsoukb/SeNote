@@ -2,6 +2,6 @@
   "name": "senote-supabase-tests",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test payments.test.ts" },
+  "scripts": { "test": "node --test payments.test.ts tiers.test.ts" },
   "devDependencies": { "@electric-sql/pglite": "^0.3.0" }
 }

@@ -115,7 +115,8 @@ begin
       v_base  := case when v_active then v_profile.premium_until else now() end;
       v_until := v_base + case v_pay.plan when 'monthly' then interval '1 month' else interval '1 year' end;
       update public.profiles
-         set plan = case when v_active then v_profile.plan else v_pay.plan end,
+         -- Une offre active n'est jamais rétrogradée ; passer du mensuel à l'annuel prend effet tout de suite.
+         set plan = case when v_active and v_profile.plan = 'yearly' then 'yearly' else v_pay.plan end,
              premium_until = v_until
        where id = v_pay.user_id;
     end if;

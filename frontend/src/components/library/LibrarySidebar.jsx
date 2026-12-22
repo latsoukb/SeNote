@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import {
   CalendarClock,
   Copy,
-  Crown,
   Folder,
   Inbox,
   Library as LibraryIcon,
@@ -25,6 +24,7 @@ import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } f
 import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
 import SyncStatus from '../SyncStatus';
+import CrownBadge from '../CrownBadge';
 import { useEntitlement } from '../../context/EntitlementContext';
 
 /** Ligne de la barre latérale : 44 px, pastille d'accent quand elle est active. */
@@ -80,7 +80,7 @@ const initials = (name = '') =>
 /** Bloc du compte (édition publique) : photo, nom du compte Google et mention Premium. */
 const AccountBlock = ({ name, email, avatarUrl }) => {
   const [broken, setBroken] = React.useState(false);
-  const { premium } = useEntitlement();
+  const { premium, tier } = useEntitlement();
   return (
     <div
       className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-1.5"
@@ -104,7 +104,7 @@ const AccountBlock = ({ name, email, avatarUrl }) => {
           <span className="min-w-0 truncate type-callout font-medium text-ui-label">{name}</span>
           {premium ? (
             <span className="inline-flex shrink-0 items-center gap-1 type-caption font-semibold text-ui-label">
-              <Crown size={12} aria-hidden="true" className="fill-current text-[#C9920E] dark:text-[#F2C14E]" />
+              <CrownBadge tier={tier} size={12} decorative />
               Premium
             </span>
           ) : null}

@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { friendlyError, formatMessageTime } from '../../lib/friends/logic';
 import IconButton from '../ui/icon-button';
 import FriendAvatar from './FriendAvatar';
+import CrownBadge from '../CrownBadge';
 import FriendMenu from './FriendActions';
 
 const GAP_MS = 10 * 60 * 1000;
@@ -14,7 +15,7 @@ const GAP_MS = 10 * 60 * 1000;
 /** Fil de discussion avec un ami : texte seulement. */
 const ChatThread = ({ person, onBack, showBack }) => {
   const { user } = useAuth();
-  const { threads, openThread, closeThread, send } = useFriends();
+  const { threads, tiers, openThread, closeThread, send } = useFriends();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const scroller = useRef(null);
@@ -56,7 +57,10 @@ const ChatThread = ({ person, onBack, showBack }) => {
       <header className="flex shrink-0 items-center gap-1 pb-2">
         {showBack ? <IconButton icon={ChevronLeft} label="Retour aux messages" onClick={onBack} /> : null}
         <FriendAvatar name={person.display_name} url={person.avatar_url} size={36} />
-        <h2 className="ml-2 min-w-0 flex-1 truncate type-headline">{person.display_name}</h2>
+        <h2 className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 type-headline">
+          <span className="min-w-0 truncate">{person.display_name}</span>
+          <CrownBadge tier={tiers[person.user_id]} />
+        </h2>
         <FriendMenu person={person} onGone={onBack} />
       </header>
 

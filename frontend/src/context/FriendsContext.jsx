@@ -16,6 +16,7 @@ const INERT = {
   incoming: [],
   outgoing: [],
   conversations: [],
+  tiers: {},
   inbox: [],
   unreadMessages: 0,
   pendingCount: 0,
@@ -42,6 +43,7 @@ const PublicFriendsProvider = ({ children }) => {
   const [rows, setRows] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [inbox, setInbox] = useState([]);
+  const [tiers, setTiers] = useState({});
   const [threads, setThreads] = useState({});
   const [ready, setReady] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
@@ -61,10 +63,12 @@ const PublicFriendsProvider = ({ children }) => {
   };
   const refreshFriends = useCallback(guard(async () => setRows(await api.listFriends())), []); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshConversations = useCallback(guard(async () => setConversations(await api.listConversations())), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Couronnes des amis : décoratives, leur absence (hors ligne, script SQL non exécuté) ne bloque rien.
+  const refreshTiers = useCallback(guard(async () => setTiers(Object.fromEntries((await api.listFriendTiers()).map((t) => [t.user_id, t.tier])))), []); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshInbox = useCallback(guard(async () => meRef.current && setInbox(await api.fetchInbox(meRef.current))), []); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshAll = useCallback(
-    () => Promise.all([refreshFriends(), refreshConversations(), refreshInbox()]),
-    [refreshFriends, refreshConversations, refreshInbox]
+    () => Promise.all([refreshFriends(), refreshConversations(), refreshInbox(), refreshTiers()]),
+    [refreshFriends, refreshConversations, refreshInbox, refreshTiers]
   );
 
   // Profil public (nom et photo du compte), puis première charge.
@@ -271,6 +275,7 @@ const PublicFriendsProvider = ({ children }) => {
       outgoing,
       people,
       conversations,
+      tiers,
       inbox,
       threads,
       unreadMessages,
@@ -292,7 +297,7 @@ const PublicFriendsProvider = ({ children }) => {
       setPhotoVisible,
       newCode,
     }),
-    [ready, myProfile, friends, incoming, outgoing, people, conversations, inbox, threads, unreadMessages, pendingCount,
+    [ready, myProfile, friends, incoming, outgoing, people, conversations, tiers, inbox, threads, unreadMessages, pendingCount,
       refreshAll, request, respond, remove, block, openThread, closeThread, send, openShare, sendTo, acceptShare,
       declineShare, setPhotoVisible, newCode]
   );

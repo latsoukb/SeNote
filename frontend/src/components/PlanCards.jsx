@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { PLANS, PREMIUM_BENEFITS } from '../lib/freemium';
+import CrownBadge from './CrownBadge';
 import Icon from './ui/icon';
 
 /**
@@ -32,15 +33,19 @@ const PlanCards = ({ selected, onChoose, disabled = false, className }) => (
               chosen && !plan.popular && 'shadow-[0_0_0_2px_hsl(var(--brand-500))]'
             )}
           >
-            <h3 className="type-headline">{plan.name}</h3>
+            <h3 className="flex items-center gap-2 type-headline">
+              <CrownBadge tier={plan.id} size={18} />
+              {plan.name}
+            </h3>
             <p className="mt-3 flex flex-wrap items-baseline gap-x-1.5">
               <span className="text-[2rem] font-bold leading-none tracking-[-0.02em] tabular-nums">{plan.price}</span>
               {plan.period.startsWith('/') ? <span className="type-callout text-ui-label-2">{plan.period}</span> : null}
             </p>
             <p className="mt-1.5 type-footnote text-ui-label-2">{plan.perMonth}</p>
+            {plan.extra !== plan.note ? <p className="type-footnote text-ui-label-2">{plan.extra}</p> : null}
 
             <ul className="my-5 flex-1 space-y-2.5" aria-label={`Avantages de l’offre ${plan.name}`}>
-              {[...PREMIUM_BENEFITS, plan.extra].map((b) => (
+              {PREMIUM_BENEFITS.map((b) => (
                 <li key={b} className="flex items-start gap-2.5 type-callout">
                   <Icon icon={Check} size="menu" className="mt-[3px] text-brand-600" />
                   <span>{b}</span>

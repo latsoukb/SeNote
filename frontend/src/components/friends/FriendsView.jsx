@@ -17,6 +17,7 @@ import ToggleSwitch from '../ui/toggle-switch';
 import AddFriendDialog from './AddFriendDialog';
 import ChatThread from './ChatThread';
 import FriendAvatar from './FriendAvatar';
+import CrownBadge from '../CrownBadge';
 import FriendMenu from './FriendActions';
 
 const Row = ({ onClick, children, label }) => (
@@ -60,7 +61,7 @@ const Segments = ({ value, onChange, items }) => (
 
 /* ── Messages ── */
 const Conversations = ({ onOpen, goFriends }) => {
-  const { conversations, people } = useFriends();
+  const { conversations, people, tiers } = useFriends();
   const rows = conversations.filter((c) => people.has(c.user_id));
   if (rows.length === 0) {
     return (
@@ -80,7 +81,10 @@ const Conversations = ({ onOpen, goFriends }) => {
               <FriendAvatar name={p.display_name} url={p.avatar_url} size={44} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className={cn('min-w-0 flex-1 truncate type-callout', c.unread ? 'font-semibold' : 'font-medium')}>{p.display_name}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <span className={cn('min-w-0 truncate type-callout', c.unread ? 'font-semibold' : 'font-medium')}>{p.display_name}</span>
+                    <CrownBadge tier={tiers[c.user_id]} />
+                  </span>
                   <span className="shrink-0 type-caption text-ui-label-3">{formatMessageTime(c.last_at)}</span>
                 </span>
                 <span className="flex items-center gap-2">
@@ -142,7 +146,7 @@ const MyCode = () => {
 };
 
 const Friends = ({ onChat }) => {
-  const { friends, incoming, outgoing, respond, remove } = useFriends();
+  const { friends, incoming, outgoing, respond, remove, tiers } = useFriends();
   const [adding, setAdding] = useState(false);
   const act = (fn) => fn().catch((e) => toast.error('Action impossible', { description: friendlyError(e) }));
   return (
@@ -198,7 +202,10 @@ const Friends = ({ onChat }) => {
                 <div className="min-w-0 flex-1">
                   <Row onClick={() => onChat(f)} label={`Écrire à ${f.display_name}`}>
                     <FriendAvatar name={f.display_name} url={f.avatar_url} size={44} />
-                    <span className="min-w-0 flex-1 truncate type-callout font-medium">{f.display_name}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span className="min-w-0 truncate type-callout font-medium">{f.display_name}</span>
+                      <CrownBadge tier={tiers[f.user_id]} />
+                    </span>
                     <Icon icon={MessageCircle} size="bar" className="text-ui-label-3" />
                   </Row>
                 </div>

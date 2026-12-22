@@ -33,6 +33,8 @@ export const reportUser = (userId, reason) => call('report_user', { p_user: user
 export const listBlocked = async () => (await call('list_blocked')) || [];
 
 export const listConversations = async () => (await call('list_conversations')) || [];
+/** Offre Premium de mes amis (et la mienne), pour les couronnes : [{ user_id, tier }]. */
+export const listFriendTiers = async () => (await call('friend_tiers')) || [];
 export const sendMessage = async (to, body) => first(await call('send_message', { p_to: to, p_body: body }));
 export const markRead = (from) => call('mark_read', { p_from: from });
 

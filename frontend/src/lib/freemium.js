@@ -8,7 +8,7 @@ export const FREE_NOTEBOOK_LIMIT = 3;
 
 /**
  * Offres, dans l'ordre d'affichage (gauche, centre, droite). `perMonth` : la ligne « par mois » des cartes ;
- * `extra` : ce qui distingue l'offre (1 500 × 12 = 18 000 FCFA : l'annuel économise 8 100, soit 45 %).
+ * `extra` : la précision sous le prix (1 500 × 12 = 18 000 FCFA : l'annuel économise 8 100, soit 45 %).
  */
 export const PLANS = [
   { id: 'monthly', name: 'Mensuel', price: '1 500 FCFA', period: '/ mois', perMonth: '1 500 FCFA par mois', extra: 'Sans prélèvement automatique' },
@@ -29,11 +29,17 @@ export const PLANS = [
     period: 'une seule fois',
     note: 'Payé une fois, pour toujours',
     perMonth: 'Une seule fois, sans abonnement',
-    extra: 'Payé une fois, pour toujours',
+    extra: 'Aucun renouvellement',
   },
 ];
 
-/** Avantages affichés sur les écrans Premium (uniquement des choses vraies et déjà livrées). */
+/** Couronne de chaque offre. */
+export const TIERS = {
+  monthly: { crown: 'bronze', label: 'Premium mensuel' },
+  yearly: { crown: 'argent', label: 'Premium annuel' },
+  lifetime: { crown: 'or', label: 'Premium à vie' },
+};
+/** Avantages, identiques sur les trois offres : seules la durée et la couronne changent. Uniquement du livré. */
 export const PREMIUM_BENEFITS = [
   'Cahiers en nombre illimité',
   'Plus aucune publicité',
@@ -50,6 +56,9 @@ export const isPremiumNow = (profile, now = Date.now()) => {
   }
   return false;
 };
+
+/** 'monthly' | 'yearly' | 'lifetime' pour un Premium actif, sinon null. */
+export const tierOf = (profile, now = Date.now()) => (isPremiumNow(profile, now) ? profile.plan : null);
 
 /**
  * Identifiants des cahiers verrouillés : tous ceux au-delà des 3 plus anciens

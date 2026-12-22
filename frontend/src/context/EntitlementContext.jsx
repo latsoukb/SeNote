@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { isPublicEdition } from '../lib/edition';
 import { supabase } from '../lib/supabase';
-import { isPremiumNow } from '../lib/freemium';
+import { tierOf } from '../lib/freemium';
 import { useAuth } from './AuthContext';
 import PremiumDialog from '../components/PremiumDialog';
 import { forgetPayment, isPaymentEnabled, pendingPayment, verifyPayment } from '../lib/payments';
@@ -12,6 +12,7 @@ const CACHE_KEY = 'senote-profile-v1';
 const UNLIMITED = {
   limited: false,
   premium: false,
+  tier: null,
   profileKnown: false,
   plan: 'free',
   premiumUntil: null,
@@ -106,11 +107,13 @@ const PublicEntitlementProvider = ({ children }) => {
     return () => document.removeEventListener('visibilitychange', resume);
   }, [userId, refresh]);
 
-  const premium = isPremiumNow(profile, now);
+  const tier = tierOf(profile, now);
+  const premium = Boolean(tier);
   const value = useMemo(
     () => ({
       limited: resolved && !premium,
       premium,
+      tier,
       // Le statut vient du cache ou du serveur, jamais d'un défaut : les pubs en dépendent.
       profileKnown: profile !== null,
       plan: profile?.plan || 'free',
@@ -119,7 +122,7 @@ const PublicEntitlementProvider = ({ children }) => {
       // Relit le statut sur le serveur (après un paiement confirmé).
       refresh,
     }),
-    [resolved, premium, profile, refresh]
+    [resolved, premium, tier, profile, refresh]
   );
 
   return (

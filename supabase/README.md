@@ -43,6 +43,12 @@ update public.profiles set plan = 'free', premium_until = null
 - Un événement rejoué ne fait rien. Échec, annulation, expiration et remboursement sont consignés dans
   `payments` (`provider_status`) ; un remboursement ne retire pas le Premium automatiquement.
 
+## Offres et couronnes
+
+Les trois offres donnent les mêmes avantages ; seules la durée et la couronne changent (bronze, argent, or).
+SQL à exécuter (ou rejouer) : `payments.sql` (passage mensuel → annuel), puis `premium-tiers.sql` (couronnes entre
+amis, après `friends.sql`).
+
 ## SeNia grand public (`functions/senia-chat`)
 
 ```bash
