@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { track } from '../lib/telemetry';
 import { Check, X } from 'lucide-react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -7,7 +7,10 @@ import IconButton from './ui/icon-button';
 import ActionButton from './ui/action-button';
 import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import PlanCards from './PlanCards';
-import { PAYMENT_PAGE_URL, openPaymentPage } from '../lib/payments';
+import PaymentStatus from './PaymentStatus';
+import { useAuth } from '../context/AuthContext';
+import { isNativeApp } from '../lib/platform';
+import { PAYMENT_PAGE_URL, isPaymentEnabled, openPaymentPage, startCheckout } from '../lib/payments';
 
 const MESSAGES = {
   limit: `La version gratuite de SeNote permet ${FREE_NOTEBOOK_LIMIT} cahiers. Passe à Premium pour en créer autant que tu veux.`,
@@ -17,11 +20,41 @@ const MESSAGES = {
   account: 'Tout SeNote, sans limite et sans publicité.',
 };
 
-/** Écran d'abonnement SeNote Premium. Le paiement (Wave) viendra plus tard. */
-const PremiumDialog = ({ reason, onClose }) => {
+/** Écran d'abonnement SeNote Premium. */
+const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
+  const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reference, setReference] = useState(null);
   useEffect(() => {
     if (reason) track('premium_viewed');
+    setBusy(false);
+    setError('');
+    setReference(null);
   }, [reason]);
+
+  // Sur Android, une page de paiement web configurée garde la priorité sur le paiement depuis l'app.
+  const inApp = isPaymentEnabled && !(PAYMENT_PAGE_URL && isNativeApp());
+  const choose = async (plan) => {
+    if (!inApp) {
+      openPaymentPage(plan);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const ref = await startCheckout(plan, user?.id);
+      if (isNativeApp()) {
+        setReference(ref);
+        setBusy(false);
+      }
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const available = inApp || Boolean(PAYMENT_PAGE_URL);
+
   return (
   <Dialog open={Boolean(reason)} onOpenChange={(open) => !open && onClose()}>
     <DialogContent className="max-w-4xl overflow-y-auto pt-8" hideClose>
@@ -32,15 +65,31 @@ const PremiumDialog = ({ reason, onClose }) => {
         <DialogTitle>SeNote Premium</DialogTitle>
         <DialogDescription>{MESSAGES[reason] || MESSAGES.account}</DialogDescription>
       </DialogHeader>
-      <PlanCards className="py-3" disabled={!PAYMENT_PAGE_URL} onChoose={(id) => openPaymentPage(id)} />
-      {!PAYMENT_PAGE_URL ? <p className="text-center type-footnote text-ui-label-2">Le paiement arrive bientôt.</p> : null}
+      {reference ? (
+        <PaymentStatus reference={reference} onConfirmed={onConfirmed} onClose={onClose} />
+      ) : (
+        <PlanCards className="py-3" disabled={!available || busy} onChoose={choose} />
+      )}
+      {!available ? <p className="text-center type-footnote text-ui-label-2">Le paiement arrive bientôt.</p> : null}
+      {busy ? (
+        <p role="status" className="text-center type-footnote text-ui-label-2">
+          Ouverture du paiement…
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-center type-footnote text-ui-destructive">
+          {error}
+        </p>
+      ) : null}
       <p className="flex items-start gap-2 type-footnote text-ui-label-2">
         <Icon icon={Check} size="menu" className="mt-0.5" />
         Si ton abonnement s’arrête, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.
       </p>
-      <ActionButton variant="plain" onClick={onClose}>
-        Plus tard
-      </ActionButton>
+      {!reference ? (
+        <ActionButton variant="plain" onClick={onClose}>
+          Plus tard
+        </ActionButton>
+      ) : null}
     </DialogContent>
   </Dialog>
   );

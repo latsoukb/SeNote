@@ -1,42 +1,64 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { track } from '../lib/telemetry';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
-import { toast } from 'sonner';
 import Logo from '../components/Logo';
 import ActionButton from '../components/ui/action-button';
 import Icon from '../components/ui/icon';
-import { cn } from '@/lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { useEntitlement } from '../context/EntitlementContext';
+import { isNativeApp } from '../lib/platform';
 import { PLANS } from '../lib/freemium';
 import PlanCards from '../components/PlanCards';
-import { PAYMENT_METHODS, isPaymentEnabled, startPayment } from '../lib/payments';
+import PaymentStatus from '../components/PaymentStatus';
+import { isPaymentEnabled, pendingPayment, startCheckout } from '../lib/payments';
 
 /**
- * Page de paiement web SeNote Premium (édition publique). La connexion Google est exigée
- * par l'AuthGate : c'est elle qui dit quel compte débloquer. Les boutons de paiement
- * restent désactivés tant que le fournisseur n'est pas branché.
+ * Page de paiement SeNote Premium (édition publique). La connexion Google est exigée
+ * par l'AuthGate : c'est elle qui dit quel compte débloquer. Au retour de GeniusPay
+ * (`?paiement=…`), l'état affiché est celui que le serveur confirme.
  */
 const PremiumPage = () => {
   const { user, signOut } = useAuth();
-  const { premium, plan: currentPlan, premiumUntil } = useEntitlement();
-  const [selected, setSelected] = useState('yearly');
+  const { premium, plan: currentPlan, premiumUntil, refresh } = useEntitlement();
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('plan');
+  const [selected, setSelected] = useState(PLANS.some((p) => p.id === wanted) ? wanted : 'yearly');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reference, setReference] = useState(() => params.get('paiement') || pendingPayment(user?.id));
   const payRef = useRef(null);
   useEffect(() => {
     track('premium_viewed');
   }, []);
+  // « Précédent » depuis la page de paiement peut restaurer cet écran tel quel.
+  useEffect(() => {
+    const restored = (e) => e.persisted && window.location.reload();
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
   const chosenPlan = PLANS.find((p) => p.id === selected) || PLANS[1];
+  const lifetime = currentPlan === 'lifetime';
 
-  const pay = async (method) => {
+  const pay = async () => {
     setBusy(true);
+    setError('');
     try {
-      await startPayment(selected, method);
+      const ref = await startCheckout(selected, user?.id);
+      // Sur le web la page est quittée : le bouton reste inactif jusque-là.
+      if (!isNativeApp()) return;
+      setReference(ref);
     } catch (e) {
-      toast.error('Paiement impossible', { description: e.message });
-      setBusy(false);
+      setError(e.message);
     }
+    setBusy(false);
+  };
+
+  // Fermer masque le suivi ; un paiement encore en attente reste revérifié en arrière-plan.
+  const closeStatus = () => {
+    setReference(null);
+    setBusy(false);
+    setParams({}, { replace: true });
   };
 
   const until = premiumUntil
@@ -72,10 +94,23 @@ const PremiumPage = () => {
           ) : null}
         </div>
 
+        {reference ? (
+          <div className="mx-auto mb-8 max-w-md">
+            <PaymentStatus
+              reference={reference}
+              abandoned={params.get('retour') === 'echec'}
+              onConfirmed={refresh}
+              onClose={closeStatus}
+            />
+          </div>
+        ) : null}
+
         <PlanCards
           selected={selected}
+          disabled={lifetime || busy}
           onChoose={(id) => {
             setSelected(id);
+            setError('');
             requestAnimationFrame(() =>
               payRef.current?.scrollIntoView({
                 behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -85,26 +120,29 @@ const PremiumPage = () => {
           }}
         />
 
-        <section ref={payRef} aria-label="Paiement" className="mx-auto mt-10 max-w-md scroll-mt-6">
-          <p className="mb-3 text-center type-callout text-ui-label-2">
-            Offre choisie : <span className="font-semibold text-ui-label">{chosenPlan.name}</span> · {chosenPlan.price}{' '}
-            {chosenPlan.period.startsWith('/') ? chosenPlan.period : ''}
-          </p>
-        <div className="space-y-2">
-          {PAYMENT_METHODS.map((m) => (
+        {!lifetime ? (
+          <section ref={payRef} aria-label="Paiement" className="mx-auto mt-10 max-w-md scroll-mt-6">
+            <p className="mb-3 text-center type-callout text-ui-label-2">
+              Offre choisie : <span className="font-semibold text-ui-label">{chosenPlan.name}</span> · {chosenPlan.price}{' '}
+              {chosenPlan.period.startsWith('/') ? chosenPlan.period : ''}
+            </p>
             <ActionButton
-              key={m.id}
               variant="primary"
               className="w-full flex-col !gap-0 py-2"
               disabled={!isPaymentEnabled || busy}
-              onClick={() => pay(m.id)}
+              aria-busy={busy}
+              onClick={pay}
             >
-              <span>{m.label}</span>
+              <span>{busy ? 'Ouverture du paiement…' : 'Payer avec Wave ou Orange Money'}</span>
               {!isPaymentEnabled ? <span className="type-caption font-normal opacity-80">Bientôt disponible</span> : null}
             </ActionButton>
-          ))}
-        </div>
-        </section>
+            {error ? (
+              <p role="alert" className="mt-3 text-center type-callout text-ui-destructive">
+                {error}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <p className="mx-auto mt-6 max-w-md text-center type-footnote text-ui-label-2">
           Si ton abonnement s’arrête, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.

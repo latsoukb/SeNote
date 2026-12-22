@@ -1,31 +1,84 @@
 import { supabase } from './supabase';
+import { isNativeApp } from './platform';
 
 /**
- * Paiement Premium. Le fournisseur (agrégateur Wave / Orange Money) n'est pas encore branché :
- * tant que REACT_APP_PAYMENT_PROVIDER est vide, les boutons de paiement restent désactivés.
+ * Paiement Premium par GeniusPay (Wave / Orange Money), édition publique uniquement.
+ * Tant que REACT_APP_PAYMENT_PROVIDER ne vaut pas `geniuspay`, les boutons restent désactivés.
+ * L'app n'envoie qu'un nom d'offre : le montant et l'activation sont décidés par le serveur.
  */
-export const PAYMENT_PROVIDER = process.env.REACT_APP_PAYMENT_PROVIDER || '';
-export const isPaymentEnabled = Boolean(PAYMENT_PROVIDER);
+export const isPaymentEnabled = process.env.REACT_APP_PAYMENT_PROVIDER === 'geniuspay';
 
-/** Adresse de la page de paiement web (ex. https://exemple.com/premium) ; vide = pas encore ouverte. */
+/** Page de paiement web ; renseignée, l'app Android l'ouvre au lieu de payer depuis l'app. */
 export const PAYMENT_PAGE_URL = process.env.REACT_APP_PAYMENT_PAGE_URL || '';
 
-export const PAYMENT_METHODS = [
-  { id: 'wave', label: 'Payer avec Wave' },
-  { id: 'orange_money', label: 'Payer avec Orange Money' },
-];
+const PENDING_KEY = 'senote-paiement-v1';
+/** La page de paiement GeniusPay expire au bout de 24 h. */
+const PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export const rememberPayment = (userId, reference) => {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ userId, reference, at: Date.now() }));
+  } catch {
+    /* non mémorisé : le webhook activera quand même le Premium */
+  }
+};
+
+export const pendingPayment = (userId, now = Date.now()) => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
+    return p && p.userId === userId && now - p.at < PENDING_MAX_AGE_MS ? p.reference : null;
+  } catch {
+    return null;
+  }
+};
+
+export const forgetPayment = () => {
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* rien à retirer */
+  }
+};
+
+const ERRORS = {
+  not_authenticated: 'Ta session a expiré. Reconnecte-toi puis réessaie.',
+  sandbox_only: 'Le paiement est en phase de test : ce compte n’y a pas encore accès.',
+  already_lifetime: 'Tu as déjà le Premium à vie : rien à payer.',
+  too_many: 'Trop de tentatives. Réessaie dans une heure.',
+};
+const DEFAULT_ERROR = 'Le paiement est indisponible pour le moment. Vérifie ta connexion et réessaie.';
+
+const invoke = async (name, body) => {
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (!error) return data;
+  const code = await error.context
+    ?.json?.()
+    .then((b) => b?.error)
+    .catch(() => null);
+  throw new Error(ERRORS[code] || DEFAULT_ERROR);
+};
 
 /**
- * Démarre un paiement : la fonction serveur `create-payment` (à écrire avec le fournisseur)
- * crée une ligne `pending` dans `payments` et renvoie l'adresse de paiement du fournisseur.
- * Contrat : POST { plan, method } -> { url }. Le compte débloqué est celui de la session.
+ * Crée le paiement côté serveur puis ouvre la page GeniusPay : même onglet sur le web,
+ * navigateur système sur Android (l'app reste ouverte derrière). Renvoie la référence.
  */
-export const startPayment = async (plan, method) => {
-  if (!isPaymentEnabled || !supabase) throw new Error('Paiement bientôt disponible');
-  const { data, error } = await supabase.functions.invoke('create-payment', { body: { plan, method } });
-  if (error || !data?.url) throw new Error(error?.message || 'Paiement indisponible');
-  window.location.assign(data.url);
+export const startCheckout = async (plan, userId) => {
+  if (!isPaymentEnabled || !supabase) throw new Error('Le paiement arrive bientôt.');
+  const native = isNativeApp();
+  const data = await invoke('create-payment', { plan, native });
+  if (!data?.url || !data?.reference) throw new Error(DEFAULT_ERROR);
+  rememberPayment(userId, data.reference);
+  if (native) {
+    const { Browser } = await import('@capacitor/browser');
+    await Browser.open({ url: data.url });
+  } else {
+    window.location.assign(data.url);
+  }
+  return data.reference;
 };
+
+/** État d'un paiement, confirmé par le serveur : confirmed | pending | failed | refunded | mismatch. */
+export const verifyPayment = async (reference) => (await invoke('verify-payment', { reference }))?.state;
 
 /** Ouvre la page de paiement : navigateur système sur mobile, nouvel onglet sur le web. */
 export const openPaymentPage = async (planId) => {
@@ -38,7 +91,6 @@ export const openPaymentPage = async (planId) => {
   } catch {
     /* adresse relative ou invalide : utilisée telle quelle */
   }
-  const { isNativeApp } = await import('./platform');
   if (isNativeApp()) {
     const { Browser } = await import('@capacitor/browser');
     await Browser.open({ url: target });

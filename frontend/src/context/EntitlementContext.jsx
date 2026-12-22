@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { isPremiumNow } from '../lib/freemium';
 import { useAuth } from './AuthContext';
 import PremiumDialog from '../components/PremiumDialog';
+import { forgetPayment, isPaymentEnabled, pendingPayment, verifyPayment } from '../lib/payments';
 
 const CACHE_KEY = 'senote-profile-v1';
 
@@ -86,6 +87,25 @@ const PublicEntitlementProvider = ({ children }) => {
     };
   }, [refresh]);
 
+  // Paiement resté en attente (app fermée avant la confirmation) : revérifié à l'ouverture et au retour.
+  useEffect(() => {
+    if (!isPaymentEnabled || !supabase || !userId) return undefined;
+    const resume = async () => {
+      const reference = document.visibilityState === 'visible' && pendingPayment(userId);
+      if (!reference) return;
+      try {
+        const state = await verifyPayment(reference);
+        if (state === 'confirmed' || state === 'failed' || state === 'refunded') forgetPayment();
+        if (state === 'confirmed') refresh();
+      } catch {
+        /* hors ligne : nouvel essai au prochain retour */
+      }
+    };
+    resume();
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [userId, refresh]);
+
   const premium = isPremiumNow(profile, now);
   const value = useMemo(
     () => ({
@@ -96,14 +116,16 @@ const PublicEntitlementProvider = ({ children }) => {
       plan: profile?.plan || 'free',
       premiumUntil: profile?.premium_until || null,
       openPremium: (reason = 'limit') => setDialog(reason),
+      // Relit le statut sur le serveur (après un paiement confirmé).
+      refresh,
     }),
-    [resolved, premium, profile]
+    [resolved, premium, profile, refresh]
   );
 
   return (
     <EntitlementContext.Provider value={value}>
       {children}
-      <PremiumDialog reason={dialog} onClose={() => setDialog(null)} />
+      <PremiumDialog reason={dialog} onClose={() => setDialog(null)} onConfirmed={refresh} />
     </EntitlementContext.Provider>
   );
 };

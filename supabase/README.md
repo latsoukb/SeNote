@@ -2,31 +2,46 @@
 
 Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table `profiles` existe déjà avec l'ancienne colonne `plan_expires_at`), puis `profiles.sql`, puis `payments.sql`, puis `senia.sql`. Tous sont rejouables.
 
-## Webhook de paiement (`functions/webhook-paiement`)
+## Paiement GeniusPay (`create-payment`, `verify-payment`, `webhook-paiement`)
+
+SQL : `payments.sql` puis `geniuspay.sql`. Doc fournisseur : https://v4.geniuspay.ci/doc
 
 ```bash
-supabase functions deploy webhook-paiement --no-verify-jwt
-supabase secrets set PAYMENT_PROVIDER=generic PAYMENT_WEBHOOK_SECRET=<secret-du-fournisseur>
+supabase functions deploy create-payment
+supabase functions deploy verify-payment
+supabase functions deploy webhook-paiement --no-verify-jwt   # la signature fait foi
 ```
 
-`SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont fournies automatiquement aux fonctions : ne jamais
-les copier dans le code ni dans l'app. URL à donner au fournisseur :
-`https://<projet>.supabase.co/functions/v1/webhook-paiement`.
+Secrets, à saisir dans le tableau de bord (Edge Functions → Secrets), jamais dans le code :
 
-Brancher un fournisseur (221 Pay, PayDunya, Wave direct) : remplir son entrée dans
-`functions/webhook-paiement/adapter.ts` (signature + format), puis `PAYMENT_PROVIDER=<nom>`.
-Tant qu'elle n'est pas remplie, l'entrée refuse tout (401).
+| Nom | Rôle |
+| --- | --- |
+| `GENIUSPAY_API_KEY`, `GENIUSPAY_API_SECRET` | clés `pk_sandbox_…` / `sk_sandbox_…` |
+| `GENIUSPAY_WEBHOOK_SECRET` | `whsec_…`, donné à la création du webhook |
+| `GENIUSPAY_TEST_EMAILS` | en sandbox, seuls ces comptes peuvent payer (séparés par des virgules) |
+| `APP_URL` | adresse web de SeNote, pour le retour après paiement (facultatif) |
+| `GENIUSPAY_ALLOW_LIVE` | `true` seulement au passage en production ; sans lui les clés live sont refusées |
 
-Tests : `node --test supabase/functions/webhook-paiement/core.test.ts`.
+Webhook : `https://<projet>.supabase.co/functions/v1/webhook-paiement`, événements `payment.success`,
+`payment.failed`, `payment.cancelled`, `payment.expired`, `payment.refunded`.
 
-## Règles appliquées par `apply_payment_event`
+Tests : `cd supabase/tests && npm install && npm test`.
 
+Avant le live, retirer le Premium obtenu en sandbox (paiements `environment = 'sandbox'`) :
+
+```sql
+update public.profiles set plan = 'free', premium_until = null
+ where id in (select user_id from public.payments where environment = 'sandbox' and status <> 'pending');
+```
+
+## Règles appliquées
+
+- Montant décidé par le serveur selon le plan ; l'app n'envoie qu'un nom d'offre.
+- Premium seulement si GeniusPay, interrogé par le serveur, répond `completed` au bon montant.
 - Mensuel / annuel : +1 mois / +1 an à partir de la fin actuelle si l'abonnement est encore actif, sinon à partir de maintenant.
-- À vie : `plan = lifetime`. Un compte à vie n'est jamais rétrogradé ni prolongé.
-- Le montant reçu doit égaler celui de la ligne `payments` (donc le tarif du plan).
-- Un événement rejoué ne fait rien. Un remboursement est consigné (`refunded`) sans retirer le Premium.
-- Les lignes `payments` sont créées en `pending` par la future fonction `create-payment` (avec la `reference`
-  envoyée au fournisseur) ; l'app attend le contrat `POST { plan, method } -> { url }` (voir `src/lib/payments.js`).
+- À vie : `plan = lifetime`, sans expiration, jamais rétrogradé.
+- Un événement rejoué ne fait rien. Échec, annulation, expiration et remboursement sont consignés dans
+  `payments` (`provider_status`) ; un remboursement ne retire pas le Premium automatiquement.
 
 ## SeNia grand public (`functions/senia-chat`)
 

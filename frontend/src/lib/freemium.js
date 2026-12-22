@@ -11,7 +11,7 @@ export const FREE_NOTEBOOK_LIMIT = 3;
  * `extra` : ce qui distingue l'offre (1 500 × 12 = 18 000 FCFA : l'annuel économise 8 100, soit 45 %).
  */
 export const PLANS = [
-  { id: 'monthly', name: 'Mensuel', price: '1 500 FCFA', period: '/ mois', perMonth: '1 500 FCFA par mois', extra: 'Renouvelé chaque mois' },
+  { id: 'monthly', name: 'Mensuel', price: '1 500 FCFA', period: '/ mois', perMonth: '1 500 FCFA par mois', extra: 'Sans prélèvement automatique' },
   {
     id: 'yearly',
     name: 'Annuel',

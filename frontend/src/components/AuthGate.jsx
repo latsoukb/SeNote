@@ -51,12 +51,31 @@ const LoginScreen = () => {
 };
 
 /**
+ * Retour de paiement lancé depuis l'app Android : cette page s'ouvre dans le navigateur,
+ * qui n'est pas forcément connecté. Rien n'y est activé : l'app vérifie elle-même.
+ */
+const isPaymentReturnForApp = () => {
+  const params = new URLSearchParams(window.location.search);
+  return params.has('paiement') && params.get('app') === '1';
+};
+
+const ReturnToApp = () => (
+  <Screen>
+    <h1 className="type-title">Retourne dans SeNote</h1>
+    <p className="mt-1 type-callout text-ui-label-2">
+      Ferme cette page pour revenir dans l’application : ton paiement y sera vérifié.
+    </p>
+  </Screen>
+);
+
+/**
  * Porte de connexion de l'édition publique. En édition école : transparente,
  * aucun écran de connexion.
  */
 const AuthGate = ({ children }) => {
   const { ready, user } = useAuth();
   if (!isPublicEdition()) return children;
+  if (isPaymentReturnForApp()) return <ReturnToApp />;
   if (!isSupabaseConfigured) {
     return (
       <Screen>

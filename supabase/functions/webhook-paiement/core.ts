@@ -1,47 +1,28 @@
-// Logique du webhook, sans dépendance à Deno ni à Supabase : testable avec `node --test`.
+// Webhook GeniusPay, sans dépendance à Deno ni à Supabase : testable avec `node --test`.
+//
+// Signature (doc GeniusPay) : HMAC-SHA256(timestamp + "." + corps JSON, secret), en hexadécimal,
+// dans X-Webhook-Signature ; l'horodatage dans X-Webhook-Timestamp, toléré à 5 minutes près.
+// Le contenu signé ne sert qu'à retrouver NOTRE ligne : le statut est relu chez GeniusPay.
+import { reconcile } from "../_shared/reconcile.ts";
+import type { PaymentRow, ReconcileDeps } from "../_shared/reconcile.ts";
 
-/** Événement de paiement normalisé, quel que soit le fournisseur. */
-export interface PaymentEvent {
-  /** Notre référence (colonne payments.reference), renvoyée par le fournisseur. */
-  ourReference: string;
-  /** Référence de la transaction chez le fournisseur. */
-  providerRef: string;
-  status: "succeeded" | "failed" | "refunded";
-  amountXof: number;
-  currency: string;
-}
+export const TOLERANCE_SECONDS = 300;
 
-/** Ce qu'un fournisseur doit fournir : le SEUL endroit à adapter (voir adapter.ts). */
-export interface ProviderAdapter {
-  /** Vrai seulement si la requête vient bien du fournisseur. En cas de doute : false. */
-  verifySignature(headers: Headers, rawBody: string, secret: string): Promise<boolean>;
-  /** Transforme le corps du fournisseur en événement normalisé ; null si non pertinent. */
-  parseEvent(body: unknown): PaymentEvent | null;
-}
-
-export type ApplyResult =
-  | "applied" | "already_applied" | "refund_recorded" | "failed_recorded"
-  | "ignored" | "unknown_reference" | "amount_mismatch";
-
-export interface Deps {
-  adapter: ProviderAdapter;
-  providerName: string;
+export interface Deps extends ReconcileDeps {
   secret: string;
-  /** Appelle public.apply_payment_event (service_role). Lève une erreur si la base échoue. */
-  apply(e: PaymentEvent & { provider: string }): Promise<ApplyResult>;
-  log(message: string): void;
+  findPayment(column: "reference" | "provider_ref", value: string): Promise<PaymentRow | null>;
+  /** Heure actuelle en secondes (remplaçable dans les tests). */
+  now?: () => number;
 }
 
 const encoder = new TextEncoder();
-
-export const toHex = (buf: ArrayBuffer): string =>
-  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
   );
-  return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
+  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Comparaison en temps constant (évite de révéler la signature par le temps de réponse). */
@@ -57,48 +38,74 @@ export function timingSafeEqual(a: string, b: string): boolean {
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const asRecord = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+
 /**
- * Flux commun : méthode → signature → événement → base.
- * 401 signature fausse · 400 corps illisible · 500 erreur base (le fournisseur réessaiera) ·
- * 200 pour tout le reste (y compris référence inconnue ou montant faux : réessayer n'y changerait rien).
+ * 401 signature fausse ou horodatage périmé · 400 corps illisible · 500 base ou GeniusPay
+ * injoignable (à réessayer) · 200 pour tout le reste (réessayer n'y changerait rien).
  */
 export async function handleWebhook(req: Request, deps: Deps): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   const raw = await req.text();
-  let valid = false;
-  try {
-    valid = await deps.adapter.verifySignature(req.headers, raw, deps.secret);
-  } catch {
-    valid = false;
-  }
-  if (!valid) {
+  const timestamp = req.headers.get("x-webhook-timestamp") ?? "";
+  const received = (req.headers.get("x-webhook-signature") ?? "").replace(/^sha256=/i, "").trim().toLowerCase();
+  if (!deps.secret || !received || !/^\d+$/.test(timestamp) ||
+    !timingSafeEqual(received, await hmacSha256Hex(deps.secret, `${timestamp}.${raw}`))) {
     deps.log("signature invalide");
     return json(401, { error: "invalid_signature" });
   }
+  const now = deps.now?.() ?? Math.floor(Date.now() / 1000);
+  if (Math.abs(now - Number(timestamp)) > TOLERANCE_SECONDS) {
+    deps.log("horodatage hors tolérance");
+    return json(401, { error: "stale_timestamp" });
+  }
 
-  let event: PaymentEvent | null;
+  let body: Record<string, unknown>;
   try {
-    event = deps.adapter.parseEvent(JSON.parse(raw));
+    body = asRecord(JSON.parse(raw));
   } catch {
     return json(400, { error: "invalid_body" });
   }
-  if (!event) return json(200, { result: "ignored" });
 
-  if (
-    event.currency !== "XOF" || !Number.isInteger(event.amountXof) ||
-    !event.ourReference || !event.providerRef
-  ) {
-    deps.log("événement incomplet ou hors XOF");
-    return json(200, { result: "ignored" });
+  const event = String(body.event ?? req.headers.get("x-webhook-event") ?? "");
+  if (!event.startsWith("payment.")) return json(200, { result: "ignored" });
+
+  // La signature couvre le corps : l'environnement lu est celui du corps, sinon de l'en-tête.
+  const environment = String(body.environment ?? req.headers.get("x-webhook-environment") ?? "");
+  if (environment !== deps.environment) {
+    deps.log(`événement « ${environment} » ignoré : fonction en ${deps.environment}`);
+    return json(200, { result: "wrong_environment" });
   }
 
+  const data = asRecord(body.data);
+  const meta = asRecord(data.metadata);
+  const ourRef = String(meta.reference ?? "");
+  const providerRef = String(data.reference ?? "");
+
   try {
-    const result = await deps.apply({ ...event, provider: deps.providerName });
-    deps.log(`ref=${event.ourReference} status=${event.status} -> ${result}`);
-    return json(200, { result });
+    const row = ourRef
+      ? await deps.findPayment("reference", ourRef)
+      : providerRef
+      ? await deps.findPayment("provider_ref", providerRef)
+      : null;
+    if (!row) {
+      deps.log("paiement inconnu");
+      return json(200, { result: "unknown_reference" });
+    }
+    if (
+      (data.amount !== undefined && Number(data.amount) !== row.amount_xof) ||
+      (data.currency !== undefined && data.currency !== "XOF") ||
+      (meta.plan !== undefined && meta.plan !== row.plan) ||
+      (meta.user_id !== undefined && row.user_id !== null && meta.user_id !== row.user_id)
+    ) {
+      deps.log(`ref=${row.reference} montant, plan ou compte différent : ignoré`);
+      return json(200, { result: "mismatch" });
+    }
+    return json(200, { result: await reconcile(row, deps) });
   } catch (err) {
-    deps.log(`erreur base: ${err instanceof Error ? err.message : "inconnue"}`);
+    deps.log(`erreur : ${err instanceof Error ? err.message : "inconnue"}`);
     return json(500, { error: "server_error" });
   }
 }
