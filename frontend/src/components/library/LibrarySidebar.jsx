@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import {
   CalendarClock,
   Copy,
+  Crown,
   Folder,
   Inbox,
   Library as LibraryIcon,
@@ -102,7 +103,8 @@ const AccountBlock = ({ name, email, avatarUrl }) => {
         <span className="flex items-center gap-1.5">
           <span className="min-w-0 truncate type-callout font-medium text-ui-label">{name}</span>
           {premium ? (
-            <span className="shrink-0 rounded-full bg-brand-500/15 px-1.5 type-caption font-semibold text-brand-700 dark:bg-brand-400/20 dark:text-brand-200">
+            <span className="inline-flex shrink-0 items-center gap-1 type-caption font-semibold text-ui-label">
+              <Crown size={12} aria-hidden="true" className="fill-current text-[#C9920E] dark:text-[#F2C14E]" />
               Premium
             </span>
           ) : null}

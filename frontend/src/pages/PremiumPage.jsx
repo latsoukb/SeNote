@@ -11,6 +11,7 @@ import { isNativeApp } from '../lib/platform';
 import { PLANS } from '../lib/freemium';
 import PlanCards from '../components/PlanCards';
 import PaymentStatus from '../components/PaymentStatus';
+import PayMethodsLabel from '../components/PayMethodsLabel';
 import { isPaymentEnabled, pendingPayment, startCheckout } from '../lib/payments';
 
 /**
@@ -133,7 +134,7 @@ const PremiumPage = () => {
               aria-busy={busy}
               onClick={pay}
             >
-              <span>{busy ? 'Ouverture du paiement…' : 'Payer avec Wave ou Orange Money'}</span>
+              {busy ? <span>Ouverture du paiement…</span> : <PayMethodsLabel />}
               {!isPaymentEnabled ? <span className="type-caption font-normal opacity-80">Bientôt disponible</span> : null}
             </ActionButton>
             {error ? (

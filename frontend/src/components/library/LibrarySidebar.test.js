@@ -17,7 +17,9 @@ const render = (premium, props = {}) => {
 
 test('compte Premium : la mention apparaît à côté du nom', () => {
   const html = render(true);
-  expect(html).toContain('>Premium</span>');
+  expect(html).toContain('Premium</span>');
+  expect(html).toContain('lucide-crown');
+  expect(html).not.toContain('rounded-full bg-brand');
   expect(html).toContain('Compte de Awa Diop, Premium');
 });
 
