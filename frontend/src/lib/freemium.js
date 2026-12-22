@@ -20,7 +20,6 @@ export const PLANS = [
     note: 'Soit 825 FCFA par mois',
     perMonth: 'Soit 825 FCFA par mois',
     extra: 'Économie de 45 % sur l’année',
-    popular: true,
   },
   {
     id: 'lifetime',
