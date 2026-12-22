@@ -25,7 +25,7 @@ async function setup(environment: Environment = "sandbox") {
   const db = new PGlite();
   // Le strict nécessaire de Supabase : rôles, auth.users, auth.uid().
   await db.exec(`
-    create role anon; create role authenticated; create role service_role;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth;
     create table auth.users (id uuid primary key, email text);
     create function auth.uid() returns uuid language sql as
@@ -39,6 +39,11 @@ async function setup(environment: Environment = "sandbox") {
   await db.exec(`insert into auth.users values ('${ALICE}','alice@test.sn'), ('${BOB}','bob@test.sn')`);
 
   const one = async <T>(q: string, p: unknown[] = []) => (await db.query<T>(q, p)).rows[0] ?? null;
+  /** Requête faite par une fonction : avec les seuls droits de service_role. */
+  const srv = <T>(q: string, p: unknown[] = []) => db.transaction(async (tx) => {
+    await tx.exec("set local role service_role");
+    return (await tx.query<T>(q, p)).rows[0] ?? null;
+  });
   const gateway = new Map<string, GeniusPayment>();
   const sent: Record<string, unknown>[] = [];
   const logs: string[] = [];
@@ -52,27 +57,27 @@ async function setup(environment: Environment = "sandbox") {
     return structuredClone(p);
   };
   const findPayment = (column: "reference" | "provider_ref", value: string) =>
-    one<PaymentRow>(`select reference, user_id, plan, amount_xof, status, provider_ref
+    srv<PaymentRow>(`select reference, user_id, plan, amount_xof, status, provider_ref
                      from payments where provider = 'geniuspay' and ${column} = $1`, [value]);
   const apply = async (row: PaymentRow, status: string) =>
-    (await one<{ r: any }>(`select apply_payment_event($1,'geniuspay',$2,$3,$4) as r`,
+    (await srv<{ r: any }>(`select apply_payment_event($1,'geniuspay',$2,$3,$4) as r`,
       [row.reference, row.provider_ref, status, row.amount_xof]))!.r;
   const setProviderStatus = async (ref: string, s: string) => {
-    await db.query(`update payments set provider_status = $2 where reference = $1`, [ref, s]);
+    await srv(`update payments set provider_status = $2 where reference = $1`, [ref, s]);
   };
   const getUser = async (t: string) => USERS[t] ?? null;
 
   const createDeps: CreateDeps = {
     environment, appUrl: "https://senote.test/", testEmails: ["alice@test.sn", "bob@test.sn"], getUser, log,
-    isLifetime: async (id) => (await one<{ plan: string }>(`select plan from profiles where id=$1`, [id]))?.plan === "lifetime",
-    countRecentPending: async (id) => (await one<{ n: number }>(
+    isLifetime: async (id) => (await srv<{ plan: string }>(`select plan from profiles where id=$1`, [id]))?.plan === "lifetime",
+    countRecentPending: async (id) => (await srv<{ n: number }>(
       `select count(*)::int n from payments where user_id=$1 and status='pending' and created_at > now() - interval '1 hour'`, [id]))!.n,
-    insertPayment: async (r) => (await one<{ reference: string }>(
+    insertPayment: async (r) => (await srv<{ reference: string }>(
       `insert into payments (user_id,user_email,plan,amount_xof,environment,provider)
        values ($1,$2,$3,$4,$5,'geniuspay') returning reference`,
       [r.user_id, r.user_email, r.plan, r.amount_xof, r.environment]))!.reference,
-    setProviderRef: async (ref, p) => { await db.query(`update payments set provider_ref=$2 where reference=$1`, [ref, p]); },
-    markFailed: async (ref) => { await db.query(`update payments set status='failed' where reference=$1 and status='pending'`, [ref]); },
+    setProviderRef: async (ref, p) => { await srv(`update payments set provider_ref=$2 where reference=$1`, [ref, p]); },
+    markFailed: async (ref) => { await srv(`update payments set status='failed' where reference=$1 and status='pending'`, [ref]); },
     createPayment: async (body) => {
       if (state.down) throw new Error("GeniusPay 503");
       sent.push(body);
@@ -335,6 +340,22 @@ test("mauvais environnement : un événement live est ignoré en sandbox", async
   await isFree(t);
 });
 
+test("notification sans environnement (comme le vrai GeniusPay) : vérifiée chez GeniusPay puis appliquée", async () => {
+  const t = await setup();
+  const ref = await t.buy("monthly");
+  await t.settle(ref, { status: "completed" });
+  assert.equal((await t.hook(ref, { environment: "" })).body.result, "confirmed");
+  assert.equal((await t.profile())!.plan, "monthly");
+});
+
+test("sans environnement dans la notification, une transaction d'un autre environnement reste refusée", async () => {
+  const t = await setup("live");
+  const ref = await t.buy("lifetime");
+  await t.settle(ref, { status: "completed", environment: "sandbox" });
+  assert.equal((await t.hook(ref, { environment: "" })).body.result, "mismatch");
+  await isFree(t);
+});
+
 test("un paiement sandbox ne vaut rien une fois la fonction en live", async () => {
   const t = await setup("live");
   const ref = await t.buy("lifetime");
@@ -469,6 +490,15 @@ test("vérification : non connecté, autre compte ou référence farfelue", asyn
   assert.equal((await t.verify(ref, "jeton-bob")).status, 404);
   assert.equal((await t.verify("' or 1=1")).status, 400);
   await isFree(t);
+});
+
+test("rôle serveur : lit les profils, mais ne peut ni les modifier ni effacer un paiement", async () => {
+  const t = await setup();
+  await t.db.exec(`set role service_role`);
+  await t.db.query(`select plan from profiles`);
+  for (const q of [`update profiles set plan='lifetime'`, `delete from payments`]) {
+    await assert.rejects(t.db.query(q), /permission denied/, q);
+  }
 });
 
 test("RLS : un compte lit ses paiements seulement, et ne peut rien écrire", async () => {

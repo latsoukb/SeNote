@@ -72,10 +72,11 @@ export async function handleWebhook(req: Request, deps: Deps): Promise<Response>
   const event = String(body.event ?? req.headers.get("x-webhook-event") ?? "");
   if (!event.startsWith("payment.")) return json(200, { result: "ignored" });
 
-  // La signature couvre le corps : l'environnement lu est celui du corps, sinon de l'en-tête.
-  const environment = String(body.environment ?? req.headers.get("x-webhook-environment") ?? "");
-  if (environment !== deps.environment) {
-    deps.log(`événement « ${environment} » ignoré : fonction en ${deps.environment}`);
+  // GeniusPay n'envoie pas toujours l'environnement (vu en sandbox, contrairement à la doc). Absent,
+  // on continue : `reconcile` le vérifie de toute façon sur la transaction relue chez GeniusPay.
+  const environment = String(body.environment || req.headers.get("x-webhook-environment") || "");
+  if (environment && environment !== deps.environment) {
+    deps.log(`${event} « ${environment} » ignoré : fonction en ${deps.environment}`);
     return json(200, { result: "wrong_environment" });
   }
 
@@ -103,6 +104,7 @@ export async function handleWebhook(req: Request, deps: Deps): Promise<Response>
       deps.log(`ref=${row.reference} montant, plan ou compte différent : ignoré`);
       return json(200, { result: "mismatch" });
     }
+    deps.log(`${event} reçu pour ref=${row.reference}`);
     return json(200, { result: await reconcile(row, deps) });
   } catch (err) {
     deps.log(`erreur : ${err instanceof Error ? err.message : "inconnue"}`);

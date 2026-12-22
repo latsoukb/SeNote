@@ -24,6 +24,7 @@ import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } f
 import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
 import SyncStatus from '../SyncStatus';
+import { useEntitlement } from '../../context/EntitlementContext';
 
 /** Ligne de la barre latérale : 44 px, pastille d'accent quand elle est active. */
 const SidebarRow = React.forwardRef(
@@ -75,11 +76,15 @@ const initials = (name = '') =>
     .map((w) => w[0]?.toUpperCase())
     .join('') || '?';
 
-/** Bloc du compte (édition publique) : photo et nom du compte Google. */
+/** Bloc du compte (édition publique) : photo, nom du compte Google et mention Premium. */
 const AccountBlock = ({ name, email, avatarUrl }) => {
   const [broken, setBroken] = React.useState(false);
+  const { premium } = useEntitlement();
   return (
-    <div className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-1.5" aria-label={`Compte de ${name}`}>
+    <div
+      className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-1.5"
+      aria-label={`Compte de ${name}${premium ? ', Premium' : ''}`}
+    >
       {avatarUrl && !broken ? (
         <img
           src={avatarUrl}
@@ -94,7 +99,14 @@ const AccountBlock = ({ name, email, avatarUrl }) => {
         </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate type-callout font-medium text-ui-label">{name}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="min-w-0 truncate type-callout font-medium text-ui-label">{name}</span>
+          {premium ? (
+            <span className="shrink-0 rounded-full bg-brand-500/15 px-1.5 type-caption font-semibold text-brand-700 dark:bg-brand-400/20 dark:text-brand-200">
+              Premium
+            </span>
+          ) : null}
+        </span>
         {email && email !== name ? (
           <span className="block truncate type-caption text-ui-label-2">{email}</span>
         ) : null}
