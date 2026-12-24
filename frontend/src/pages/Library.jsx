@@ -49,6 +49,7 @@ import ExamsView from '../components/exam/ExamsView';
 import { useSeniaEnabled } from '../lib/senia/access';
 import LibrarySidebar from '../components/library/LibrarySidebar';
 import SidebarDrawer from '../components/library/SidebarDrawer';
+import DrivePrompt from '../components/drive/DrivePrompt';
 import SelectionBar from '../components/library/SelectionBar';
 import NewNotebookSheet from '../components/library/NewNotebookSheet';
 import TrashView from '../components/library/TrashView';
@@ -687,6 +688,7 @@ const Library = () => {
         className="hidden"
         onChange={handlePdfImport}
       />
+      {isPublicEdition() ? <DrivePrompt /> : null}
       {isPublicEdition() ? (
         <input ref={senoteInputRef} type="file" accept=".senote,application/zip" className="hidden" onChange={handleSenoteImport} />
       ) : null}

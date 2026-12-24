@@ -8,4 +8,7 @@ test('états de synchronisation lisibles', () => {
   expect(syncLabel({ status: 'offline', pending: 1, lastSyncAt: now }, now).detail).toMatch(/1 modification sera envoyée/);
   expect(syncLabel({ status: 'error', pending: 0, lastSyncAt: 0 }, now).tone).toBe('error');
   expect(relativeTime(now - 10_000, now)).toBe('à l’instant');
+  expect(syncLabel({ status: 'disconnected', pending: 4 }, now).title).toBe('Drive non connecté');
+  expect(syncLabel({ status: 'error', error: 'quota', pending: 1 }, now).title).toBe('Drive plein');
+  expect(syncLabel({ status: 'error', error: 'auth', pending: 1 }, now).title).toBe('Reconnecte Google Drive');
 });

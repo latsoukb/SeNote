@@ -26,6 +26,7 @@ import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } f
 import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
 import SyncStatus from '../SyncStatus';
+import DriveStorageBar from '../drive/DriveStorageBar';
 import CrownBadge from '../CrownBadge';
 import { useEntitlement } from '../../context/EntitlementContext';
 
@@ -285,6 +286,7 @@ const LibrarySidebar = ({
       {student ? <StudentBlock {...student} /> : account ? (
         <>
           <AccountBlock {...account} />
+          <DriveStorageBar />
           <SyncStatus />
         </>
       ) : null}

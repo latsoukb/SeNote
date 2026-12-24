@@ -98,18 +98,26 @@ Voix → texte pour les comptes Premium, via Groq Whisper (`whisper-large-v3-tur
 
 Le statut Premium est vérifié côté serveur (403 `premium_required` pour un compte gratuit) ; l'app ne fait que refléter cette décision. L'audio n'est jamais stocké. Limites : 10 Mo par fichier, 2 minutes par enregistrement, 3 pièces jointes, 30 000 caractères lus par document.
 
-## Synchronisation des cahiers (`notebooks.sql`)
+## Cahiers sur Google Drive (`google-drive-auth`)
 
-Édition publique seulement. Un utilisateur retrouve ses cahiers sur un autre appareil après connexion Google.
+Édition publique. Les cahiers, images et PDF vont sur le Google Drive de l'utilisateur ; Supabase garde le compte, Premium, les amis et la messagerie. **À faire avant de redéployer le site public**, sinon « Connecter Google Drive » répond « pas encore activée » et les cahiers restent sur chaque appareil.
 
-1. SQL Editor : exécuter `supabase/notebooks.sql` en entier (rejouable). Il crée les tables `notebooks` et `folders`, les fonctions d'écriture (`push_notebook`, `delete_notebook`, `push_folder`, `delete_folder`) et le stockage privé `senote-images` (images de pages et PDF d'origine).
-2. Rien à déployer : l'application parle directement à Supabase avec la session de l'utilisateur.
+1. Google Cloud (le même projet que la connexion Google) : activer **Google Drive API** ; écran de consentement : ajouter la portée `.../auth/drive.file` (non sensible, pas de vérification) et **publier l'application** (en mode « Test », Google coupe l'accès au bout de 7 jours).
+2. Client OAuth **Application Web** (celui de Supabase Auth convient) → URI de redirection autorisée : `https://yftgvqbqrflqcikmotcm.supabase.co/functions/v1/google-drive-auth`
+3. Secrets et déploiement :
+   ```bash
+   supabase secrets set GOOGLE_DRIVE_CLIENT_ID=… GOOGLE_DRIVE_CLIENT_SECRET=… --project-ref yftgvqbqrflqcikmotcm
+   supabase functions deploy google-drive-auth --no-verify-jwt --project-ref yftgvqbqrflqcikmotcm
+   ```
+   `DRIVE_RETURN_URLS` (facultatif) : adresses de retour autorisées, séparées par des virgules. Défaut : `senote://drive-callback,https://senote-20v.pages.dev/,http://localhost:3000/`.
+4. Vérifier : `curl "https://yftgvqbqrflqcikmotcm.supabase.co/functions/v1/google-drive-auth?config=1"` renvoie `clientId`.
+5. Plus tard, une fois les utilisateurs migrés : `notebooks-retrait.sql`.
 
-Sécurité : RLS activée et forcée, lecture de ses propres lignes seulement, **aucune écriture directe** (tout passe par les fonctions, qui utilisent `auth.uid()`). Plafonds : 300 cahiers et 100 dossiers par compte, 2,5 Mo par cahier, 50 Mo par image. Les images sont dans un dossier par utilisateur, protégé par les mêmes règles.
+## Ancienne synchronisation (`notebooks.sql`), lue pour la migration
 
-Conflits : chaque écriture porte la version vue par l'appareil ; si le serveur en a une autre, il répond `conflict` et n'écrit rien. L'application garde alors la version la plus récente comme cahier et conserve l'autre comme « copie en conflit ».
-Suppression définitive : le contenu est vidé, une trace reste pour que les autres appareils l'apprennent.
-Non synchronisées : les pages individuelles de la Corbeille (seuls les cahiers entiers le sont).
+L'application n'écrit plus dans ces tables : elle les lit pour copier les cahiers existants sur Drive.
+
+`notebooks.sql` (tables `notebooks`, `folders`, stockage `senote-images`) n'est à exécuter que (ou l’a déjà été sur le projet actuel). RLS activée et forcée : chacun ne lit que ses lignes. La Corbeille des pages n'a jamais été synchronisée.
 
 ## Amis, messagerie et partage (`friends.sql`)
 

@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { handleDriveAuth, type DriveDeps } from "../functions/google-drive-auth/core.ts";
+
+const URL_ = "https://x.supabase.co/functions/v1/google-drive-auth";
+const calls: URLSearchParams[] = [];
+let google: { status: number; body: Record<string, unknown> } = { status: 200, body: {} };
+const deps: DriveDeps = {
+  clientId: "id",
+  clientSecret: "secret",
+  redirectUri: URL_,
+  returnUrls: ["senote://drive-callback", "https://senote.example/"],
+  getUser: async (t) => (t === "ok" ? { id: "u1", email: "" } : null),
+  fetch: (async (_u: string, init: RequestInit) => {
+    calls.push(init.body as URLSearchParams);
+    return new Response(JSON.stringify(google.body), { status: google.status });
+  }) as typeof fetch,
+};
+const state = (r: string) => Buffer.from(JSON.stringify({ r, n: "n" })).toString("base64url");
+const get = (query: string, d = deps) => handleDriveAuth(new Request(`${URL_}?${query}`), d);
+const post = (body: unknown, token = "ok") =>
+  handleDriveAuth(new Request(URL_, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) }), deps);
+
+test("configuration : l'identifiant client est public, le secret jamais", async () => {
+  const res = await get("config=1");
+  assert.deepEqual(await res.json(), { clientId: "id", redirectUri: URL_ });
+  assert.equal((await get("config=1", { ...deps, clientSecret: "" })).status, 503);
+});
+
+test("retour de Google : vers une adresse autorisée seulement", async () => {
+  const ok = await get(`code=abc&state=${state("senote://drive-callback")}`);
+  assert.equal(ok.status, 302);
+  assert.match(ok.headers.get("location")!, /^senote:\/\/drive-callback\?drive_state=.+&drive_code=abc$/);
+  const refused = await get(`error=access_denied&state=${state("https://senote.example/")}`);
+  assert.match(refused.headers.get("location")!, /drive_error=access_denied/);
+  for (const bad of ["https://evil.example/", "https://senote.example/x", "https://senote.example.evil.com/", "senote://autre"]) {
+    assert.equal((await get(`code=abc&state=${state(bad)}`)).status, 400, bad);
+  }
+  assert.equal((await get("code=abc&state=%%%")).status, 400);
+});
+
+test("échange et renouvellement : session obligatoire, secret ajouté côté serveur", async () => {
+  assert.equal((await post({ action: "refresh", refreshToken: "r" }, "faux")).status, 401);
+  assert.equal((await post({ action: "autre" })).status, 400);
+  google = { status: 200, body: { access_token: "a", refresh_token: "r", expires_in: 3600, scope: "s", id_token: "caché" } };
+  const res = await post({ action: "exchange", code: "c", verifier: "v" });
+  assert.deepEqual(await res.json(), { access_token: "a", refresh_token: "r", expires_in: 3600, scope: "s" });
+  assert.equal(calls.at(-1)!.get("client_secret"), "secret");
+  assert.equal(calls.at(-1)!.get("redirect_uri"), URL_);
+  google = { status: 400, body: { error: "invalid_grant" } };
+  const gone = await post({ action: "refresh", refreshToken: "r" });
+  assert.deepEqual([gone.status, await gone.json()], [400, { error: "invalid_grant" }]);
+});

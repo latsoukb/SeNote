@@ -1,5 +1,6 @@
 /**
- * Moteur de synchronisation des cahiers (édition publique), sans dépendance à React ni à Supabase.
+ * Moteur de synchronisation des cahiers (édition publique), sans dépendance à React ni au stockage distant
+ * (Google Drive : `lib/drive/repo.js` ; ancien serveur, lu pour la migration : `lib/sync/api.js`).
  *
  * Principes :
  * - Hors ligne d'abord : l'application lit et écrit en local ; ce moteur rattrape quand le réseau est là.
@@ -15,7 +16,7 @@
 export const OVERLAP_MS = 60_000;
 const LIST_PAGE = 100;
 const FETCH_CHUNK = 5;
-/** Au-delà, le cahier n'est pas envoyé (le serveur refuse au-delà de 2,5 Mo). */
+/** Au-delà, le cahier n'est pas envoyé (limite par défaut, réglable par `maxNotebookJson`). */
 export const MAX_NOTEBOOK_JSON = 2_400_000;
 
 const EMPTY_STATE = () => ({
@@ -53,7 +54,7 @@ export const imageKeys = (nb) => {
   return [...keys];
 };
 
-/** Erreur du moteur : `kind` = network | auth | server | limit | too_large. */
+/** Erreur du moteur : `kind` = network | auth | quota | notfound | server | limit | too_large. */
 export class SyncError extends Error {
   constructor(kind, message) {
     super(message || kind);
@@ -61,7 +62,7 @@ export class SyncError extends Error {
   }
 }
 
-export const createSyncEngine = ({ api, workspace, store, images, now = Date.now, newId, emit = () => {} }) => {
+export const createSyncEngine = ({ api, workspace, store, images, now = Date.now, newId, emit = () => {}, maxNotebookJson = MAX_NOTEBOOK_JSON }) => {
   let state = { ...EMPTY_STATE(), ...(store.load() || {}) };
   state.cursor = { ...EMPTY_STATE().cursor, ...state.cursor };
   const seenFp = {}; // dossiers : dernière empreinte vue (non persistée)
@@ -247,7 +248,12 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
       if (part.length < LIST_PAGE) break;
     }
     const maxSeen = metas.reduce((m, r) => Math.max(m, r.server_ms || 0), state.cursor[kind] || 0);
-    const need = metas.filter((m) => state[kind][m.id]?.version !== m.version);
+    // Liste complète (Drive) : ce qui n'y est plus a été effacé à la main → on le renverra, sans rien supprimer ici.
+    if (api.complete) {
+      const present = new Set(metas.map((m) => m.id));
+      Object.keys(state[kind]).forEach((id) => !present.has(id) && !state[kind][id].deleted && delete state[kind][id]);
+    }
+    const need = metas.filter((m) => !m.frozen && state[kind][m.id]?.version !== m.version);
     const rows = need.filter((m) => m.deleted);
     const ids = need.filter((m) => !m.deleted).map((m) => m.id);
     for (let i = 0; i < ids.length; i += FETCH_CHUNK) {
@@ -281,7 +287,7 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
       if (state.notebooks[id]?.fp === fp) return;
       // eslint-disable-next-line no-unused-vars
       const { deletedAt, ...data } = snapshot;
-      if (JSON.stringify(data).length > MAX_NOTEBOOK_JSON) {
+      if (JSON.stringify(data).length > maxNotebookJson) {
         emit({ type: 'skipped', title: snapshot.title, reason: 'too_large' });
         return;
       }
@@ -351,6 +357,9 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
       deleted = [];
       await pullKind('notebooks'); // rapatriement immédiat
     }
+    // Les suppressions d'abord : elles libèrent de la place quand le stockage est plein.
+    for (const id of deleted) await removeRemote('notebooks', id);
+    for (const id of s.deletedFolders) await removeRemote('folders', id);
     for (const id of s.dirtyNotebooks) {
       try {
         await pushNotebook(id);
@@ -359,8 +368,12 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
         emit({ type: 'skipped', title: localNotebooks().get(id)?.nb?.title, reason: e.kind });
       }
     }
-    for (const id of deleted) await removeRemote('notebooks', id);
-    for (const id of s.deletedFolders) await removeRemote('folders', id);
+    // Images effacées à la main dans Drive : renvoyées depuis cet appareil.
+    if (images.remoteKeys) {
+      const remote = await images.remoteKeys();
+      Object.keys(state.uploaded).forEach((k) => !remote.has(k) && delete state.uploaded[k]);
+      for (const { nb } of localNotebooks().values()) await uploadImages(nb);
+    }
   };
 
   const downloadMissing = async () => {
@@ -375,13 +388,27 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
 
   /* ── Cycle ───────────────────────────────────────────────────────── */
 
+  /** Réception seule, sans rien envoyer (lecture de l'ancien serveur avant migration). */
+  const pull = async () => {
+    await pullKind('folders');
+    await pullKind('notebooks');
+    await downloadMissing();
+  };
+
   const cycle = async () => {
     status('syncing');
     try {
       await pullKind('folders');
       await pullKind('notebooks');
-      await pushAll();
+      let full = null;
+      try {
+        await pushAll();
+      } catch (e) {
+        if (!(e instanceof SyncError) || e.kind !== 'quota') throw e;
+        full = e; // Drive plein : on reçoit quand même
+      }
       await downloadMissing();
+      if (full) throw full;
       state.lastSyncAt = now();
       persist();
       status('idle');
@@ -410,6 +437,8 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
 
   return {
     run,
+    pull,
+    persist,
     scan,
     pending,
     getState: () => state,

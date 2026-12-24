@@ -13,7 +13,10 @@ export const relativeTime = (ms, now = Date.now()) => {
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 /** { title, detail, tone } pour un état { status, pending, lastSyncAt }. */
-export const syncLabel = ({ status, pending, lastSyncAt }, now = Date.now()) => {
+export const syncLabel = ({ status, pending, lastSyncAt, error }, now = Date.now()) => {
+  if (status === 'disconnected') return { title: 'Drive non connecté', detail: 'Touche pour connecter', tone: 'offline' };
+  if (status === 'error' && error === 'auth') return { title: 'Reconnecte Google Drive', detail: 'Tes cahiers restent sur cet appareil', tone: 'error' };
+  if (status === 'error' && error === 'quota') return { title: 'Drive plein', detail: 'Libère de la place : rien n’est perdu ici', tone: 'error' };
   if (status === 'syncing') return { title: 'Synchronisation…', tone: 'busy' };
   if (status === 'offline') {
     return {

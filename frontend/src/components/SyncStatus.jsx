@@ -10,7 +10,7 @@ const ICONS = { ok: Cloud, pending: Cloud, busy: RefreshCw, offline: CloudOff, e
 
 /**
  * État de la synchronisation des cahiers, discret, sous le compte (édition publique).
- * Toute la ligne est un bouton de 44 px : toucher relance la synchronisation.
+ * Toute la ligne est un bouton de 44 px : toucher relance la synchronisation, ou connecte Drive.
  */
 const SyncStatus = () => {
   const sync = useSync();
@@ -20,7 +20,7 @@ const SyncStatus = () => {
   return (
     <button
       type="button"
-      onClick={sync.syncNow}
+      onClick={sync.connected && !sync.needsReconnect ? sync.syncNow : sync.connect}
       disabled={label.tone === 'busy'}
       aria-live="polite"
       className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-brand-500 active:bg-ui-fill/15 [@media(hover:hover)]:hover:bg-ui-fill/10"

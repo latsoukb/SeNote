@@ -39,6 +39,7 @@ import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { isNativeApp, isTabletView } from '../lib/platform';
 import { isPublicEdition } from '../lib/edition';
 import GoogleDriveSettings from './GoogleDriveSettings';
+import DriveStorageBar from './drive/DriveStorageBar';
 import ByokSettings from './ByokSettings';
 import AppUpdateSettings from './AppUpdateSettings';
 import StudentWifiSettings from './StudentWifiSettings';
@@ -415,8 +416,11 @@ const AccountSection = () => {
     const result = await sync.eraseThisDevice();
     if (!result.ok) {
       setErasing(false);
-      toast.error('Des cahiers ne sont pas encore envoyés', {
-        description: 'Connecte-toi à Internet et laisse la synchronisation se terminer : tu ne perdras rien.',
+      toast.error('Des cahiers ne sont pas encore sur ton Drive', {
+        description:
+          result.reason === 'disconnected'
+            ? 'Connecte d’abord Google Drive, sinon ils seraient perdus.'
+            : 'Connecte-toi à Internet et laisse la synchronisation se terminer : tu ne perdras rien.',
       });
     }
   };
@@ -444,13 +448,35 @@ const AccountSection = () => {
       </Row>
     </Group>
     {sync.enabled ? (
-      <Group footer="Tes cahiers sont aussi enregistrés sur ton compte : tu les retrouves sur tes autres appareils après connexion. Sans réseau, tout continue de fonctionner et part au retour d’Internet.">
-        <Row label="Synchronisation" description={[syncInfo.title, syncInfo.detail].filter(Boolean).join(' · ')}>
-          <ActionButton variant="plain" icon={RefreshCw} onClick={sync.syncNow} disabled={syncInfo.tone === 'busy'}>
-            Synchroniser
-          </ActionButton>
+      <Group
+        title="Google Drive"
+        footer="Tes cahiers, images et PDF sont enregistrés dans le dossier « SeNote » de ton Drive : tu les retrouves sur tes autres appareils. SeNote ne voit que ses propres fichiers. Sans réseau, tout continue et part au retour d’Internet. Les cahiers partagés en direct et les envois entre amis passent par le serveur SeNote."
+      >
+        <Row label="Sauvegarde" description={[syncInfo.title, syncInfo.detail].filter(Boolean).join(' · ')}>
+          {sync.connected && !sync.needsReconnect ? (
+            <ActionButton variant="plain" icon={RefreshCw} onClick={sync.syncNow} disabled={syncInfo.tone === 'busy'}>
+              Synchroniser
+            </ActionButton>
+          ) : (
+            <ActionButton variant="primary" onClick={sync.connect} disabled={sync.connecting}>
+              {sync.needsReconnect ? 'Reconnecter' : 'Connecter Google Drive'}
+            </ActionButton>
+          )}
         </Row>
-        <Row label="Libérer cet appareil" description="Efface les cahiers d’ici (ils restent sur ton compte) et te déconnecte.">
+        <DriveStorageBar className="px-4 py-3" />
+        {sync.connected ? (
+          <Row label="Dossier SeNote" description="Ne modifie pas ses fichiers à la main.">
+            <span className="flex gap-2">
+              <ActionButton variant="plain" onClick={() => window.open(sync.folderUrl(), '_blank', 'noopener,noreferrer')}>
+                Ouvrir
+              </ActionButton>
+              <ActionButton variant="plain" onClick={sync.disconnect}>
+                Déconnecter
+              </ActionButton>
+            </span>
+          </Row>
+        ) : null}
+        <Row label="Libérer cet appareil" description="Efface les cahiers d’ici (ils restent sur ton Drive) et te déconnecte.">
           {erasing ? (
             <span className="flex gap-2">
               <ActionButton variant="plain" onClick={() => setErasing(false)}>Annuler</ActionButton>
@@ -490,7 +516,7 @@ const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
-  { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, render: (p) => <BackupSection {...p} /> },
+  { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, schoolOnly: true, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
   { id: 'ia', label: 'Connecte ton IA', icon: Sparkles, publicOnly: true, render: () => <AiSection /> },
   { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
