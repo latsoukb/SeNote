@@ -46,7 +46,7 @@ const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon }) => {
         {formatClock(left)}
       </p>
       <p className="min-w-0 flex-1 truncate type-footnote text-ui-label-2">
-        {busy ? 'Ta copie est enregistrée…' : `Examen · ${session.titre}`}
+        {busy ? 'Ta copie est rendue…' : `Examen · ${session.titre}`}
       </p>
       <ActionButton disabled={busy} onClick={() => setConfirm('abandon')}>
         Abandonner

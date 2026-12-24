@@ -1,4 +1,4 @@
-import { EVENTS, analyticsEnabled, sanitizeEvent, scrubSentryEvent, scrubText, track } from './telemetry';
+import { EVENTS, analyticsEnabled, browserTag, sanitizeEvent, scrubSentryEvent, scrubText, track } from './telemetry';
 
 describe('mesure d’usage', () => {
   test('seuls les quatre événements prévus passent', () => {
@@ -54,5 +54,23 @@ describe('Sentry : aucune donnée personnelle', () => {
     expect(e.exception.values[0].value).toBe('oups pour [e-mail]');
     expect(e.exception.values[0].stacktrace.frames[0].abs_path).toBe('/static/js/main.js');
     expect(e.exception.values[0].stacktrace.frames[0].vars).toBeUndefined();
+  });
+});
+
+describe('erreurs à nommer', () => {
+  test('« Script error » porte les sites des scripts externes, sans chemin ni paramètre', () => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client?x=1';
+    document.head.appendChild(script);
+    const e = scrubSentryEvent({ exception: { values: [{ type: 'Error', value: 'Script error.' }] } });
+    expect(e.tags.scripts_externes).toBe('accounts.google.com');
+    script.remove();
+    expect(scrubSentryEvent({ message: 'Script error.' }).tags.scripts_externes).toBe('aucun');
+    expect(scrubSentryEvent({ message: 'autre' }).tags.scripts_externes).toBeUndefined();
+  });
+  test('navigateur et version majeure seulement', () => {
+    expect(browserTag('Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/88.0.4324.93 Safari/537.36')).toBe('Chrome 88');
+    expect(browserTag('Mozilla/5.0 (iPad) AppleWebKit/605.1.15 Version/15.1 Mobile/15E148 Safari/604.1')).toBe('Safari 15');
+    expect(browserTag('inconnu')).toBeNull();
   });
 });

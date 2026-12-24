@@ -11,11 +11,16 @@ import { QuotaError } from '../../lib/senia/publicProvider';
 
 const Markdown = React.lazy(() => import('../senia/Markdown'));
 
+/** Enregistrement interrompu (application fermée juste après avoir rendu). */
+const isStale = (r) => r.status === 'saving' && Date.now() - r.date > 60000;
+
 export const scoreText = (r) =>
   r.score != null
     ? `${String(r.score).replace('.', ',')}/${r.outOf}`
     : r.status === 'empty'
       ? 'Copie vide'
+      : r.status === 'lost' || isStale(r)
+        ? 'Non enregistrée'
       : r.status === 'done'
         ? 'Sans note'
         : 'À corriger';
@@ -74,7 +79,8 @@ const ExamResult = ({ result, level, onBack }) => {
         <p className="mt-4 type-callout text-ui-label-2">SeNia n’a pas donné de note lisible : lis sa correction ci-dessous.</p>
       ) : null}
       {result.status === 'empty' ? <p className="mt-4 type-callout">Ta copie est vide : il n’y a rien à corriger.</p> : null}
-      {result.status === 'lost' ? <p className="mt-4 type-callout">La copie n’a pas pu être enregistrée pour la correction. Elle reste dans ton cahier.</p> : null}
+      {result.status === 'saving' && !isStale(result) ? <p role="status" className="mt-4 type-callout">Ta copie est enregistrée pour la correction…</p> : null}
+      {result.status === 'lost' || isStale(result) ? <p className="mt-4 type-callout">La copie n’a pas pu être enregistrée pour la correction. Elle reste dans ton cahier.</p> : null}
 
       {result.status === 'todo' && !sending ? (
         <div className="mt-4 rounded-2xl bg-ui-fill/10 px-4 py-3">

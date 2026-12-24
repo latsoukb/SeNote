@@ -1,4 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist/webpack.mjs';
+import * as pdfjsLib from './pdfjs';
 import { PAGE_W, PAGE_H } from './pageDimensions';
 import { wouldExceedWorkspaceLimit } from './dataStore';
 import { hasRoomForPageImages, pageImagesAvailable, storePageImages, storePdfSource } from './pageImages';

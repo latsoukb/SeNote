@@ -5,7 +5,7 @@ import { parsePdfArrayBuffer, prepareImportedBackgrounds } from '../pdfImport';
 import { analysePages } from './analyse';
 
 const readTexts = async (buffer) => {
-  const pdfjs = await import('pdfjs-dist/webpack.mjs');
+  const pdfjs = await import('../pdfjs');
   const task = pdfjs.getDocument({ data: buffer });
   try {
     const pdf = await task.promise;

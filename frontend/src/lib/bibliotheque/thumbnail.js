@@ -10,7 +10,7 @@ const WIDTH = 320;
 const keyOf = (doc) => `${doc.id}:${doc.taille || 0}:${doc.ajouteLe || ''}`;
 
 const render = async (doc) => {
-  const pdfjs = await import('pdfjs-dist/webpack.mjs');
+  const pdfjs = await import('../pdfjs');
   // Lecture par morceaux : un gros livre n'est pas téléchargé en entier pour sa couverture.
   const task = pdfjs.getDocument({ url: documentUrl(doc), disableAutoFetch: true, disableStream: true });
   try {

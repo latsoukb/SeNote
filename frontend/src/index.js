@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
 import { initTelemetry } from "@/lib/telemetry";
+import { installPenTap } from "@/lib/penTap";
 
 const isNative =
   typeof window !== "undefined" &&
@@ -30,6 +31,8 @@ window.addEventListener("unhandledrejection", (e) => {
     e.preventDefault();
   }
 });
+
+installPenTap();
 
 initTelemetry({
   platform: window.Capacitor?.getPlatform?.() || "web",

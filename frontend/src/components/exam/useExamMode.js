@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
 import { isPublicEdition } from '../../lib/edition';
-import { addResult, clearSession, useExamSession } from '../../lib/exam/store';
-import { examStore, freezeCopy, writtenPages } from '../../lib/exam/correction';
+import { clearSession, useExamSession } from '../../lib/exam/store';
+import { examStore } from '../../lib/exam/correction';
+import { submitExam } from '../../lib/exam/submit';
 import { exitFullscreen } from '../../lib/exam/fullscreen';
 
 /** L'éditeur est-il en épreuve pour ce cahier, et comment la clore. */
@@ -24,30 +24,11 @@ export const useExamMode = (notebook) => {
     const endedAt = Math.min(Date.now(), current.endsAt);
     // Laisse le dernier trait s'enregistrer avant de figer la copie.
     await new Promise((r) => setTimeout(r, 150));
-    const copy = live.current.notebook;
-    let frozen;
-    try {
-      frozen = await freezeCopy(current.id, copy);
-    } catch {
-      frozen = { pages: writtenPages(copy).length, saved: false };
-    }
-    addResult({
-      id: current.id,
-      titre: current.titre,
-      docId: current.docId,
-      notebookId: current.notebookId,
-      outOf: current.outOf,
-      date: endedAt,
-      durationMin: current.durationMin,
-      usedSec: Math.round((endedAt - current.startedAt) / 1000),
-      pages: frozen.pages,
-      status: !frozen.pages ? 'empty' : frozen.saved ? 'todo' : 'lost',
-      score: null,
-    });
-    if (!frozen.saved) toast.error('Copie non enregistrée pour la correction : l’appareil manque de place.');
-    clearSession();
+    submitExam(current, live.current.notebook, endedAt);
     exitFullscreen();
     navigate(`/?view=examens&resultat=${current.id}`, { replace: true });
+    running.current = false;
+    setFinishing(false);
   }, [navigate]);
 
   const abandon = useCallback(() => {

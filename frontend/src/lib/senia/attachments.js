@@ -82,7 +82,7 @@ const readAsText = (file) =>
 
 const extractPdfText = async (file) => {
   // Chargé à la demande : le lecteur de PDF n'alourdit pas le démarrage de l'app.
-  const pdfjsLib = await import('pdfjs-dist/webpack.mjs');
+  const pdfjsLib = await import('../pdfjs');
   let doc;
   try {
     doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;

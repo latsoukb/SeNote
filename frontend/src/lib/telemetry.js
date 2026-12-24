@@ -60,6 +60,26 @@ export const scrubText = (text) =>
     .replace(TOKEN, '[secret]')
     .slice(0, 300);
 
+/** Navigateur et version majeure (« Chrome 88 ») : sans lui, une erreur de compatibilité est illisible. */
+export const browserTag = (ua) => {
+  const m = /(SamsungBrowser|Edg|OPR|Firefox|Chrome)\/(\d+)/.exec(ua) || /(Version)\/(\d+).*Safari/.exec(ua);
+  return m ? `${m[1] === 'Version' ? 'Safari' : m[1]} ${m[2]}` : null;
+};
+
+/**
+ * « Script error. » : le navigateur masque le détail d'une erreur venue d'un script d'un autre site.
+ * On joint les sites des scripts externes présents dans la page (adresses d'origine seulement) ;
+ * « aucun » désigne une extension ou un navigateur intégré qui injecte son propre code.
+ */
+export const externalScripts = (doc) => {
+  const origins = [...(doc?.scripts || [])]
+    .filter((s) => s.src)
+    .map((s) => new URL(s.src, doc.baseURI))
+    .filter((u) => u.origin !== new URL(doc.baseURI).origin)
+    .map((u) => (u.origin === 'null' ? u.protocol : u.host));
+  return [...new Set(origins)].join(' ').slice(0, 200) || 'aucun';
+};
+
 /** Retire tout ce qui pourrait identifier la personne ou révéler du contenu, avant l'envoi à Sentry. */
 export const scrubSentryEvent = (event) => {
   if (!event) return null;
@@ -69,6 +89,10 @@ export const scrubSentryEvent = (event) => {
   delete event.breadcrumbs;
   delete event.extra;
   event.tags = { edition: 'public' };
+  const browser = typeof navigator !== 'undefined' && browserTag(navigator.userAgent);
+  if (browser) event.tags.navigateur = browser;
+  const masked = [event.message, ...(event.exception?.values || []).map((v) => v.value)].some((t) => /^script error\.?$/i.test(t || ''));
+  if (masked && typeof document !== 'undefined') event.tags.scripts_externes = externalScripts(document);
   if (event.contexts) {
     event.contexts = { os: event.contexts.os && { name: event.contexts.os.name }, runtime: event.contexts.runtime };
   }
