@@ -15,7 +15,7 @@ import {
 import PageSheet from './PageSheet';
 import { MAX_ZOOM } from './NoteCanvas';
 import { clampDezoomOffset, pinchDistance, scaleAbout, sceneOffsetLimits, wheelZoomFactor } from '../lib/zoomRange';
-import { canDrawWithPointer, isPenSessionActive } from '../lib/pointerInput';
+import { canDrawWithPointer, isPenBusy, isPenSessionActive } from '../lib/pointerInput';
 
 const RATIO = PAGE_H / PAGE_W;
 const NO_PAN = { x: 0, y: 0 };
@@ -384,6 +384,7 @@ const NativeSinglePageView = ({
   const onPointerDown = (e) => {
     // Seulement un doigt qui n'écrit pas (même règle que PageSheet) : jamais le stylet.
     if (!gestureEnabled || e.pointerType !== 'touch' || !shouldIgnoreDrawPointer(e, true)) return;
+    if (isPenBusy()) return; // paume posée pendant l'écriture
     touchesRef.current.add(e.pointerId);
     stopGlide(); // le doigt rattrape la bande qui glisse
     if (touchesRef.current.size > 1) {
@@ -600,6 +601,13 @@ const NativeSinglePageView = ({
   /* ── Stylet posé sur une voisine : elle devient la page vivante, et le trait commencé y est rejoué ── */
   const pendingPenRef = useRef(null); // { pageId, pointerId, queue, cleanup }
   const onPenDownCapture = (e) => {
+    if (e.pointerType === 'pen') {
+      // La paume posée avant la pointe avait commencé un geste : abandonné.
+      stopGlide();
+      touchesRef.current.clear();
+      if (dragRef.current?.engaged && turnRef.current) settle(false, { u: 0, v: 0 });
+      dragRef.current = null;
+    }
     if (e.pointerType === 'touch' || !canDrawWithPointer(e, stylusOnly !== false)) return;
     const cell = e.target.closest?.('[data-strip-k]');
     if (!cell) return;
@@ -714,7 +722,7 @@ const NativeSinglePageView = ({
 
     const start = (e) => {
       if (e.touches.length !== 2) return;
-      if ([...e.touches].some(onInstrument) || isPenSessionActive()) return;
+      if ([...e.touches].some(onInstrument) || isPenBusy()) return;
       const sc = sceneRef.current;
       if (!sc.onWriteZoomChange) return;
       const f0 = stagePoint(midpoint(e.touches).x, midpoint(e.touches).y);
@@ -733,6 +741,13 @@ const NativeSinglePageView = ({
       if (!pinch || e.touches.length !== 2) return;
       e.preventDefault();
       const sc = sceneRef.current;
+      if (isPenSessionActive()) {
+        // Le stylet arrive : deux contacts de paume ne zooment pas la feuille.
+        sc.onWriteZoomChange(pinch.z0);
+        pinch = null;
+        setFrozen(null);
+        return;
+      }
       const z = clampZoom((pinch.z0 * pinchDistance(e.touches)) / pinch.dist0, sc.minZoom);
       const m = midpoint(e.touches);
       pinch.f = stagePoint(m.x, m.y);

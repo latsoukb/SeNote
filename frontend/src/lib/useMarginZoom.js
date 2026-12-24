@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { pinchDistance, wheelZoomFactor } from './zoomRange';
+import { isPenBusy } from './pointerInput';
 
 const onPage = (target) => Boolean(target?.closest?.('[data-page-viewport]'));
 
@@ -18,7 +19,7 @@ export const useMarginZoom = (ref, { zoom, minZoom, maxZoom, onZoom, enabled = t
     let pinch = null;
 
     const start = (e) => {
-      if (!live.current.enabled) return;
+      if (!live.current.enabled || isPenBusy()) return;
       if (e.touches.length === 2 && !onPage(e.changedTouches[0]?.target)) {
         pinch = { dist: Math.max(1, pinchDistance(e.touches)), zoom: live.current.zoom };
       } else if (e.touches.length !== 2) {
@@ -75,7 +76,7 @@ export const useDoubleTap = (ref, { onDoubleTap, fingerOnPage = true }) => {
       (!live.current.fingerOnPage && onPage(t));
 
     const onDown = (e) => {
-      if (e.pointerType !== 'touch') return;
+      if (e.pointerType !== 'touch' || isPenBusy()) return;
       down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, solo: down.size === 0 });
       if (down.size > 1) {
         down.forEach((d) => {

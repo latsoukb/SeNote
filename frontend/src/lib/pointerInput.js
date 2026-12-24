@@ -12,11 +12,21 @@ export const beginPenSession = () => {
   penSessionCount += 1;
 };
 
+let penLiftedAt = 0;
+
 export const endPenSession = () => {
   penSessionCount = Math.max(0, penSessionCount - 1);
+  penLiftedAt = Date.now();
 };
 
 export const isPenSessionActive = () => penSessionCount > 0;
+
+/**
+ * Stylet posé, ou levé à l'instant (entre deux lettres) : la main repose sur l'écran.
+ * Aucun geste du doigt (déplacer, zoomer, tourner la page) ne doit alors démarrer.
+ */
+export const PEN_REST_MS = 800;
+export const isPenBusy = () => penSessionCount > 0 || Date.now() - penLiftedAt < PEN_REST_MS;
 
 /** Android WebView / Chrome : le doigt est touch, le stylet est pen — pas d'heuristique pression */
 const isStrictPenOnlyPlatform = () => {

@@ -21,6 +21,7 @@ import {
   getDriveStatus,
 } from '../lib/googleDriveSync';
 
+import { isPenSessionActive } from '../lib/pointerInput';
 import { useEntitlement } from './EntitlementContext';
 import { canCreateNotebook, lockedNotebookIds } from '../lib/freemium';
 
@@ -282,9 +283,12 @@ export const NotesProvider = ({ children }) => {
   const scheduleDriveSync = useCallback(() => {
     if (!isAutoSyncEnabled()) return;
     if (driveDebounceRef.current) clearTimeout(driveDebounceRef.current);
-    driveDebounceRef.current = setTimeout(() => {
-      flushDriveSync();
-    }, 2500);
+    const run = () => {
+      // Stylet posé : l'envoi attend, il figerait le trait en cours.
+      if (isPenSessionActive()) driveDebounceRef.current = setTimeout(run, 500);
+      else flushDriveSync();
+    };
+    driveDebounceRef.current = setTimeout(run, 2500);
   }, [isAutoSyncEnabled, flushDriveSync]);
 
   const persist = useCallback(
@@ -335,10 +339,18 @@ export const NotesProvider = ({ children }) => {
   useEffect(() => {
     if (!ready) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
+    const since = Date.now();
+    const run = async () => {
+      // La sauvegarde bloque l'écran un instant : pas au milieu d'un trait (5 s d'attente au plus).
+      if (isPenSessionActive() && Date.now() - since < 5000) {
+        saveTimerRef.current = setTimeout(run, 150);
+        return;
+      }
+      saveTimerRef.current = null;
       await persist({ folders, notebooks, trash }, false);
       scheduleDriveSync();
-    }, 400);
+    };
+    saveTimerRef.current = setTimeout(run, 400);
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
@@ -351,6 +363,8 @@ export const NotesProvider = ({ children }) => {
     driveTimerRef.current = setInterval(runDriveSync, 5 * 60_000);
 
     const onHide = () => {
+      // Sauvegarde encore en attente : écrite avant que l'application soit mise de côté.
+      if (saveTimerRef.current) saveWorkspace(workspaceRef.current);
       if (driveDebounceRef.current) clearTimeout(driveDebounceRef.current);
       flushDriveSync();
     };

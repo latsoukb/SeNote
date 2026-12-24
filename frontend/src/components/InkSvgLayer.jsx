@@ -4,7 +4,8 @@ import { strokeToSvgPath } from '../lib/strokeSvg';
 import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
 import { dashPattern, lineWidthOf } from '../lib/lineStyle';
 
-const StrokePath = ({ stroke }) => {
+// Un trait enregistré ne change plus : son chemin n'est calculé qu'une fois (page pleine fluide).
+const StrokePath = React.memo(function StrokePath({ stroke }) {
   // Plume et Pinceau : contour rempli, épaisseur variable.
   if (isVariableStroke(stroke)) {
     return <path d={variableStrokePath(stroke)} fill={stroke.color} />;
@@ -25,7 +26,7 @@ const StrokePath = ({ stroke }) => {
       style={isHi ? { mixBlendMode: 'multiply' } : undefined}
     />
   );
-};
+});
 
 const InkSvgLayer = React.forwardRef(function InkSvgLayer(
   { strokes = [], livePathRef, eraserPreview },
@@ -73,4 +74,4 @@ const InkSvgLayer = React.forwardRef(function InkSvgLayer(
   );
 });
 
-export default InkSvgLayer;
+export default React.memo(InkSvgLayer);

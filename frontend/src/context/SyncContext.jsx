@@ -18,6 +18,7 @@ import { createDriveClient } from '../lib/drive/client';
 import { createDriveRepo } from '../lib/drive/repo';
 import { isPublicEdition } from '../lib/edition';
 import { isNativeApp } from '../lib/platform';
+import { isPenSessionActive } from '../lib/pointerInput';
 import { supabase } from '../lib/supabase';
 import { createImageStorage, supabaseSyncApi } from '../lib/sync/api';
 import { captureAccountData, createDriveStore, createLegacyStore, localImages } from '../lib/sync/localAdapters';
@@ -224,7 +225,12 @@ const PublicSyncProvider = ({ children }) => {
     setView((v) => (v.pending === pending ? v : { ...v, pending }));
     if (!pending) return undefined;
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(syncNow, DEBOUNCE_MS);
+    const run = () => {
+      // Pas d'envoi au milieu d'un trait.
+      if (isPenSessionActive()) debounceRef.current = setTimeout(run, 500);
+      else syncNow();
+    };
+    debounceRef.current = setTimeout(run, DEBOUNCE_MS);
     return () => clearTimeout(debounceRef.current);
   }, [session, syncReady, connected, notebooks, folders, trash, syncNow]);
 

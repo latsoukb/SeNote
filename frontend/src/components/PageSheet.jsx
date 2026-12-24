@@ -37,6 +37,7 @@ import {
   beginPenSession,
   endPenSession,
   isPenSessionActive,
+  isPenBusy,
 } from '../lib/pointerInput';
 import {
   getCoalescedPointerEvents,
@@ -124,6 +125,10 @@ const PageSheet = ({
   const touchPanRef = useRef(null);
   const activeTouchCountRef = useRef(0);
   const isDrawingRef = useRef(false);
+  /** Pointeur du trait en cours : les autres contacts (paume, doigt) ne le touchent pas. */
+  const drawPointerRef = useRef(null);
+  /** Traits de la page au début du geste : s'ils changent en route (synchro), on repart d'eux. */
+  const startPropRef = useRef(null);
   const isPanningRef = useRef(false);
   const cancelDrawRef = useRef(() => {});
   const writeZoomRef = useRef(writeZoom);
@@ -171,11 +176,8 @@ const PageSheet = ({
 
   const cloneUndoSnapshot = useCallback(
     () => ({
-      strokes: (strokesRef.current || []).map((s) => ({
-        ...s,
-        points: s.points ? s.points.map((p) => ({ ...p })) : s.points,
-        shape: s.shape ? { ...s.shape } : s.shape,
-      })),
+      // Un trait enregistré n'est jamais modifié : copier la liste suffit (page pleine : pas de blocage).
+      strokes: [...(strokesRef.current || [])],
       textBoxes: (page.textBoxes || []).map((t) => ({ ...t })),
       instruments: (page.instruments || []).map((i) => ({ ...i })),
       images: (page.images || []).map((i) => ({ ...i })),
@@ -301,13 +303,15 @@ const PageSheet = ({
         return;
       }
       activeTouchCountRef.current = e.touches.length;
-      if (e.touches.length >= 2) {
-        cancelDrawRef.current?.(e);
-      }
+      // Stylet posé : la paume ne coupe pas le trait, ne déplace et ne zoome rien.
       if (isPenSessionActive()) {
         e.preventDefault();
         return;
       }
+      if (e.touches.length >= 2) {
+        cancelDrawRef.current?.();
+      }
+      if (isPenBusy()) return;
       if (e.touches.length === 2) {
         touchPanRef.current = null;
         const [t0, t1] = e.touches;
@@ -462,10 +466,6 @@ const PageSheet = ({
       el.removeEventListener('wheel', onWheel, { capture: true });
     };
   }, [isActive]);
-
-  useEffect(() => {
-    isDrawingRef.current = isDrawing;
-  }, [isDrawing]);
 
   useEffect(() => {
     isPanningRef.current = isPanning;
@@ -643,10 +643,27 @@ const PageSheet = ({
     }
   };
 
-  const isGestureBlockingDraw = () =>
-    activeTouchCountRef.current >= 2 ||
-    Boolean(pinchRef.current) ||
-    Boolean(touchPanRef.current);
+  // Le stylet écrit toujours, quoi que fassent les doigts.
+  const isGestureBlockingDraw = (e) =>
+    e?.pointerType !== 'pen' &&
+    (activeTouchCountRef.current >= 2 || Boolean(pinchRef.current) || Boolean(touchPanRef.current));
+
+  /** Marque le geste en cours tout de suite, sans attendre le rendu (évènements rapprochés ou rejoués). */
+  const setDrawing = (on) => {
+    isDrawingRef.current = on;
+    if (!on) drawPointerRef.current = null;
+    setIsDrawing(on);
+  };
+
+  const releaseDrawPointer = () => {
+    const id = drawPointerRef.current?.id;
+    if (id == null) return;
+    try {
+      pointerLayerRef.current?.releasePointerCapture?.(id);
+    } catch {
+      // Pointeur déjà levé.
+    }
+  };
 
   const cancelActiveDraw = (e) => {
     clearHold();
@@ -662,9 +679,10 @@ const PageSheet = ({
     }
     if (!isDrawingRef.current) return;
 
-    setIsDrawing(false);
-    pointerLayerRef.current?.releasePointerCapture?.(e?.pointerId);
-    setPenActive(false, e?.pointerType);
+    const type = drawPointerRef.current?.type;
+    releaseDrawPointer();
+    setDrawing(false);
+    setPenActive(false, type);
 
     if (tool === 'eraser') {
       liveStrokesRef.current = null;
@@ -702,7 +720,7 @@ const PageSheet = ({
 
   const startDraw = (e) => {
     if (isPalmTouch(e)) return;
-    if (isGestureBlockingDraw()) return;
+    if (isGestureBlockingDraw(e)) return;
 
     // Zoomé : doigt = pan/pinch uniquement (évite trait avant touchstart)
     if (stylusOnly && writeZoomRef.current > 1.01 && e.pointerType === 'touch') return;
@@ -738,6 +756,18 @@ const PageSheet = ({
       return;
     }
 
+    if (isDrawingRef.current) {
+      // Un trait est en cours : seul un stylet le remplace. Levée perdue : le trait est gardé ;
+      // doigt ou paume qui dessinait avant le stylet : abandonné.
+      if (e.pointerType !== 'pen' && e.pointerId !== drawPointerRef.current?.id) return;
+      if (drawPointerRef.current?.type === 'touch') cancelActiveDraw();
+      else endDraw({ pointerId: drawPointerRef.current.id, pointerType: drawPointerRef.current.type });
+    }
+    if (e.pointerType === 'pen') {
+      touchPanRef.current = null;
+      pinchRef.current = null;
+    }
+
     e.preventDefault();
     try {
       pointerLayerRef.current?.setPointerCapture(e.pointerId);
@@ -745,13 +775,15 @@ const PageSheet = ({
       // Trait rejoué (stylet posé sur une page voisine) : le stylet peut être déjà levé.
     }
     setPenActive(true, e.pointerType);
+    drawPointerRef.current = { id: e.pointerId, type: e.pointerType };
+    startPropRef.current = page.strokes;
 
     const pos = getPos(e);
 
     if (tool === 'convert') {
       regionStartRef.current = { x: pos.x, y: pos.y };
       setRegion({ x: pos.x, y: pos.y, w: 0, h: 0 });
-      setIsDrawing(true);
+      setDrawing(true);
       return;
     }
 
@@ -762,7 +794,7 @@ const PageSheet = ({
       liveInstrumentsRef.current = [...(page.instruments || [])];
       eraserPathRef.current = [pos];
       setErasePreview(null);
-      setIsDrawing(true);
+      setDrawing(true);
       eraseAt(pos);
       scheduleRender();
       return;
@@ -808,12 +840,13 @@ const PageSheet = ({
     holdAnchorRef.current = { x: pos.x, y: pos.y };
     if (shapeSnapOn && tool === 'pen' && !instrumentStartRef.current) armHold();
     if (curveStartRef.current != null) followProtractorCurve(pos);
-    setIsDrawing(true);
+    setDrawing(true);
     scheduleRender();
   };
 
   const moveDraw = (e) => {
-    if (isDrawing && isGestureBlockingDraw()) {
+    const mine = isDrawingRef.current && e.pointerId === drawPointerRef.current?.id;
+    if (mine && isGestureBlockingDraw(e)) {
       cancelActiveDraw(e);
       return;
     }
@@ -827,7 +860,7 @@ const PageSheet = ({
       );
       return;
     }
-    if (!isDrawing) return;
+    if (!mine) return;
     e.preventDefault();
     const pos = getPos(e);
 
@@ -985,10 +1018,13 @@ const PageSheet = ({
       setPenActive(false, e?.pointerType);
       return;
     }
-    if (!isDrawing) return;
-    setIsDrawing(false);
-    pointerLayerRef.current?.releasePointerCapture?.(e?.pointerId);
-    setPenActive(false, e?.pointerType);
+    // La levée d'un autre contact (paume, doigt) ne termine pas le trait.
+    if (!isDrawingRef.current || e?.pointerId !== drawPointerRef.current?.id) return;
+    const type = drawPointerRef.current?.type;
+    releaseDrawPointer();
+    setDrawing(false);
+    setPenActive(false, type);
+    const base = page.strokes !== startPropRef.current ? page.strokes || [] : strokesRef.current;
 
     if (tool === 'convert') {
       const r = region;
@@ -1035,12 +1071,12 @@ const PageSheet = ({
     if (stroke.points?.length >= 1) {
       // Gribouiller sur des traits ou du texte : ils disparaissent, le gribouillis aussi (« Annuler » les rend).
       if (scribbleOn && tool === 'pen' && !snappedRef.current && isScribbleGesture(stroke.points)) {
-        const hitStrokes = strokesUnderScribble(strokesRef.current || [], stroke.points, 14);
+        const hitStrokes = strokesUnderScribble(base, stroke.points, 14);
         const hitTexts = textBoxesUnderScribble(page.textBoxes || [], stroke.points, 14);
         if (hitStrokes.length || hitTexts.length) {
           const gone = new Set(hitStrokes.map((s) => s.id));
           const goneText = new Set(hitTexts.map((t) => t.id));
-          const nextStrokes = (strokesRef.current || []).filter((s) => !gone.has(s.id));
+          const nextStrokes = base.filter((s) => !gone.has(s.id));
           strokesRef.current = nextStrokes;
           onChange({ strokes: nextStrokes, textBoxes: (page.textBoxes || []).filter((t) => !goneText.has(t.id)) });
           bumpInk();
@@ -1053,7 +1089,7 @@ const PageSheet = ({
         saved = { ...saved, points: [p, { ...p, x: p.x + 0.5, y: p.y + 0.5 }] };
       }
 
-      const nextStrokes = [...strokesRef.current, saved];
+      const nextStrokes = [...base, saved];
       strokesRef.current = nextStrokes;
       onChange({ strokes: nextStrokes });
       bumpInk();
