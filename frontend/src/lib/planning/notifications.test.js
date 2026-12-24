@@ -1,6 +1,8 @@
 import { syncReminders } from './notifications';
 
 const mockPlugin = {
+  // Comme le vrai greffon Capacitor : répond à « then » sans jamais aboutir.
+  then: () => {},
   checkPermissions: jest.fn(),
   getPending: jest.fn(),
   cancel: jest.fn(),

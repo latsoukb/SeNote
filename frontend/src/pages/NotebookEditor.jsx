@@ -26,6 +26,7 @@ import HandwritingSheet from '../components/editor/HandwritingSheet';
 import { onRegion } from '../lib/regionBus';
 import { HandwritingError, boundsOfStrokes, renderStrokesImage, strokesInRect, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
+import PomodoroPill from '../components/pomodoro/PomodoroPill';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
 import SplitLayout from '../components/split/SplitLayout';
@@ -819,6 +820,8 @@ const NotebookEditor = () => {
             />
           )}
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
+          {/* Pendant une épreuve, son propre chrono suffit. */}
+          <PomodoroPill notebookId={id} top={barsHeight} hidden={Boolean(exam)} />
         </div>
         </Workspace>
       </div>

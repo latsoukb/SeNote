@@ -31,6 +31,7 @@ import TabletShell from './components/TabletShell';
 import AdController from './components/AdController';
 import ExamGuard from './components/exam/ExamGuard';
 import PlanningReminders from './components/planning/PlanningReminders';
+import PomodoroRunner from './components/pomodoro/PomodoroRunner';
 import { FriendsProvider } from './context/FriendsContext';
 import { CollabProvider } from './context/CollabContext';
 
@@ -54,6 +55,7 @@ function App() {
       {isPublicEdition() && native && <AdController />}
       {isPublicEdition() && <ExamGuard />}
       {isPublicEdition() && <PlanningReminders />}
+      <PomodoroRunner />
       <Routes>
         <Route path="/" element={<Library />} />
         {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}

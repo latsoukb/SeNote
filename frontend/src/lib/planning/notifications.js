@@ -2,13 +2,15 @@
 import { isNativeApp } from '../platform';
 import { nativeSchedule, nextReminder, reminderText, notificationId } from './reminders';
 
-const plugin = async () => (await import('@capacitor/local-notifications')).LocalNotifications;
+// Le greffon est rendu dans un objet : renvoyé seul d'une fonction async, Capacitor le fait passer pour
+// une promesse (il répond à « then ») et l'attente ne finit jamais.
+const plugin = async () => ({ n: (await import('@capacitor/local-notifications')).LocalNotifications });
 
 /** 'granted' | 'denied' | 'prompt' | 'unsupported'. `ask` : ouvre la demande du système. */
 export const notificationPermission = async (ask = false) => {
   try {
     if (isNativeApp()) {
-      const n = await plugin();
+      const { n } = await plugin();
       let { display } = await n.checkPermissions();
       if (ask && display !== 'granted') ({ display } = await n.requestPermissions());
       return display.startsWith('prompt') ? 'prompt' : display;
@@ -42,7 +44,7 @@ export const syncReminders = (events) => {
     .then(async () => {
       clearTimers();
       if (isNativeApp()) {
-        const n = await plugin();
+        const { n } = await plugin();
         await cancelNative(n);
         const list = nativeSchedule(events);
         if (list.length && (await notificationPermission()) === 'granted') await n.schedule({ notifications: list });

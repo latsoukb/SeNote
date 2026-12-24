@@ -36,6 +36,7 @@ import ConfirmDialog from '../components/ui/confirm-dialog';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuTrigger } from '../components/ui/menu';
 import { SettingsTrigger } from '../components/TabletShell';
 import TabletItAdminDialog from '../components/TabletItAdminDialog';
+import PomodoroButton from '../components/pomodoro/PomodoroButton';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import StudentInbox from '../components/StudentInbox';
 import StudentLogin from '../components/StudentLogin';
@@ -785,6 +786,7 @@ const Library = () => {
                           Vider la corbeille
                         </ActionButton>
                       ) : null}
+                      <PomodoroButton />
                       <SettingsTrigger />
                     </>
                   )}
