@@ -1,14 +1,87 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PEN_COLORS } from '../mock/mock';
 import { MAX_SIZE, scaleWordBox } from '../lib/handwritingLayout';
 import { recolorText } from '../lib/lasso';
+import { readRecentFontIds, recordFontUse, sortFontsByRecent } from '../lib/textFontRecent';
 
+// Seule Baltime (Khurasan Studio) est libre pour usage commercial : voir public/fonts/Baltime-LICENSE.txt.
 export const TEXT_FONTS = [
   { id: 'sans', label: 'Sans', family: 'Inter, system-ui, -apple-system, sans-serif' },
   { id: 'serif', label: 'Serif', family: 'Georgia, "Times New Roman", serif' },
   { id: 'mono', label: 'Mono', family: 'ui-monospace, "SF Mono", monospace' },
   { id: 'hand', label: 'Écriture', family: '"Segoe Print", "Comic Sans MS", cursive' },
+  { id: 'baltime', label: 'Baltime', family: 'Baltime, Georgia, serif' },
 ];
+
+const FontPicker = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [order, setOrder] = useState(TEXT_FONTS);
+  const wrapRef = useRef(null);
+  const current = TEXT_FONTS.find((f) => f.id === value) || TEXT_FONTS[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const toggle = () => {
+    if (!open) setOrder(sortFontsByRecent(TEXT_FONTS, readRecentFontIds()));
+    setOpen((o) => !o);
+  };
+
+  const choose = (id) => {
+    recordFontUse(id);
+    onChange({ fontFamily: id });
+    setOpen(false);
+  };
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Police"
+        className="text-[10px] h-6 rounded border border-slate-200 dark:border-chrome-700 bg-transparent px-1 max-w-[96px] truncate"
+        style={{ fontFamily: current.family }}
+      >
+        {current.label}
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Polices"
+          className="absolute left-0 top-7 z-50 w-56 max-h-72 overflow-y-auto rounded-lg bg-white dark:bg-chrome-900 shadow-lg border border-slate-200 dark:border-chrome-700 py-1"
+        >
+          {order.map((f) => (
+            <li key={f.id} role="option" aria-selected={f.id === current.id}>
+              <button
+                type="button"
+                data-id={f.id}
+                onClick={() => choose(f.id)}
+                className={`w-full flex items-baseline gap-2 px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-chrome-800 ${
+                  f.id === current.id ? 'bg-slate-100 dark:bg-chrome-800' : ''
+                }`}
+              >
+                <span className="text-base leading-none w-8 shrink-0" style={{ fontFamily: f.family }}>
+                  Aa
+                </span>
+                <span className="text-sm truncate" style={{ fontFamily: f.family }}>
+                  Bonjour le monde
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 const TextBoxToolbar = ({ box, onChange, scale = 1 }) => {
   const font = TEXT_FONTS.find((f) => f.id === box.fontFamily) || TEXT_FONTS[0];
@@ -23,18 +96,7 @@ const TextBoxToolbar = ({ box, onChange, scale = 1 }) => {
       }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <select
-        value={box.fontFamily || 'sans'}
-        onChange={(e) => onChange({ fontFamily: e.target.value })}
-        className="text-[10px] h-6 rounded border border-slate-200 dark:border-chrome-700 bg-transparent px-1 max-w-[72px]"
-        aria-label="Police"
-      >
-        {TEXT_FONTS.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+      <FontPicker value={box.fontFamily || 'sans'} onChange={onChange} />
       <input
         type="number"
         min={8}
