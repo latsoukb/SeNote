@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ActionButton from '../ui/action-button';
@@ -8,6 +8,7 @@ import { notifyUndo } from '../../lib/notify';
 import { isNativeApp } from '../../lib/platform';
 import {
   addDays,
+  agendaTopMinute,
   hhmm,
   kindOf,
   layoutDay,
@@ -24,6 +25,8 @@ import EventSheet from './EventSheet';
 import { toast } from 'sonner';
 
 const HOUR_PX = 52;
+const MIN_GRID_PX = 260;
+const minuteOfDay = (d) => d.getHours() * 60 + d.getMinutes();
 const dayName = (d, width = 'short') => d.toLocaleDateString('fr-FR', { weekday: width });
 const dayMonth = (d) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 
@@ -86,11 +89,47 @@ const PlanningView = () => {
   const monday = weekStart(day);
   const week = weekDays(events, monday);
   const shown = view === 'week' ? week : week.filter((d) => d.iso === toISODate(day));
-  // La grille couvre 7 h – 20 h, et plus si un événement dépasse.
+  const [nowMin, setNowMin] = useState(() => minuteOfDay(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setNowMin(minuteOfDay(new Date())), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const showsToday = shown.some((d) => d.iso === todayIso);
+  // La grille couvre 7 h – 20 h, et plus si un événement ou l'heure actuelle dépasse.
   const all = week.flatMap((d) => d.events);
-  const first = Math.min(7, ...all.map((e) => Math.floor(minutesOf(e.start) / 60)));
-  const last = Math.max(20, ...all.map((e) => Math.ceil(minutesOf(e.end) / 60)));
+  const nowHour = showsToday ? [Math.floor(nowMin / 60)] : [];
+  const first = Math.min(7, ...nowHour, ...all.map((e) => Math.floor(minutesOf(e.start) / 60)));
+  const last = Math.max(20, ...nowHour.map((h) => h + 1), ...all.map((e) => Math.ceil(minutesOf(e.end) / 60)));
   const hours = Array.from({ length: last - first }, (_, i) => first + i);
+
+  // La grille défile dans son propre cadre, qui finit au bas de l'écran : à l'ouverture
+  // (et sur « Aujourd'hui ») elle est déjà sur l'heure actuelle.
+  const gridRef = useRef(null);
+  const [gridHeight, setGridHeight] = useState(null);
+  const [jump, setJump] = useState(0);
+  const jumped = useRef(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = gridRef.current;
+      if (el) setGridHeight(Math.max(MIN_GRID_PX, Math.floor(window.innerHeight - el.getBoundingClientRect().top - 12)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [view, events]);
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    const key = `${view}-${jump}`;
+    if (!el || !gridHeight || !showsToday || jumped.current === key) return;
+    jumped.current = key;
+    const today = week.find((d) => d.iso === todayIso)?.events || [];
+    el.scrollTop = ((agendaTopMinute(today, nowMin, (el.clientHeight / HOUR_PX) * 60) - first * 60) / 60) * HOUR_PX;
+  });
+  const goToday = () => {
+    setDay(new Date());
+    setNowMin(minuteOfDay(new Date()));
+    setJump((j) => j + 1);
+  };
 
   const save = (form) => {
     const current = loadEvents();
@@ -126,7 +165,7 @@ const PlanningView = () => {
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <IconButton icon={ChevronLeft} label={view === 'week' ? 'Semaine précédente' : 'Jour précédent'} onClick={() => setDay(addDays(day, -step))} />
-        <ActionButton onClick={() => setDay(new Date())}>Aujourd’hui</ActionButton>
+        <ActionButton onClick={goToday}>Aujourd’hui</ActionButton>
         <IconButton icon={ChevronRight} label={view === 'week' ? 'Semaine suivante' : 'Jour suivant'} onClick={() => setDay(addDays(day, step))} />
         <p className="type-headline first-letter:uppercase" aria-live="polite">
           {label}
@@ -193,8 +232,8 @@ const PlanningView = () => {
             ))}
           </div>
         ) : null}
-        <div className="flex">
-          <div className="w-11 shrink-0" aria-hidden="true">
+        <div ref={gridRef} data-agenda-grid className="flex overflow-y-auto overscroll-contain" style={{ maxHeight: gridHeight || undefined }}>
+          <div className="w-11 shrink-0 self-start" aria-hidden="true">
             {hours.map((h) => (
               <p key={h} className="pr-1.5 pt-0.5 text-right type-caption tabular-nums text-ui-label-2" style={{ height: HOUR_PX }}>
                 {h} h
@@ -209,6 +248,14 @@ const PlanningView = () => {
                   <div key={h} className="border-b border-ui-separator/40" style={{ height: HOUR_PX }} />
                 ))}
               </div>
+              {d.iso === todayIso ? (
+                <div
+                  data-now-line
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-ui-destructive"
+                  style={{ top: ((nowMin - first * 60) / 60) * HOUR_PX - 1 }}
+                />
+              ) : null}
               {layoutDay(d.events).map((e) => {
                 const color = kindOf(e.kind).color;
                 const height = Math.max(26, ((minutesOf(e.end) - minutesOf(e.start)) / 60) * HOUR_PX - 2);

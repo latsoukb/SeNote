@@ -307,6 +307,22 @@ export const snapToInstruments = (pos, instruments, threshold = 30) => {
 
 export const instrumentEdgeKey = edgeKey;
 
+/** Largeur, en coordonnées de page (~2,5 mm), de la bande de bord où le stylet trace. */
+export const PEN_EDGE_BAND = 10;
+
+/**
+ * Le stylet posé à `pos` sur un instrument : au bord gradué il trace le long ;
+ * ailleurs il prend l'instrument, comme le doigt, sans rien écrire.
+ */
+export const isOnTracingEdge = (pos, inst) => {
+  if (inst.type === 'ruler') {
+    const { cx, cy, rad } = getRulerSegment(inst);
+    const across = -(pos.x - cx) * Math.sin(rad) + (pos.y - cy) * Math.cos(rad);
+    return Math.abs(across) >= RULER_THICKNESS / 2 - PEN_EDGE_BAND;
+  }
+  return snapToInstruments(pos, [inst], PEN_EDGE_BAND).onRuler;
+};
+
 /** Teste si le point est sur le corps de la règle (pas seulement le bord) */
 export const hitRulerBody = (pos, ruler) => {
   const { a, b } = getRulerSegment(ruler);

@@ -3,15 +3,12 @@ import { motion } from 'framer-motion';
 import {
   CalendarClock,
   CalendarDays,
-  Timer,
   Copy,
   Folder,
   Inbox,
-  Library as LibraryIcon,
   NotebookTabs,
   LogIn,
   LogOut,
-  MessageCircleQuestion,
   RefreshCw,
   Star,
   Users,
@@ -22,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import Logo from '../Logo';
 import Icon from '../ui/icon';
+import { ExamIcon, LibraryIcon, SeniaIcon } from '../ui/app-icons';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
@@ -226,7 +224,7 @@ const LibrarySidebar = ({
       ) : null}
       {showSenia ? (
         <SidebarRow
-          icon={MessageCircleQuestion}
+          icon={SeniaIcon}
           label={<SeniaName />}
           active={view === 'senia'}
           onClick={() => onNavigate('senia')}
@@ -253,7 +251,7 @@ const LibrarySidebar = ({
         {showStudy ? (
           <>
             <SidebarRow icon={CalendarDays} label="Emploi du temps" active={view === 'planning'} onClick={() => onNavigate('planning')} />
-            <SidebarRow icon={Timer} label="Examens" active={view === 'examens'} onClick={() => onNavigate('examens')} />
+            <SidebarRow icon={ExamIcon} label="Examens" active={view === 'examens'} onClick={() => onNavigate('examens')} />
           </>
         ) : null}
       </div>

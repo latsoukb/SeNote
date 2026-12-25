@@ -1,4 +1,4 @@
-import { addDays, eventError, fromISODate, layoutDay, loadEvents, occursOn, saveEvents, toISODate, weekDays, weekStart } from './events';
+import { addDays, agendaTopMinute, eventError, fromISODate, layoutDay, loadEvents, occursOn, saveEvents, toISODate, weekDays, weekStart } from './events';
 import { nativeSchedule, nextReminder, notificationId, reminderText } from './reminders';
 
 const ev = (over = {}) => ({ id: 'a', title: 'Maths', kind: 'cours', date: '2026-12-21', start: '08:00', end: '10:00', weekly: false, place: '', reminder: 10, ...over });
@@ -80,4 +80,31 @@ test('Android : répétition hebdomadaire proche, échéance unique sinon', () =
   expect(once.schedule.at).toEqual(local('2026-12-21', 7, 50));
   expect(notificationId('w')).toBe(soon.id);
   expect(Number.isInteger(notificationId('ev-'.repeat(50)))).toBe(true);
+});
+
+describe('agendaTopMinute', () => {
+  const ev = (start, end) => ({ start, end });
+  const VISIBLE = 8 * 60;
+  const shows = (top, min) => min >= top && min <= top + VISIBLE;
+
+  it('ouvre une heure avant l’heure actuelle, matin comme soir', () => {
+    expect(agendaTopMinute([], 7 * 60, VISIBLE)).toBe(6 * 60);
+    expect(agendaTopMinute([], 21 * 60, VISIBLE)).toBe(20 * 60);
+  });
+
+  it('ne coupe pas l’événement en cours', () => {
+    const top = agendaTopMinute([ev('08:00', '12:00')], 11 * 60, VISIBLE);
+    expect(top).toBe(8 * 60 - 15);
+    expect(shows(top, 11 * 60)).toBe(true);
+  });
+
+  it('montre le prochain événement en gardant l’heure actuelle à l’écran', () => {
+    const top = agendaTopMinute([ev('14:00', '15:00')], 8 * 60, VISIBLE);
+    expect(shows(top, 8 * 60) && shows(top, 14 * 60) && shows(top, 15 * 60)).toBe(true);
+  });
+
+  it('ignore les événements finis et ne descend pas sous minuit', () => {
+    expect(agendaTopMinute([ev('08:00', '09:00')], 18 * 60, VISIBLE)).toBe(17 * 60);
+    expect(agendaTopMinute([], 10, VISIBLE)).toBe(0);
+  });
 });

@@ -589,6 +589,7 @@ const NotebookEditor = () => {
   };
 
   const instrumentsActive = (currentPage?.instruments || []).length > 0;
+  const chosenInstrument = currentPage?.instruments?.at(-1); // son icône va sur le bouton
 
   /** Instrument dont l'ancre est hors de la partie visible de la page courante : recentré sur celle-ci. */
   const placeInView = (inst) => {
@@ -682,6 +683,7 @@ const NotebookEditor = () => {
       onSetThickness={(t, i, value) => updateThickness((st) => withFavoriteValue(st, t, i, value))}
       onAddInstrument={handleAddInstrument}
       instrumentsActive={instrumentsActive}
+      chosenInstrument={chosenInstrument}
       onInsert={isPublicEdition() && !locked && !exam ? () => setInsertOpen(true) : undefined}
     />
   );

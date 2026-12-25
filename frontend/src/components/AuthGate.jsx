@@ -46,6 +46,13 @@ const LoginScreen = () => {
         <GoogleMark />
         Se connecter avec Google
       </ActionButton>
+      <p className="mt-4 type-caption text-ui-label-2">
+        {[['confidentialite', 'Confidentialité'], ['conditions', 'Conditions']].map(([page, label]) => (
+          <a key={page} className="mx-2 underline" href={`${process.env.PUBLIC_URL || ''}/${page}.html`} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        ))}
+      </p>
     </Screen>
   );
 };

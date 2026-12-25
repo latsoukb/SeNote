@@ -137,3 +137,20 @@ export const usePlanning = () => {
   }, []);
   return events;
 };
+
+/**
+ * Minute à mettre en haut de la grille à l'ouverture : l'heure actuelle (un peu
+ * d'avance au-dessus), sans couper l'événement en cours, et en descendant juste
+ * assez pour montrer le prochain si l'heure actuelle reste visible.
+ * `events` : ceux du jour ; `visibleMin` : minutes visibles sans défiler.
+ */
+export const agendaTopMinute = (events, nowMin, visibleMin) => {
+  const focus = events
+    .map((e) => ({ start: minutesOf(e.start), end: minutesOf(e.end) }))
+    .filter((e) => e.end > nowMin)
+    .sort((a, b) => a.start - b.start)[0];
+  let top = nowMin - Math.min(60, visibleMin / 4);
+  if (focus && focus.start < top) top = Math.max(focus.start - 15, nowMin - visibleMin + 30);
+  else if (focus) top = Math.max(top, Math.min(focus.end - visibleMin, focus.start - 15, nowMin - 10));
+  return Math.max(0, Math.round(top));
+};

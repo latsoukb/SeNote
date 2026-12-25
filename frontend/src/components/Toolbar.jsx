@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import { motion } from 'framer-motion';
-import { Eraser, Highlighter, MousePointer2, Pen, Plus, Ruler, ScanText, Type } from 'lucide-react';
+import { Eraser, Highlighter, MousePointer2, Pen, Plus, ScanText, Type } from 'lucide-react';
+import { instrumentIcon } from './ui/app-icons';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { paletteForTool, THICKNESS_RANGE } from '../lib/toolFavorites';
@@ -367,6 +368,7 @@ const Toolbar = ({
   onSetThickness,
   onAddInstrument,
   instrumentsActive,
+  chosenInstrument,
   onInsert,
 }) => {
   const colorEntry = colorFavorites[tool];
@@ -451,12 +453,12 @@ const Toolbar = ({
         ) : null}
         <Menu>
           <MenuTrigger asChild>
-            <IconButton icon={Ruler} size="tool" label="Instruments de géométrie" active={instrumentsActive} />
+            <IconButton icon={instrumentIcon(chosenInstrument)} size="tool" label="Instruments de géométrie" active={instrumentsActive} />
           </MenuTrigger>
           <MenuContent align="center" className="w-[15rem]">
             <MenuHeader>Dimensions réelles (A4)</MenuHeader>
             {INSTRUMENTS.map((inst) => (
-              <MenuItem key={inst.label} onSelect={() => onAddInstrument(inst.kind, inst.size)}>
+              <MenuItem key={inst.label} icon={instrumentIcon({ type: inst.kind, variant: inst.size })} onSelect={() => onAddInstrument(inst.kind, inst.size)}>
                 {inst.label}
               </MenuItem>
             ))}

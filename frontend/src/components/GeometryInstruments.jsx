@@ -10,10 +10,11 @@ import {
   stickSetSquareToRuler,
   PROTRACTOR_RADIUS,
   protractorDirection,
+  isOnTracingEdge,
 } from '../lib/instrumentSnap';
 import { collectSegments, collectSnapPoints, nearestSnapPoint } from '../lib/geometrySnapPoints';
 import { arcPoints } from '../lib/shapeGeometry';
-import { beginPenSession, endPenSession, isPenSessionActive } from '../lib/pointerInput';
+import { beginPenSession, endPenSession, isPenBusy, isPenSessionActive } from '../lib/pointerInput';
 import { arcCoverage, fullCircleShape, isFullCoverage, lockedArcs } from '../lib/compassLock';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
 
@@ -90,6 +91,9 @@ const SNAP = {
   compass: { angles: [], within: 0 },
   protractor: { angles: Array.from({ length: 24 }, (_, i) => i * 15), within: 3 },
 };
+
+/** Un contact de la main plus ancien que ça a déplacé l'instrument exprès. */
+const PALM_FIRST_MS = 700;
 
 const norm360 = (deg) => ((deg % 360) + 360) % 360;
 
@@ -193,8 +197,8 @@ const PinButton = ({ pos, offset, scale, pinned, onToggle, label }) => (
 
 /**
  * Gestes sur un instrument (décision 1) :
- * - le stylet trace toujours : son appui est confié à la page (onDrawPointerDown) ;
- * - un doigt (ou la souris) déplace l'instrument ;
+ * - le stylet posé sur un bord gradué trace : son appui est confié à la page (onDrawPointerDown) ;
+ * - ailleurs, le stylet déplace l'instrument comme un doigt (ou la souris), sans écrire ;
  * - deux doigts le font pivoter autour de leur milieu, avec aimantation et angle affiché ;
  * - le bouton de rotation reste (souris, habitudes) : rotation autour du point d'ancrage ;
  * - planté (inst.pin) : un doigt, n'importe où, fait tourner l'instrument autour du point planté,
@@ -299,21 +303,40 @@ const useInstrumentGesture = ({
     }
   };
 
+  const endGesture = () => {
+    const st = g.current;
+    if (st.pen != null) endPenSession();
+    st.pen = null;
+    st.pointers.clear();
+    st.mode = null;
+    setAngle(null);
+    onRing?.(null);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+
   const onUp = (ev) => {
     const st = g.current;
     if (!st.pointers.has(ev.pointerId)) return;
+    if (ev.type === 'pointerup') onMove(ev); // Android garde le dernier point pour le lever
     st.pointers.delete(ev.pointerId);
     if (st.mode === 'handle' || st.pointers.size === 0) {
-      st.pointers.clear();
-      st.mode = null;
-      setAngle(null);
-      onRing?.(null);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      endGesture();
       return;
     }
     begin(); // il reste un doigt : on continue en déplacement
+  };
+
+  /** La main posée avant la pointe avait pris l'instrument : il revient, le geste est abandonné. */
+  const dropPalm = () => {
+    const st = g.current;
+    if (!st.pointers.size || st.pen != null) return;
+    if (Date.now() - st.since < PALM_FIRST_MS && st.before) {
+      onUpdate(st.before);
+      instRef.current = { ...instRef.current, ...st.before }; // le geste du stylet part de là, sans attendre le rendu
+    }
+    endGesture();
   };
 
   const listen = () => {
@@ -323,16 +346,29 @@ const useInstrumentGesture = ({
   };
 
   const onBodyPointerDown = (e) => {
-    // Le stylet trace, même sur l'instrument : la page s'en occupe.
-    if (e.pointerType === 'pen') {
-      onDrawPointerDown?.(e);
-      return;
+    const pen = e.pointerType === 'pen';
+    const st = g.current;
+    if (pen) {
+      dropPalm();
+      if (isOnTracingEdge(toPage(e.clientX, e.clientY), instRef.current)) {
+        onDrawPointerDown?.(e); // au bord : on trace, la page s'en occupe
+        return;
+      }
     }
     e.stopPropagation(); // ni défilement, ni page qui tourne
     e.preventDefault();
-    const st = g.current;
-    if (st.mode === 'handle') return;
+    // Pendant qu'un stylet travaille, un contact est la main posée.
+    if (st.mode === 'handle' || st.pen != null || (e.pointerType === 'touch' && isPenBusy())) return;
     const first = st.pointers.size === 0;
+    if (first) {
+      const cur = instRef.current;
+      st.since = Date.now();
+      st.before = { x: cur.x, y: cur.y, rotation: cur.rotation || 0 };
+    }
+    if (pen) {
+      st.pen = e.pointerId;
+      beginPenSession();
+    }
     st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     begin();
     if (first) listen();
@@ -341,8 +377,13 @@ const useInstrumentGesture = ({
   const onHandlePointerDown = (e) => {
     e.stopPropagation();
     e.preventDefault();
+    if (e.pointerType === 'pen') dropPalm();
     const st = g.current;
     if (st.pointers.size) return;
+    if (e.pointerType === 'pen') {
+      st.pen = e.pointerId;
+      beginPenSession();
+    }
     const cur = instRef.current;
     const r = layerRef.current?.getBoundingClientRect();
     const center = cur.pin || cur;
@@ -763,21 +804,18 @@ const Compass = ({
   const startPart = (e, part) => {
     if (!canInteract || instRef.current.locked) return;
     const pen = e.pointerType === 'pen';
-    if (pen && part === 'needle') {
-      onDrawPointerDown?.(e);
-      return;
-    }
+    if (e.pointerType === 'touch' && isPenBusy()) return;
     e.stopPropagation();
     e.preventDefault();
     const cur = instRef.current;
     const { N, P, rad } = compassParts(cur);
     const st = {
       id: e.pointerId,
-      mode: pen ? 'arc' : part,
+      mode: pen && part === 'pencil' ? 'arc' : part,
       N0: N,
       P0: P,
       c0: { x: e.clientX, y: e.clientY },
-      arcId: pen ? e.pointerId : null,
+      arcId: pen && part === 'pencil' ? e.pointerId : null,
       pen,
     };
     if (st.mode === 'needle') st.snapPts = collectSnapPoints(strokesRef.current);
@@ -809,8 +847,8 @@ const Compass = ({
       st.arcId = null;
       st.mode = 'hold'; // la pointe reste tenue : rien ne bouge jusqu'au prochain doigt
     };
+    if (pen) beginPenSession(); // la main posée ne compte pas pendant que le stylet agit
     if (st.mode === 'arc') {
-      beginPenSession();
       beginArc(rad);
     }
 
@@ -872,13 +910,13 @@ const Compass = ({
       setSnapRing(null);
     };
     const up = (ev) => {
-      if (ev.pointerId === st.arcId) {
-        if (st.pen) endPenSession();
+      if (ev.pointerId === st.arcId && ev.pointerId !== st.id) {
         finishArc(ev.type !== 'pointercancel');
-        if (st.pen) stop();
         return;
       }
       if (ev.pointerId !== st.id) return;
+      if (ev.type === 'pointerup' && st.mode !== 'arc') move(ev); // dernier point, porté par le lever
+      if (st.pen) endPenSession();
       // La pointe lâchée termine aussi un arc en cours.
       finishArc(ev.type !== 'pointercancel');
       stop();
@@ -1356,13 +1394,11 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
   };
 
   const onKnobDown = (e) => {
-    if (!canInteract) return;
-    if (e.pointerType === 'pen') {
-      onDrawPointerDown?.(e);
-      return;
-    }
+    if (!canInteract || (e.pointerType === 'touch' && isPenBusy())) return;
     e.stopPropagation();
     e.preventDefault();
+    const pen = e.pointerType === 'pen';
+    if (pen) beginPenSession();
     const id = e.pointerId;
     const move = (ev) => {
       if (ev.pointerId !== id) return;
@@ -1378,6 +1414,7 @@ const Protractor = ({ inst, scale, tool, onUpdate, onRemove, layerRef, onDrawPoi
     };
     const up = (ev) => {
       if (ev.pointerId !== id) return;
+      if (pen) endPenSession();
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);

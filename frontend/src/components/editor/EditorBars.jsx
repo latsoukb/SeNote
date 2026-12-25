@@ -7,7 +7,6 @@ import {
   FileStack,
   Hash,
   LayoutGrid,
-  MessageCircleQuestion,
   MoreHorizontal,
   Plus,
   Redo2,
@@ -16,6 +15,7 @@ import {
   Undo2,
   Users,
 } from 'lucide-react';
+import { SeniaIcon } from '../ui/app-icons';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
 import IconButton from '../ui/icon-button';
@@ -145,7 +145,7 @@ const EditorBars = ({
       ) : null}
       {onToggleSenia ? (
         <IconButton
-          icon={MessageCircleQuestion}
+          icon={SeniaIcon}
           label="SeNia, ton répétiteur"
           active={seniaOpen}
           onClick={onToggleSenia}

@@ -84,6 +84,8 @@ export const usePullToAddPage = (scrollRef, { enabled, vertical, blocked, onAdd 
 
     const onTouchMove = (e) => {
       if (!active() || e.touches.length !== 1) return;
+      // Un instrument qu'on déplace (doigt ou stylet) ne tire pas la page.
+      if (e.target.closest?.('[data-instrument], [data-instrument-ui], [data-compass-ui]')) return;
       const p = axis(e.touches[0]);
       if (anchor === null) {
         if (!atEnd()) return;

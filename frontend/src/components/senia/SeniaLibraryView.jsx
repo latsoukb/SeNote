@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronLeft, MessageCircleQuestion, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, Plus, Trash2 } from 'lucide-react';
+import { SeniaIcon } from '../ui/app-icons';
 import { cn } from '@/lib/utils';
 import { useSenia } from '../../context/SeniaContext';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
@@ -34,7 +35,7 @@ const SeniaLibraryView = () => {
         Nouvelle conversation
       </ActionButton>
       {conversations.length === 0 ? (
-        <EmptyState icon={MessageCircleQuestion} title="Aucune conversation pour l’instant" className="py-8">
+        <EmptyState icon={SeniaIcon} title="Aucune conversation pour l’instant" className="py-8">
           {isPublicEdition()
             ? 'Pose ta première question à SeNia : explications, résumés, aide à rédiger.'
             : 'Pose ta première question à SeNia : il t’aide à trouver la réponse toi-même.'}

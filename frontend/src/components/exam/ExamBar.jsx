@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Timer } from 'lucide-react';
+import { ExamIcon } from '../ui/app-icons';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import ActionButton from '../ui/action-button';
@@ -42,7 +42,7 @@ const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon }) => {
         role="timer"
         aria-label={`Temps restant ${formatClock(left)}`}
       >
-        <Timer size={18} aria-hidden="true" />
+        <ExamIcon size={18} aria-hidden="true" />
         {formatClock(left)}
       </p>
       <p className="min-w-0 flex-1 truncate type-footnote text-ui-label-2">
