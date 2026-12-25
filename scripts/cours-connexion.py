@@ -101,4 +101,7 @@ right.write('BC² = 9 + 16', X, 15)
 right.write('BC² = 25', X, 16)
 end = right.write('donc BC = 5 cm', X, 18)
 right.rule(X + right.width('donc ', 27), line(18) + 5.5, end, line(18) + 5.3)
+# Dernière ligne : le stylet de EntryScreen.jsx est posé au bout de ce mot.
+tip = right.write('À revoir pour jeudi', X, 20)
+print(f'Pointe du stylet : {tip:.1f} {line(20):.1f}')
 right.save(f'{sys.argv[2]}/cours-2.svg')

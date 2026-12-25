@@ -1,13 +1,26 @@
-/* Écran d'entrée : un fond uni et doux, le cahier entier posé dessus. */
+/* Écran d'entrée : des vagues bleues, claires ou sombres selon le thème, et le cahier entier posé dessus. */
 .entry {
   position: relative; display: grid; min-height: 100dvh; place-items: center;
   padding: max(1rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
-  background-color: #edf0f5;
+  background: #f4f8ff linear-gradient(180deg, #f8fbff, #e9f1fe);
+  /* Texte secondaire : reste lisible même sur la vague la plus soutenue. */
+  --entry-soft: #3a4458;
+  --wave-1: #e3edfd; --wave-2: #d3e3fc; --wave-3: #b9d3fa; --wave-4: #8fb8f6;
 }
-.dark .entry { background-color: hsl(var(--ui-canvas)); }
+.dark .entry {
+  background: #0a1122 linear-gradient(180deg, #0a1020, #0c1730);
+  --entry-soft: #c3cce0;
+  --wave-1: #0e1c3a; --wave-2: #112449; --wave-3: #16315f; --wave-4: #1d4488;
+}
+.entry-waves { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.entry-wave-1 { fill: var(--wave-1); }
+.entry-wave-2 { fill: var(--wave-2); }
+.entry-wave-3 { fill: var(--wave-3); }
+.entry-wave-4 { fill: var(--wave-4); }
 .entry-fixed { position: fixed; inset: 0; z-index: 100; overflow-y: auto; }
 
-.entry-layout { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 48rem; gap: clamp(1.25rem, 5.5dvh, 4rem); }
+
+.entry-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 48rem; gap: clamp(1.25rem, 5.5dvh, 4rem); }
 
 /*
  * Le cahier : deux pages du vrai papier Seyès (A4), et les feuilles suivantes qui dépassent un peu plus bas et
@@ -26,6 +39,8 @@
 .entry-leaf { background: #fbfaf7; transform-origin: var(--spine) 0; transform: translateY(calc(var(--i) * .3%)) scaleX(calc(1 + var(--i) / 100)); }
 .entry-leaf:nth-child(odd) { background: #ccd0d8; }
 .entry-page { background-color: #fff; background-size: 100% 100%; }
+/* Le stylet dépasse de la page s'il le faut : il n'est pas découpé avec elle. */
+.entry-stylus { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .entry-page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 /* La feuille se courbe : ombre à la reliure, reflet, puis un voile léger vers le bord. */
 .entry-page::after { content: ''; position: absolute; inset: 0; background: linear-gradient(270deg, rgb(25 35 55 / .26), rgb(25 35 55 / .1) 2.5%, rgb(25 35 55 / .03) 9%, transparent 20%, transparent 82%, rgb(25 35 55 / .045)); }
@@ -36,9 +51,10 @@
 .entry-panel { width: 100%; max-width: 30rem; text-align: left; }
 .entry-brand { display: flex; flex-direction: column; align-items: flex-start; }
 .entry-logo { font-size: clamp(3rem, 2.4rem + 2.2vw, 6rem); line-height: 1; letter-spacing: -.035em; }
-.entry-slogan { margin-top: .625rem; font-size: clamp(1.1875rem, 1.05rem + .5vw, 1.75rem); line-height: 1.25; letter-spacing: -.012em; font-weight: 400; color: hsl(var(--ui-label-2)); }
+.entry-slogan { margin-top: .625rem; font-size: clamp(1.1875rem, 1.05rem + .5vw, 1.75rem); line-height: 1.25; letter-spacing: -.012em; font-weight: 400; color: var(--entry-soft); }
 .entry-text { margin-top: 1.25rem; text-wrap: balance; }
 .entry-note { margin-top: .75rem; text-wrap: balance; }
+.entry-panel .text-ui-label-2, .entry-footer .text-ui-label-2 { color: var(--entry-soft); }
 .entry-action { margin-top: 1.75rem; }
 .entry-footer { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 1rem; }
 .entry-footer a { display: inline-flex; min-height: 44px; align-items: center; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; outline: none; }

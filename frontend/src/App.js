@@ -70,8 +70,8 @@ function App() {
   return (
     <ErrorBoundary>
     <MotionConfig reducedMotion="user">
-    <AccessGate>
-      <ThemeProvider>
+    <ThemeProvider>
+      <AccessGate>
         <SettingsProvider>
          <AuthProvider>
           <AuthGate>
@@ -104,8 +104,8 @@ function App() {
           </AuthGate>
          </AuthProvider>
         </SettingsProvider>
-      </ThemeProvider>
-    </AccessGate>
+      </AccessGate>
+    </ThemeProvider>
     </MotionConfig>
     </ErrorBoundary>
   );
