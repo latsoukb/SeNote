@@ -2,8 +2,8 @@
  * Exécution d'un mode à partir de l'état saisi dans l'interface (champs texte, choix, données).
  * Pure : l'interface appelle runMode puis affiche les lignes retournées.
  */
-import { formatNumber, mathError, syntaxError } from './math';
-import { evaluate, evaluateComplex } from './evaluate';
+import { cabs, carg, formatNumber, fromRadians, mathError, normalCdf, normalInv, normalPdf, syntaxError } from './math';
+import { evaluate, evaluateAll, evaluateComplex } from './evaluate';
 import {
   BASES,
   baseViews,
@@ -37,7 +37,9 @@ export const MODES = [
   { id: 'DIST', label: 'Distributions' },
 ];
 
-export const REG_TYPES = ['LIN', 'LOG', 'EXP', 'PWR', 'INV', 'QUAD'];
+export const REG_TYPES = ['LIN', 'LOG', 'EXP', 'ABX', 'PWR', 'INV', 'QUAD'];
+/** Libellés des régressions, tels que la calculatrice les présente. */
+export const REG_LABELS = { LIN: 'A+BX', LOG: 'A+B·lnX', EXP: 'A·e^BX', ABX: 'A·B^X', PWR: 'A·X^B', INV: 'A+B/X', QUAD: 'A+BX+CX²' };
 export const EQN_TYPES = [
   { id: 'LIN2', label: 'Système 2 inconnues', n: 2 },
   { id: 'LIN3', label: 'Système 3 inconnues', n: 3 },
@@ -45,13 +47,16 @@ export const EQN_TYPES = [
   { id: 'CUBIC', label: 'Degré 3', n: 4 },
 ];
 export const DIST_KINDS = [
-  { id: 'NORM_PDF', label: 'Normale f(x)', args: ['x', 'μ', 'σ'] },
-  { id: 'NORM_CDF', label: 'Normale P(X≤x)', args: ['x', 'μ', 'σ'] },
-  { id: 'NORM_INV', label: 'Normale inverse', args: ['p', 'μ', 'σ'] },
+  { id: 'NORM_PDF', label: 'Normale f(x)', args: ['x', 'μ', 'σ'], sigma: true },
+  { id: 'NORM_CDF', label: 'Normale P(X≤x)', args: ['x', 'μ', 'σ'], sigma: true },
+  { id: 'NORM_CD_RANGE', label: 'Normale P(a≤X≤b)', args: ['a', 'b', 'μ', 'σ'], sigma: true },
+  { id: 'NORM_INV', label: 'Normale inverse', args: ['p', 'μ', 'σ'], sigma: true },
   { id: 'BINOM_PD', label: 'Binomiale P(X=x)', args: ['n', 'x', 'p'] },
   { id: 'BINOM_CD', label: 'Binomiale P(X≤x)', args: ['n', 'x', 'p'] },
   { id: 'POISSON_PD', label: 'Poisson P(X=x)', args: ['λ', 'x'] },
   { id: 'POISSON_CD', label: 'Poisson P(X≤x)', args: ['λ', 'x'] },
+  { id: 'GEO_PD', label: 'Géométrique P(X=x)', args: ['x', 'p'] },
+  { id: 'GEO_CD', label: 'Géométrique P(X≤x)', args: ['x', 'p'] },
 ];
 export const MATRIX_OPS = ['det', 'inv', 'T', '+', '-', '*', 'scale'];
 export const VECTOR_OPS = ['+', '-', 'dot', 'cross', 'norm', 'scale'];
@@ -86,6 +91,25 @@ export const addDatum = (data, x, y = null) => {
   return [...data, [x, y]];
 };
 
+/** Loi normale sur les données : moyenne et écart-type de population σx, comme la calculatrice. */
+const normalFromData = (data, f, format, unit, memory) => {
+  const s = statOneVar(data.map(([x]) => x));
+  if (!(s.sdPop > 0)) throw mathError();
+  const lines = [`μ = ${show(s.mean, format)}`, `σ = ${show(s.sdPop, format)}`];
+  const xt = (f.x ?? '').trim();
+  if (xt !== '') {
+    const x = evaluate(xt, { unit, vars: memory });
+    lines.push(`f(x) = ${show(normalPdf(x, s.mean, s.sdPop), format)}`);
+    lines.push(`P(X≤x) = ${show(normalCdf(x, s.mean, s.sdPop), format)}`);
+  }
+  const pt = (f.p ?? '').trim();
+  if (pt !== '') {
+    const p = evaluate(pt, { unit, vars: memory });
+    lines.push(`X(p) = ${show(normalInv(p, s.mean, s.sdPop), format)}`);
+  }
+  return { lines };
+};
+
 /**
  * Lignes de résultat du mode courant. state contient les champs et les choix ; settings = { unit, format, memory, random }.
  * Retourne { lines: string[], ans?: number } ; lève un CalcError en cas d'erreur.
@@ -95,13 +119,19 @@ export const runMode = (mode, state, settings) => {
   const f = state.fields ?? {};
   switch (mode) {
     case 'COMP': {
-      const v = evaluate(f.expr ?? '', { unit, vars: memory, random });
-      return { lines: [show(v, format)], ans: v };
+      // Pol et Rec donnent deux résultats (r et θ, ou x et y), affichés l'un sous l'autre.
+      const values = evaluateAll(f.expr ?? '', { unit, vars: memory, random });
+      return { lines: values.map((v) => show(v, format)), ans: values[0] };
     }
     case 'CMPLX': {
       const z = evaluateComplex(f.expr ?? '', { unit, vars: memory, random });
       const sign = z.im < 0 ? '−' : '+';
-      return { lines: [`${show(z.re, format)} ${sign} ${show(Math.abs(z.im), format)}i`] };
+      return {
+        lines: [
+          `${show(z.re, format)} ${sign} ${show(Math.abs(z.im), format)}i`,
+          `${show(cabs(z), format)}∠${show(fromRadians(carg(z), unit), format)}`,
+        ],
+      };
     }
     case 'BASE': {
       const value = evaluateBase(f.expr ?? '', BASES[state.base ?? 'DEC']);
@@ -110,6 +140,10 @@ export const runMode = (mode, state, settings) => {
     }
     case 'STAT': {
       const data = state.data ?? [];
+      if (state.statAction === 'norm') {
+        if (data.length === 0) throw mathError();
+        return normalFromData(data, f, format, unit, memory);
+      }
       const hasY = data.some(([, y]) => y !== null);
       if (!hasY) {
         const s = statOneVar(data.map(([x]) => x));
@@ -140,14 +174,11 @@ export const runMode = (mode, state, settings) => {
         const xs = solveSystem(rows, consts);
         return { lines: xs.map((x, i) => `x${i + 1} = ${show(x, format)}`) };
       }
-      const coeffs = type.id === 'QUAD'
-        ? [cell(f, 'a'), cell(f, 'b'), cell(f, 'c')]
-        : [cell(f, 'a'), cell(f, 'b'), cell(f, 'c'), cell(f, 'd')];
       if (type.id === 'QUAD') {
-        const [r1, r2] = solveQuadratic(coeffs[0], coeffs[1], coeffs[2]);
+        const [r1, r2] = solveQuadratic(cell(f, 'a'), cell(f, 'b'), cell(f, 'c'));
         return { lines: [rootLine('x1', r1, format), rootLine('x2', r2, format)] };
       }
-      const roots = solvePolynomial(coeffs);
+      const roots = solvePolynomial([cell(f, 'a'), cell(f, 'b'), cell(f, 'c'), cell(f, 'd')]);
       return { lines: roots.map((r, i) => rootLine(`x${i + 1}`, r, format)) };
     }
     case 'MATRIX': {
@@ -188,7 +219,8 @@ export const runMode = (mode, state, settings) => {
       };
     }
     case 'INEQ': {
-      const coeffs = [cell(f, 'a'), cell(f, 'b'), cell(f, 'c')];
+      const deg = state.ineqDeg ?? 2;
+      const coeffs = deg === 3 ? [cell(f, 'a'), cell(f, 'b'), cell(f, 'c'), cell(f, 'd')] : [cell(f, 'a'), cell(f, 'b'), cell(f, 'c')];
       const op = state.ineqOp ?? '>';
       const ivs = solveInequality(coeffs, op);
       if (ivs.length === 0) return { lines: ['Aucune solution'] };
@@ -196,8 +228,8 @@ export const runMode = (mode, state, settings) => {
         lines: ivs.map((iv) => {
           const lo = iv.lo === null ? '−∞' : show(iv.lo, format);
           const hi = iv.hi === null ? '+∞' : show(iv.hi, format);
-          const l = iv.lo === null ? '(' : iv.loInc ? '[' : '(';
-          const h = iv.hi === null ? ')' : iv.hiInc ? ']' : ')';
+          const l = iv.loInc ? '[' : '(';
+          const h = iv.hiInc ? ']' : ')';
           return `x ∈ ${l}${lo} ; ${hi}${h}`;
         }),
       };
@@ -208,16 +240,13 @@ export const runMode = (mode, state, settings) => {
       return { lines: [r.ok ? 'Vrai' : 'Faux', `L = ${show(r.lhs, format)}`, `R = ${show(r.rhs, format)}`] };
     }
     case 'DIST': {
-      const kind = state.distKind ?? 'NORM_CDF';
-      const args = [cell(f, 'p1'), cell(f, 'p2'), cell(f, 'p3')].slice(0, kind.startsWith('POISSON') ? 2 : 3);
-      if (kind.startsWith('NORM')) {
-        // Moyenne 0 et écart-type 1 par défaut si les champs sont vides.
-        return { lines: [show(distribution(kind, [args[0], args[1], args[2] || 1]), format)] };
-      }
-      return { lines: [show(distribution(kind, args), format)] };
+      const kind = DIST_KINDS.find((d) => d.id === state.distKind) ?? DIST_KINDS[1];
+      const vals = kind.args.map((_, i) => cell(f, `p${i + 1}`));
+      // Écart-type 1 quand son champ est vide (un σ nul serait une erreur).
+      if (kind.sigma && (f[`p${kind.args.length}`] ?? '').trim() === '') vals[kind.args.length - 1] = 1;
+      return { lines: [show(distribution(kind.id, vals), format)] };
     }
     default:
       throw syntaxError();
   }
 };
-

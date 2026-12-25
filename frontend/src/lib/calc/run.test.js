@@ -22,8 +22,8 @@ describe('runMode : COMP', () => {
 
 describe('runMode : CMPLX et BASE', () => {
   test('CMPLX affiche partie réelle et imaginaire', () => {
-    expect(run('CMPLX', { fields: { expr: '(1+2i)(3-i)' } }).lines).toEqual(['5 + 5i']);
-    expect(run('CMPLX', { fields: { expr: '1-2i' } }).lines).toEqual(['1 − 2i']);
+    expect(run('CMPLX', { fields: { expr: '(1+2i)(3-i)' } }).lines).toEqual(['5 + 5i', '7.071067812∠45']);
+    expect(run('CMPLX', { fields: { expr: '1-2i' } }).lines[0]).toBe('1 − 2i');
   });
 
   test('BASE affiche les quatre bases', () => {

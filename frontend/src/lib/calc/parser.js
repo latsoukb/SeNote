@@ -12,7 +12,7 @@ export const FUNCTIONS = new Set([
   'sin', 'cos', 'tan', 'asin', 'acos', 'atan',
   'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh',
   'ln', 'log', 'exp', 'sqrt', 'cbrt', 'abs', 'int', 'frac', 'Pol',
-  'arg', 'conj', 'Re', 'Im',
+  'arg', 'conj', 'Re', 'Im', 'Gamma', 'Rec',
 ]);
 export const CONSTANTS = new Set(['pi', 'e', 'i']);
 export const VARIABLES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'M', 'X', 'Y', 'ans']);

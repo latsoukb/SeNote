@@ -6,6 +6,7 @@ import { evalRealNode, normalizeEnv, roundSig } from './evaluate';
 import { parse } from './parser';
 import {
   CalcError,
+  clean,
   cx,
   det as detOf,
   dimensionError,
@@ -228,15 +229,16 @@ export const regress = (pairs, type = 'LIN') => {
   }
   // Chaque modèle se ramène à une droite sur des données transformées (x', y').
   const useLogX = type === 'LOG' || type === 'PWR';
-  const useLogY = type === 'EXP' || type === 'PWR';
-  if (!['LIN', 'LOG', 'EXP', 'PWR', 'INV'].includes(type)) throw syntaxError();
+  const useLogY = type === 'EXP' || type === 'PWR' || type === 'ABX';
+  if (!['LIN', 'LOG', 'EXP', 'ABX', 'PWR', 'INV'].includes(type)) throw syntaxError();
   if (useLogX && xs.some((x) => x <= 0)) throw mathError();
   if (useLogY && ys.some((y) => y <= 0)) throw mathError();
   if (type === 'INV' && xs.some((x) => x === 0)) throw mathError();
   const tx = useLogX ? xs.map(Math.log) : type === 'INV' ? xs.map((x) => 1 / x) : xs;
   const ty = useLogY ? ys.map(Math.log) : ys;
   const fit = linearFit(tx, ty);
-  return { type, A: useLogY ? Math.exp(fit.A) : fit.A, B: fit.B, r: fit.r };
+  // ABX : y = A·B^x, donc B = e^b ; EXP : y = A·e^(Bx), B reste b.
+  return { type, A: useLogY ? Math.exp(fit.A) : fit.A, B: type === 'ABX' ? Math.exp(fit.B) : fit.B, r: fit.r };
 };
 
 /** Valeur prédite ŷ pour une régression ajustée. */
@@ -245,6 +247,7 @@ export const predictY = (fit, x) => {
     case 'LIN': return fit.A + fit.B * x;
     case 'LOG': return fit.A + fit.B * Math.log(x);
     case 'EXP': return fit.A * Math.exp(fit.B * x);
+    case 'ABX': return fit.A * fit.B ** x;
     case 'PWR': return fit.A * x ** fit.B;
     case 'INV': return fit.A + fit.B / x;
     case 'QUAD': return fit.A + fit.B * x + fit.C * x * x;
@@ -377,9 +380,11 @@ export const solveInequality = (coeffs, op) => {
   };
   let c = coeffs.slice();
   while (c.length > 1 && c[0] === 0) c = c.slice(1);
-  if (c.length > 3) throw syntaxError();
-  const roots = c.length === 1 ? [] : c.length === 2 ? [-c[1] / c[0]] : solveQuadratic(c[0], c[1], c[2]).filter((r) => r.im === 0).map((r) => r.re);
-  const crit = [...new Set(roots.map((r) => roundSig(r)))].sort((a, b) => a - b);
+  if (c.length > 4) throw syntaxError();
+  // Degré 1 : une racine. Degré 2 : formule. Degré 3 : racines de Durand–Kerner, seules les réelles comptent.
+  const roots = c.length === 1 ? [] : c.length === 2 ? [-c[1] / c[0]] : c.length === 3 ? solveQuadratic(c[0], c[1], c[2]).filter((r) => r.im === 0).map((r) => r.re) : polyRoots(c).filter((r) => r.im === 0).map((r) => r.re);
+  // clean : une racine calculée à 1e-17 près de 0 doit s'afficher 0.
+  const crit = [...new Set(roots.map((r) => clean(roundSig(r))))].sort((a, b) => a - b);
   const bounds = [-Infinity, ...crit, Infinity];
   const intervals = [];
   for (let k = 0; k < bounds.length - 1; k += 1) {
@@ -428,6 +433,20 @@ export const distribution = (kind, args) => {
     case 'NORM_PDF': return normalPdf(a, b, c);
     case 'NORM_CDF': return normalCdf(a, b, c);
     case 'NORM_INV': return normalInv(a, b, c);
+    case 'NORM_CD_RANGE': {
+      // P(lower ≤ X ≤ upper) pour une loi normale de moyenne μ et d'écart-type σ.
+      if (!(args[3] > 0) || args[0] > args[1]) throw mathError();
+      return normalCdf(args[1], args[2], args[3]) - normalCdf(args[0], args[2], args[3]);
+    }
+    case 'GEO_PD': {
+      // P(X = x) : premier succès au x-ième essai, x ≥ 1 entier, probabilité p.
+      if (!Number.isInteger(a) || a < 1 || !(b > 0 && b <= 1)) throw mathError();
+      return b * (1 - b) ** (a - 1);
+    }
+    case 'GEO_CD': {
+      if (!Number.isInteger(a) || a < 1 || !(b > 0 && b <= 1)) throw mathError();
+      return 1 - (1 - b) ** a;
+    }
     case 'BINOM_PD': {
       // P(X = x) avec n essais, probabilité p.
       if (!Number.isInteger(a) || a < 0 || !Number.isInteger(b) || b < 0 || b > a || !(c >= 0 && c <= 1)) throw mathError();

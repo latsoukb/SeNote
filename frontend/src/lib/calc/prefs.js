@@ -15,6 +15,8 @@ export const FORMATS = [
   { id: 'norm', label: 'Norm', mode: 'norm', digits: 10 },
   { id: 'fix2', label: 'Fix 2', mode: 'fix', digits: 2 },
   { id: 'sci3', label: 'Sci 3', mode: 'sci', digits: 3 },
+  { id: 'eng3', label: 'Eng 3', mode: 'eng', digits: 3 },
+  { id: 'dms', label: '→DMS', mode: 'dms', digits: 10 },
 ];
 
 export const DEFAULT_PREFS = {

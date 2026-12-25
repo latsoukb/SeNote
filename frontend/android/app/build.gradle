@@ -13,8 +13,8 @@ android {
         applicationId "com.senote.tablet"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 92
-        versionName "1.91"
+        versionCode 93
+        versionName "1.92"
         // Identifiant d'APPLICATION AdMob : variable d'environnement ADMOB_APP_ID ; sans elle, l'identifiant de TEST de Google.
         resValue "string", "admob_app_id", System.getenv("ADMOB_APP_ID") ?: "ca-app-pub-3940256099942544~3347511713"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

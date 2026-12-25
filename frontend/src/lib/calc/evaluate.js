@@ -24,6 +24,7 @@ import {
   nCr,
   nPr,
   finite,
+  gamma,
   syntaxError,
   toRadians,
 } from './math';
@@ -129,6 +130,7 @@ const REAL_FN = {
   frac: (x) => x - Math.trunc(x),
   arg: (x, u) => (x >= 0 ? 0 : fromRadians(Math.PI, u)),
   conj: (x) => x,
+  Gamma: (x) => gamma(x),
 };
 
 const applyPost = (op, x) => {
@@ -188,6 +190,11 @@ export const evalRealNode = (node, env) => {
       if (node.name === 'Pol') {
         const [x, y] = node.args.map(ev);
         return finite(Math.hypot(x, y));
+      }
+      if (node.name === 'Rec') {
+        // Rec(r, θ) : abscisse x = r·cos θ (la deuxième sortie, y, est donnée par evaluateAll).
+        const [r, t] = node.args.map(ev);
+        return finite(r * cosOf(t, env.unit));
       }
       if (node.name === 'Re') return ev(node.args[0]);
       if (node.name === 'Im') return 0;
@@ -301,3 +308,21 @@ export const evaluateComplex = (src, options) => {
   return evalComplexNode(parse(src), env);
 };
 
+
+/**
+ * Sorties d'une expression : Pol(x, y) donne (r, θ) et Rec(r, θ) donne (x, y), comme sur l'écran.
+ * Toute autre expression ne donne qu'une valeur.
+ */
+export const evaluateAll = (src, options) => {
+  const env = normalizeEnv(options);
+  const tree = parse(src);
+  if (tree.t === 'call' && tree.name === 'Pol') {
+    const [x, y] = tree.args.map((a) => evalRealNode(a, env));
+    return [finite(Math.hypot(x, y)), roundSig(fromRadians(Math.atan2(y, x), env.unit))];
+  }
+  if (tree.t === 'call' && tree.name === 'Rec') {
+    const [r, t] = tree.args.map((a) => evalRealNode(a, env));
+    return [finite(r * cosOf(t, env.unit)), finite(r * sinOf(t, env.unit))];
+  }
+  return [evalRealNode(tree, env)];
+};

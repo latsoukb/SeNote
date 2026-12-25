@@ -560,8 +560,8 @@ describe('INEQ', () => {
     expect(solveInequality([1, 0, 1], '<')).toEqual([]);
   });
 
-  test('degré trop élevé', () => {
-    expect(err(() => solveInequality([1, 0, 0, 0], '>'))).toBeInstanceOf(CalcError);
+  test('degré au-delà de 3 refusé', () => {
+    expect(err(() => solveInequality([1, 0, 0, 0, 0], '>'))).toBeInstanceOf(CalcError);
   });
 });
 

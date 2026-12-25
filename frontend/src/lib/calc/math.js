@@ -251,9 +251,50 @@ const trimZeros = (s) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, 
  * norm : jusqu'à 10 chiffres significatifs, notation scientifique hors de [1e-9 ; 1e10[ (réglage Norm 1).
  * fix n : n décimales. sci n : n chiffres significatifs en notation scientifique.
  */
+/**
+ * Gamma : Γ(x) = Γ(x+n)/(x(x+1)…(x+n−1)) pour décaler x au-dessus de 15,
+ * puis série de Stirling (termes jusqu'à 1/x⁹, erreur relative < 1e-13 à ce seuil).
+ * Pour x < 1/2, formule des compléments : Γ(x)Γ(1−x) = π/sin(πx).
+ */
+export const gamma = (x) => {
+  if (!Number.isFinite(x) || (Number.isInteger(x) && x <= 0)) throw mathError();
+  if (x < 0.5) return Math.PI / (Math.sin(Math.PI * x) * gamma(1 - x));
+  let shifted = x;
+  let prod = 1;
+  while (shifted < 15) {
+    prod *= shifted;
+    shifted += 1;
+  }
+  const lnG = (shifted - 0.5) * Math.log(shifted) - shifted + 0.5 * Math.log(2 * Math.PI)
+    + 1 / (12 * shifted) - 1 / (360 * shifted ** 3) + 1 / (1260 * shifted ** 5)
+    - 1 / (1680 * shifted ** 7) + 1 / (1188 * shifted ** 9);
+  return finite(Math.exp(lnG) / prod);
+};
+
+/** Degrés, minutes, secondes : 1.5 → 1°30'0". Les secondes sont arrondies au millionième de seconde. */
+export const toDms = (x) => {
+  const sign = x < 0 ? '−' : '';
+  const total = Math.round(Math.abs(x) * 3600 * 1e6) / 1e6;
+  const d = Math.floor(total / 3600);
+  const rem = total - d * 3600;
+  const m = Math.floor(rem / 60);
+  const sec = Math.round((rem - m * 60) * 1e6) / 1e6;
+  return `${sign}${d}°${m}'${trimZeros(sec.toFixed(6))}"`;
+};
+
+/** Notation ingénieur : exposant multiple de 3, mantisse à `digits` chiffres significatifs. */
+export const formatEng = (x, digits = 3) => {
+  const e = Math.floor(Math.log10(Math.abs(x)));
+  const eng = Math.floor(e / 3) * 3;
+  const mant = Number((x / 10 ** eng).toPrecision(digits));
+  return `${mant}E${eng}`;
+};
+
 export const formatNumber = (x, { mode = 'norm', digits = 10 } = {}) => {
   if (!Number.isFinite(x)) throw mathError();
-  if (x === 0) return '0';
+  if (x === 0) return mode === 'dms' ? '0°0\'0"' : '0';
+  if (mode === 'dms') return toDms(x);
+  if (mode === 'eng') return formatEng(x, digits);
   if (mode === 'fix') {
     const s = x.toFixed(digits);
     return /^-?0\.?0*$/.test(s) ? '0' : s;

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import IconButton from '../ui/icon-button';
 import { CalcError } from '@/lib/calc/math';
 import { evaluate } from '@/lib/calc/evaluate';
-import { addDatum, DIST_KINDS, EQN_TYPES, MATRIX_OPS, MODES, REG_TYPES, runMode, VECTOR_OPS } from '@/lib/calc/run';
+import { addDatum, DIST_KINDS, EQN_TYPES, MATRIX_OPS, MODES, REG_LABELS, REG_TYPES, runMode, VECTOR_OPS } from '@/lib/calc/run';
 import { FORMATS, PALETTES, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
 
 const WIDTH = 344;
@@ -78,6 +78,8 @@ const FN_KEYS = [
   { k: 'Ran#', t: 'Ran#', s: 'int(' },
   { k: 'ans', t: 'ans', s: 'frac(' },
   { k: '°', t: '°', s: "'" },
+  { k: 'Γ', t: 'Gamma(', s: 'Rec(' },
+  { k: 'Rec', t: 'Rec(', s: 'Gamma(' },
 ];
 const VAR_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'M', 'X', 'Y'];
 // Chiffres et opérateurs : « − » saisi comme « - » (le moteur lit le signe ASCII).
@@ -97,7 +99,8 @@ export const fieldsFor = (mode, s) => {
     case 'BASE':
       return [{ key: 'expr', label: 'Expression' }];
     case 'STAT':
-      return [{ key: 'x', label: 'x' }, { key: 'y', label: 'y (facultatif)' }];
+      // Loi normale : x (valeur) et p (probabilité pour la loi inverse) ; sinon x et y (régressions).
+      return s.statAction === 'norm' ? [{ key: 'x', label: 'x' }, { key: 'p', label: 'p (inverse)' }] : [{ key: 'x', label: 'x' }, { key: 'y', label: 'y (facultatif)' }];
     case 'EQN': {
       const t = EQN_TYPES.find((e) => e.id === s.eqnType) ?? EQN_TYPES[0];
       if (t.id === 'LIN2' || t.id === 'LIN3') {
@@ -126,7 +129,9 @@ export const fieldsFor = (mode, s) => {
     case 'TABLE':
       return [{ key: 'expr', label: 'f(X)' }, { key: 'start', label: 'Début' }, { key: 'end', label: 'Fin' }, { key: 'step', label: 'Pas' }];
     case 'INEQ':
-      return [{ key: 'a', label: 'a (x²)' }, { key: 'b', label: 'b (x)' }, { key: 'c', label: 'c' }];
+      return s.ineqDeg === 3
+        ? [{ key: 'a', label: 'a (x³)' }, { key: 'b', label: 'b (x²)' }, { key: 'c', label: 'c (x)' }, { key: 'd', label: 'd' }]
+        : [{ key: 'a', label: 'a (x²)' }, { key: 'b', label: 'b (x)' }, { key: 'c', label: 'c' }];
     case 'VERIF':
       return [{ key: 'lhs', label: 'Membre gauche' }, { key: 'rhs', label: 'Membre droit' }, { key: 'x', label: 'X' }];
     case 'DIST': {
@@ -179,6 +184,8 @@ const Calculator = ({ open, onOpenChange }) => {
     vectorOther: 'b',
     distKind: 'NORM_CDF',
     ineqOp: '>',
+    ineqDeg: 2,
+    statAction: 'stats',
     data: [],
   });
   const [result, setResult] = useState({ lines: [], error: null });
@@ -354,8 +361,8 @@ const Calculator = ({ open, onOpenChange }) => {
                 ))}
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex gap-1" role="group" aria-label="Format d’affichage">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Format d’affichage">
                 {FORMATS.map((f) => (
                   <Chip key={f.id} active={prefs.format === f.id} label={`Affichage ${f.label}`} onPress={() => setPref({ format: f.id })}>{f.label}</Chip>
                 ))}
@@ -398,9 +405,15 @@ const Calculator = ({ open, onOpenChange }) => {
               </div>
             )}
             {mode === 'STAT' && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Type d’analyse">
+                <Chip active={st.statAction !== 'norm'} label="Statistiques et régressions" onPress={() => setSt((s) => ({ ...s, statAction: 'stats', fields: {} }))}>Stats</Chip>
+                <Chip active={st.statAction === 'norm'} label="Loi normale sur les données" onPress={() => setSt((s) => ({ ...s, statAction: 'norm', fields: {} }))}>Loi normale</Chip>
+              </div>
+            )}
+            {mode === 'STAT' && st.statAction !== 'norm' && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Régression">
                 {REG_TYPES.map((t) => (
-                  <Chip key={t} active={st.regType === t} label={`Régression ${t}`} onPress={() => setSt((s) => ({ ...s, regType: t }))}>{t}</Chip>
+                  <Chip key={t} active={st.regType === t} label={`Régression ${REG_LABELS[t]}`} onPress={() => setSt((s) => ({ ...s, regType: t }))}>{REG_LABELS[t]}</Chip>
                 ))}
               </div>
             )}
@@ -421,6 +434,13 @@ const Calculator = ({ open, onOpenChange }) => {
                 ))}
                 {(mode === 'MATRIX' ? MATRIX_OPS : VECTOR_OPS).map((o) => (
                   <Chip key={o} active={st.op === o} label={`Opération ${o}`} onPress={() => setSt((s) => ({ ...s, op: o }))}>{o === 'scale' ? 'k·' : o}</Chip>
+                ))}
+              </div>
+            )}
+            {mode === 'INEQ' && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Degré">
+                {[2, 3].map((d) => (
+                  <Chip key={d} active={st.ineqDeg === d} label={`Degré ${d}`} onPress={() => setSt((s) => ({ ...s, ineqDeg: d, fields: {} }))}>{`Degré ${d}`}</Chip>
                 ))}
               </div>
             )}
