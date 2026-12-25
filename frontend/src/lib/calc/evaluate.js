@@ -2,7 +2,8 @@
  * Évaluation des arbres produits par parser.js : version réelle (COMP) et complexe (CMPLX).
  * env = { unit: 'DEG'|'RAD'|'GRAD', vars: {A:…, ans:…}, random: () => [0;1[ }
  */
-import { parse } from './parser';
+import { parse, STAT_VARS } from './parser';
+import { CONSTANTS_LIST, convert } from './tables';
 import {
   UNITS,
   cabs,
@@ -24,6 +25,12 @@ import {
   nCr,
   nPr,
   finite,
+  formatNumber,
+  gcd,
+  lcm,
+  normalPdf,
+  normalInv,
+  stdNormalCdf,
   gamma,
   syntaxError,
   toRadians,
@@ -36,6 +43,9 @@ export const normalizeEnv = (env = {}) => {
     unit,
     vars: env.vars ?? {},
     random: env.random ?? Math.random,
+    // Rnd( arrondit selon le réglage d'affichage ; stat donne les régressions et la moyenne des données.
+    format: env.format ?? { mode: 'norm', digits: 10 },
+    stat: env.stat ?? null,
   };
 };
 
@@ -131,10 +141,138 @@ const REAL_FN = {
   arg: (x, u) => (x >= 0 ? 0 : fromRadians(Math.PI, u)),
   conj: (x) => x,
   Gamma: (x) => gamma(x),
+  Ten: (x) => finite(10 ** x),
+  Intg: (x) => Math.floor(x),
+  S_P: (x) => stdNormalCdf(x),
+  S_Q: (x) => Math.abs(stdNormalCdf(x) - 0.5),
+  S_R: (x) => 1 - stdNormalCdf(x),
 };
 
-const applyPost = (op, x) => {
+/** Fonctions dont le premier argument est une expression en X, évaluée plusieurs fois. */
+const GK_X = [0.991455371120812639, 0.949107912342758525, 0.864864423359769073, 0.741531185599394440, 0.586087235467691130, 0.405845151377397167, 0.207784955007898468, 0];
+const GK_K = [0.022935322010529225, 0.063092092629978553, 0.104790010322250184, 0.140653259715525919, 0.169004726639267903, 0.190350578064785410, 0.204432940075298892, 0.209482141084727828];
+const GK_G = [0, 0.129484966168869693, 0, 0.279705391489276668, 0, 0.381830050505118945, 0, 0.417959183673469388];
+
+const integrate = (f, a, b) => {
+  const panel = (lo, hi) => {
+    const mid = (lo + hi) / 2;
+    const half = (hi - lo) / 2;
+    let k = 0;
+    let g = 0;
+    GK_X.forEach((x, i) => {
+      const v = x === 0 ? f(mid) : f(mid - half * x) + f(mid + half * x);
+      k += GK_K[i] * v;
+      g += GK_G[i] * v;
+    });
+    return { lo, hi, k: k * half, err: Math.abs(k - g) * Math.abs(half) };
+  };
+  // On redécoupe toujours l'intervalle le moins précis.
+  let parts = [panel(a, b)];
+  for (let n = 0; n < 400; n += 1) {
+    const total = parts.reduce((s, q) => s + q.k, 0);
+    const err = parts.reduce((s, q) => s + q.err, 0);
+    if (err <= 1e-13 * Math.max(1e-3, Math.abs(total))) break;
+    const worst = parts.reduce((w, q) => (q.err > w.err ? q : w));
+    const mid = (worst.lo + worst.hi) / 2;
+    if (mid === worst.lo || mid === worst.hi) break;
+    parts = [...parts.filter((q) => q !== worst), panel(worst.lo, mid), panel(mid, worst.hi)];
+  }
+  const total = parts.reduce((s, q) => s + q.k, 0);
+  // Une intégrale divergente garde une erreur grande devant sa valeur.
+  if (parts.reduce((s, q) => s + q.err, 0) > 1e-4 * Math.max(1, Math.abs(total))) throw mathError();
+  return finite(clean(Number(total.toPrecision(12))));
+};
+
+/** Dérivée par différences centrées extrapolées (Ridders). */
+const derive = (f, x) => {
+  let h = 0.1 * Math.max(1, Math.abs(x));
+  const T = [[]];
+  let best = NaN;
+  let err = Infinity;
+  for (let i = 0; i < 12; i += 1) {
+    let v;
+    try {
+      v = (f(x + h) - f(x - h)) / (2 * h);
+    } catch (e) {
+      // Pas trop grand : x − h sort du domaine (ln, √) ; on recommence plus près.
+      h /= 2;
+      T.length = 0;
+      continue;
+    }
+    const row = [v];
+    const prev = T[T.length - 1];
+    if (prev?.length) {
+      let fac = 4;
+      for (let j = 0; j < prev.length; j += 1) {
+        row.push((row[j] * fac - prev[j]) / (fac - 1));
+        fac *= 4;
+        const e = Math.max(Math.abs(row[j + 1] - row[j]), Math.abs(row[j + 1] - prev[j]));
+        if (e <= err) {
+          err = e;
+          best = row[j + 1];
+        }
+      }
+    }
+    T.push(row);
+    h /= 2;
+  }
+  if (!Number.isFinite(best)) throw mathError();
+  return clean(Number(best.toPrecision(10)));
+};
+
+const accumulate = (f, a, b, start, step) => {
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a > b || b - a > 100000) throw mathError();
+  let acc = start;
+  for (let k = a; k <= b; k += 1) acc = finite(step(acc, f(k)));
+  return acc;
+};
+
+const LAZY_FN = {
+  Integ: (f, [a, b]) => integrate(f, a, b),
+  Deriv: (f, [x]) => derive(f, x),
+  Sigma: (f, [a, b]) => accumulate(f, a, b, 0, (s, v) => s + v),
+  Prodt: (f, [a, b]) => accumulate(f, a, b, 1, (s, v) => s * v),
+};
+
+/** Fonctions à plusieurs arguments, ou qui dépendent des réglages ou des données. */
+const MULTI_FN = {
+  GCD: ([a, b]) => gcd(a, b),
+  LCM: ([a, b]) => lcm(a, b),
+  RanInt: ([a, b], env) => {
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a >= b) throw mathError();
+    return a + Math.floor(env.random() * (b - a + 1));
+  },
+  Rnd: ([x], env) => roundToFormat(x, env.format),
+  S_pdf: ([x], env) => normalPdf(x, need(env, 'S_meanx'), need(env, 'S_sigx')),
+  S_inv: ([x], env) => normalInv(x, need(env, 'S_meanx'), need(env, 'S_sigx')),
+};
+const ARITY = { Integ: 3, Deriv: 2, Sigma: 3, Prodt: 3, GCD: 2, LCM: 2, RanInt: 2, Pol: 2, Rec: 2 };
+
+const need = (env, name) => {
+  if (typeof env.vars[name] !== 'number') throw mathError();
+  return env.vars[name];
+};
+
+const roundToFormat = (x, format) => {
+  if (format.mode === 'fix') return Number(x.toFixed(format.digits));
+  if (format.mode === 'sci') return Number(x.toPrecision(Math.max(1, format.digits)));
+  return Number(formatNumber(x, { mode: 'norm', digits: 10 }).replace('E', 'e'));
+};
+
+const applyPost = (op, x, env) => {
+  if (op.startsWith('Cnv')) return finite(roundSig(convert(Number(op.slice(3)), x)));
   switch (op) {
+    case '%': return x / 100;
+    case 'udeg': return roundSig(fromRadians(toRadians(x, 'DEG'), env.unit));
+    case 'urad': return roundSig(fromRadians(x, env.unit));
+    case 'ugrad': return roundSig(fromRadians(toRadians(x, 'GRAD'), env.unit));
+    case 'S_t': return (x - need(env, 'S_meanx')) / need(env, 'S_sigx');
+    case 'S_xh':
+    case 'S_xh1':
+    case 'S_xh2':
+    case 'S_yh':
+      if (!env.stat) throw mathError();
+      return finite(roundSig(env.stat.estimate(op, x)));
     case '!': return factorial(x);
     case 'sq': return finite(x * x);
     case 'cube': return finite(x * x * x);
@@ -161,6 +299,13 @@ const applyBinReal = (op, a, b) => {
       if (a < 0 && !Number.isInteger(b)) throw mathError();
       return finite(Math.pow(a, b));
     }
+    case 'root': {
+      if (a === 0) throw mathError();
+      if (b < 0 && !(Number.isInteger(a) && Math.abs(a) % 2 === 1)) throw mathError();
+      const r = realRoot(b, a);
+      // 3ˣ√(64) doit donner 4, pas 3,9999999999999996.
+      return finite(Number.isInteger(a) && Math.round(r) ** a === b ? Math.round(r) : r);
+    }
     case 'nPr': return nPr(a, b);
     case 'nCr': return nCr(a, b);
     default: throw syntaxError();
@@ -173,7 +318,17 @@ export const evalRealNode = (node, env) => {
   switch (node.t) {
     case 'num': return node.v;
     case 'neg': return -ev(node.a);
-    case 'var': return typeof env.vars[node.name] === 'number' ? env.vars[node.name] : 0;
+    case 'var':
+      if (typeof env.vars[node.name] === 'number') return env.vars[node.name];
+      if (STAT_VARS.has(node.name)) throw mathError();
+      return 0;
+    case 'cst': return CONSTANTS_LIST[node.k - 1].value;
+    case 'mixed': {
+      const whole = ev(node.a);
+      const den = ev(node.c);
+      if (den === 0) throw mathError();
+      return finite(whole + (whole < 0 ? -1 : 1) * (ev(node.b) / den));
+    }
     case 'const': {
       if (node.name === 'pi') return Math.PI;
       if (node.name === 'e') return Math.E;
@@ -184,9 +339,25 @@ export const evalRealNode = (node, env) => {
       const sign = ev(node.d) < 0 ? -1 : 1;
       return sign * (Math.abs(ev(node.d)) + node.m / 60 + node.s / 3600);
     }
-    case 'post': return applyPost(node.op, ev(node.a));
+    case 'post': return applyPost(node.op, ev(node.a), env);
     case 'bin': return applyBinReal(node.op, ev(node.a), ev(node.b));
     case 'call': {
+      const want = ARITY[node.name];
+      if (want ? node.args.length !== want : node.args.length > (node.name === 'log' ? 2 : 1)) throw syntaxError();
+      if (LAZY_FN[node.name]) {
+        // ∫, d/dx, Σ et Π ne s'emboîtent pas (règle de l'appareil) : le temps de calcul exploserait.
+        if (env.repeated) throw syntaxError();
+        const f = (x) => evalRealNode(node.args[0], { ...env, repeated: true, vars: { ...env.vars, X: x } });
+        return LAZY_FN[node.name](f, node.args.slice(1).map(ev));
+      }
+      if (MULTI_FN[node.name]) return MULTI_FN[node.name](node.args.map(ev), env);
+      if (node.name === 'log' && node.args.length === 2) {
+        // log(a, b) : logarithme de b en base a.
+        const [base, x] = node.args.map(ev);
+        if (base <= 0 || base === 1 || x <= 0) throw mathError();
+        const r = Math.log(x) / Math.log(base);
+        return Math.abs(r - Math.round(r)) < 1e-13 * Math.max(1, Math.abs(r)) ? Math.round(r) : r;
+      }
       if (node.name === 'Pol') {
         const [x, y] = node.args.map(ev);
         return finite(Math.hypot(x, y));
@@ -220,6 +391,7 @@ const CPLX_FN = {
   log: (z) => cmul(clog(z), cx(1 / Math.LN10)),
   sin: (z, env) => csin(z, env),
   cos: (z, env) => ccos(z, env),
+  Ten: (z) => cpow(cx(10), z),
 };
 
 const toRad = (z, env) => cmul(z, cx(toRadians(1, env.unit)));
@@ -271,6 +443,7 @@ export const evalComplexNode = (node, env) => {
         if (a.im !== 0) throw mathError();
         return realCx(factorial(a.re));
       }
+      if (a.im === 0) return realCx(applyPost(node.op, a.re, env));
       throw syntaxError();
     }
     case 'bin': {
@@ -282,12 +455,24 @@ export const evalComplexNode = (node, env) => {
         case '*': return cmul(a, b);
         case '/': return cdiv(a, b);
         case '^': return cpow(a, b);
-        default: throw syntaxError();
+        case 'angle': {
+          if (a.im !== 0 || b.im !== 0) throw mathError();
+          return cx(a.re * cosOf(b.re, env.unit), a.re * sinOf(b.re, env.unit));
+        }
+        default:
+          if (a.im === 0 && b.im === 0) return realCx(applyBinReal(node.op, a.re, b.re));
+          throw syntaxError();
       }
     }
+    case 'cst':
+    case 'mixed': return realCx(evalRealNode(node, env));
     case 'call': {
       const fn = CPLX_FN[node.name];
-      if (!fn) throw syntaxError();
+      if (!fn || node.args.length !== 1) {
+        // Fonction seulement réelle (tan, Rnd, PGCD…) : acceptée si ses arguments sont réels.
+        if (!fn || node.name === 'log') return realCx(evalRealNode(node, env));
+        throw syntaxError();
+      }
       return fn(ev(node.args[0]), env);
     }
     case 'dms': return realCx(evalRealNode(node, env));

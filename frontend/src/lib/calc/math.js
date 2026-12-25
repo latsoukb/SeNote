@@ -66,6 +66,32 @@ export const nCr = (n, r) => {
   return Math.round(c);
 };
 
+export const gcd = (a, b) => {
+  if (!Number.isInteger(a) || !Number.isInteger(b)) throw mathError();
+  let [x, y] = [Math.abs(a), Math.abs(b)];
+  while (y) [x, y] = [y, x % y];
+  return x;
+};
+
+export const lcm = (a, b) => (a === 0 || b === 0 ? 0 : finite(Math.abs(a / gcd(a, b)) * Math.abs(b)));
+
+/** Décomposition en facteurs premiers : 360 → [[2,3],[3,2],[5,1]]. Entier de 2 à 9 999 999 999. */
+export const primeFactors = (n) => {
+  if (!Number.isInteger(n) || n < 1 || n > 9999999999) throw mathError();
+  const out = [];
+  let m = n;
+  for (let p = 2; p * p <= m; p += p === 2 ? 1 : 2) {
+    let k = 0;
+    while (m % p === 0) {
+      m /= p;
+      k += 1;
+    }
+    if (k) out.push([p, k]);
+  }
+  if (m > 1 || out.length === 0) out.push([m, 1]);
+  return out;
+};
+
 // ---------------------------------------------------------------- erreur et loi normale
 
 /** erfc pour x > 0, fraction continue (précise dans la queue). */
@@ -290,7 +316,7 @@ export const formatEng = (x, digits = 3) => {
   return `${mant}E${eng}`;
 };
 
-export const formatNumber = (x, { mode = 'norm', digits = 10 } = {}) => {
+export const formatNumber = (x, { mode = 'norm', digits = 10, small = 1e-9 } = {}) => {
   if (!Number.isFinite(x)) throw mathError();
   if (x === 0) return mode === 'dms' ? '0°0\'0"' : '0';
   if (mode === 'dms') return toDms(x);
@@ -304,7 +330,7 @@ export const formatNumber = (x, { mode = 'norm', digits = 10 } = {}) => {
     return `${trimZeros(m)}E${Number(e)}`;
   }
   const abs = Math.abs(x);
-  if (abs >= 1e10 || abs < 1e-9) {
+  if (abs >= 1e10 || abs < small) {
     const [m, e] = x.toExponential(9).split('e');
     return `${trimZeros(m)}E${Number(e)}`;
   }

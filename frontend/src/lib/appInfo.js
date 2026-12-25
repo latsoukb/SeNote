@@ -1,3 +1,3 @@
 /** Version affichée dans « À propos ». À mettre à jour à chaque version (avec versionName/versionCode Android). */
-export const APP_VERSION = '1.93';
-export const APP_BUILD = 93;
+export const APP_VERSION = '1.94';
+export const APP_BUILD = 94;

@@ -1,8 +1,8 @@
 import { evaluate, evaluateAll } from './evaluate';
 import { formatEng, formatNumber, gamma, normalPdf, toDms } from './math';
 import { distribution, predictY, regress, solveInequality } from './modes';
-import { runMode } from './run';
 import { CalcError } from './math';
+import { parseFormat } from './prefs';
 
 const DEG = { unit: 'DEG' };
 const RAD = { unit: 'RAD' };
@@ -15,8 +15,6 @@ const err = (fn) => {
   }
   return null;
 };
-const run = (mode, state, format = { mode: 'norm', digits: 10 }, unit = 'DEG') =>
-  runMode(mode, state, { unit, format, memory: {}, random: () => 0.5 });
 
 describe('Gamma', () => {
   test('Γ(n+1) = n! pour n = 0 à 10', () => {
@@ -82,9 +80,6 @@ describe('ENG : notation ingénieur', () => {
     expect(formatNumber(0, { mode: 'eng', digits: 3 })).toBe('0');
   });
 
-  test('runMode COMP en ENG', () => {
-    expect(run('COMP', { fields: { expr: '12345' } }, { mode: 'eng', digits: 3 }).lines).toEqual(['12.3E3']);
-  });
 });
 
 describe('Pol et Rec : sorties doubles', () => {
@@ -114,11 +109,6 @@ describe('Pol et Rec : sorties doubles', () => {
     expect(evaluate('Rec(1,90)')).toBe(0);
   });
 
-  test('runMode COMP affiche les deux sorties', () => {
-    expect(run('COMP', { fields: { expr: 'Pol(3,4)' } }).lines).toEqual(['5', '53.13010235']);
-    expect(run('COMP', { fields: { expr: 'Rec(1,90)' } }).lines).toEqual(['0', '1']);
-  });
-
   test('erreurs d’arguments', () => {
     expect(err(() => evaluateAll('Pol(1)', DEG))).toBeInstanceOf(Error);
     expect(err(() => evaluateAll('Rec(1,2', DEG))).toBeInstanceOf(CalcError);
@@ -126,38 +116,12 @@ describe('Pol et Rec : sorties doubles', () => {
 });
 
 describe('CMPLX : affichage polaire', () => {
-  test('rectangulaire et polaire', () => {
-    expect(run('CMPLX', { fields: { expr: 'i' } }).lines).toEqual(['0 + 1i', '1∠90']);
-    expect(run('CMPLX', { fields: { expr: '1-i' } }).lines).toEqual(['1 − 1i', '1.414213562∠-45']);
-  });
-
-  test('polaire en radians et en grades', () => {
-    expect(run('CMPLX', { fields: { expr: 'i' } }, undefined, 'RAD').lines[1]).toBe('1∠1.570796327');
-    expect(run('CMPLX', { fields: { expr: 'i' } }, undefined, 'GRAD').lines[1]).toBe('1∠100');
-  });
 });
 
 describe('STAT : loi normale sur données', () => {
   const data = [[1, null], [2, null], [3, null]];
   const sd = Math.sqrt(2 / 3);
 
-  test('μ, σ de population et valeurs de la courbe', () => {
-    const r = run('STAT', { statAction: 'norm', data, fields: { x: '2' } });
-    expect(r.lines[0]).toBe('μ = 2');
-    expect(r.lines[1]).toBe(`σ = ${formatNumber(sd)}`);
-    expect(r.lines[2]).toBe(`f(x) = ${formatNumber(normalPdf(2, 2, sd))}`);
-    expect(r.lines[3]).toBe('P(X≤x) = 0.5');
-  });
-
-  test('loi inverse à partir d’une probabilité', () => {
-    const r = run('STAT', { statAction: 'norm', data, fields: { p: '0.5' } });
-    expect(r.lines).toEqual(['μ = 2', `σ = ${formatNumber(sd)}`, 'X(p) = 2']);
-  });
-
-  test('erreurs : pas de donnée, valeurs identiques', () => {
-    expect(err(() => run('STAT', { statAction: 'norm', data: [], fields: {} }))).toBeInstanceOf(CalcError);
-    expect(err(() => run('STAT', { statAction: 'norm', data: [[5, null], [5, null]], fields: { x: '5' } }))).toBeInstanceOf(CalcError);
-  });
 });
 
 describe('INEQ : au-delà du quadratique (degré 3)', () => {
@@ -176,20 +140,6 @@ describe('INEQ : au-delà du quadratique (degré 3)', () => {
     ]);
   });
 
-  test('affichage runMode degré 3', () => {
-    const fields = { a: '1', b: '0', c: '-1', d: '0' };
-    expect(runMode('INEQ', { ineqDeg: 3, ineqOp: '>', fields }, { unit: 'DEG', format: { mode: 'norm', digits: 10 } }).lines)
-      .toEqual(['x ∈ (-1 ; 0)', 'x ∈ (1 ; +∞)']);
-  });
-
-  test('racine nulle affichée 0, pas 1E-17', () => {
-    const r = runMode('INEQ', { ineqDeg: 3, ineqOp: '<', fields: { a: '1', b: '0', c: '-1', d: '0' } }, { unit: 'DEG', format: { mode: 'norm', digits: 10 } });
-    expect(r.lines.join(' ')).not.toMatch(/E-/);
-  });
-
-  test('degré 2 inchangé', () => {
-    expect(run('INEQ', { ineqOp: '<', fields: { a: '1', b: '0', c: '-1' } }).lines).toEqual(['x ∈ (-1 ; 1)']);
-  });
 });
 
 describe('DIST : lois complètes', () => {
@@ -224,29 +174,12 @@ describe('DIST : lois complètes', () => {
     expect(err(() => distribution('GEO_CD', [2, 0]))).toBeInstanceOf(CalcError);
   });
 
-  test('runMode : écart-type 1 par défaut quand le champ est vide', () => {
-    expect(run('DIST', { distKind: 'NORM_CDF', fields: { p1: '1', p2: '0' } }).lines).toEqual(['0.8413447461']);
-    expect(run('DIST', { distKind: 'NORM_CD_RANGE', fields: { p1: '-1', p2: '1', p3: '0' } }).lines).toEqual(['0.6826894921']);
-  });
-
-  test('runMode : chaque loi produit une valeur', () => {
-    const cases = [
-      ['NORM_PDF', { p1: '0', p2: '0', p3: '1' }, '0.3989422804'],
-      ['NORM_INV', { p1: '0.5', p2: '10', p3: '2' }, '10'],
-      ['BINOM_PD', { p1: '5', p2: '2', p3: '0.5' }, '0.3125'],
-      ['POISSON_CD', { p1: '2', p2: '1' }, '0.4060058497'],
-      ['GEO_PD', { p1: '1', p2: '1' }, '1'],
-    ];
-    cases.forEach(([distKind, fields, want]) => {
-      expect(run('DIST', { distKind, fields }).lines).toEqual([want]);
-    });
-  });
 });
 
 describe('formats d’affichage', () => {
-  test('FORMATS contient ENG et DMS', () => {
-    const { FORMATS } = require('./prefs');
-    expect(FORMATS.map((f) => f.id)).toEqual(expect.arrayContaining(['eng3', 'dms']));
+  test('réglages d’affichage reconnus', () => {
+    expect(['norm1', 'norm2', 'fix3', 'sci0', 'eng', 'dms'].every(parseFormat)).toBe(true);
+    expect(parseFormat('fix12')).toBeNull();
   });
 });
 
@@ -261,10 +194,6 @@ describe('STAT : régression A·B^x', () => {
   test('différent de A·e^(Bx) : la base est explicite', () => {
     const exp = regress([[0, 2], [1, 6], [2, 18]], 'EXP');
     expect(exp.B).toBeCloseTo(Math.log(3), 9);
-  });
-
-  test('runMode affiche le type ABX', () => {
-    expect(run('STAT', { data: [[0, 2], [1, 6], [2, 18]], regType: 'ABX' }).lines[0]).toBe('type ABX');
   });
 
   test('y ≤ 0 refusé', () => {

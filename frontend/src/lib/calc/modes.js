@@ -55,12 +55,24 @@ const tokenizeBase = (src, base) => {
   const digitChars = '0123456789ABCDEF'.slice(0, base);
   while (i < s.length) {
     if (s.startsWith('and', i)) { out.push({ t: 'op', v: 'and' }); i += 3; continue; }
+    if (s.startsWith('xnor', i)) { out.push({ t: 'op', v: 'xnor' }); i += 4; continue; }
+    if (s.startsWith('neg', i)) { out.push({ t: 'op', v: '-' }); i += 3; continue; }
+    if (s.startsWith('ans', i)) { out.push({ t: 'ans' }); i += 3; continue; }
     if (s.startsWith('xor', i)) { out.push({ t: 'op', v: 'xor' }); i += 3; continue; }
     if (s.startsWith('not', i)) { out.push({ t: 'op', v: 'not' }); i += 3; continue; }
     if (s.startsWith('or', i)) { out.push({ t: 'op', v: 'or' }); i += 2; continue; }
     const ch = s[i];
-    if ('+-*×/÷()'.includes(ch)) {
-      out.push({ t: 'op', v: ch === '×' ? '*' : ch === '÷' ? '/' : ch });
+    // Préfixe de base : d, h, b, o devant un nombre, quelle que soit la base en cours.
+    const forced = { d: 10, h: 16, b: 2, o: 8 }[ch];
+    if (forced) {
+      const m = /^[0-9A-F]+/.exec(s.slice(i + 1));
+      if (!m) throw syntaxError();
+      out.push({ t: 'num', v: m[0], base: forced });
+      i += 1 + m[0].length;
+      continue;
+    }
+    if ('+-−*×/÷()'.includes(ch)) {
+      out.push({ t: 'op', v: { '×': '*', '÷': '/', '−': '-' }[ch] ?? ch });
       i += 1;
       continue;
     }
@@ -78,7 +90,7 @@ const tokenizeBase = (src, base) => {
 };
 
 /** Calcule une expression en base N. Les résultats restent des entiers sur 32 bits. */
-export const evaluateBase = (src, base) => {
+export const evaluateBase = (src, base, ans = 0) => {
   const toks = tokenizeBase(src, base);
   let p = 0;
   const peek = () => toks[p];
@@ -86,11 +98,11 @@ export const evaluateBase = (src, base) => {
 
   const orLevel = () => {
     let a = andLevel();
-    while (isOp('or') || isOp('xor')) {
+    while (isOp('or') || isOp('xor') || isOp('xnor')) {
       const op = toks[p].v;
       p += 1;
       const b = andLevel();
-      a = op === 'or' ? a | b : a ^ b;
+      a = op === 'or' ? a | b : op === 'xor' ? a ^ b : ~(a ^ b);
     }
     return a;
   };
@@ -132,7 +144,11 @@ export const evaluateBase = (src, base) => {
     if (!k) throw syntaxError();
     if (k.t === 'num') {
       p += 1;
-      return literal(k.v, base);
+      return literal(k.v, k.base ?? base);
+    }
+    if (k.t === 'ans') {
+      p += 1;
+      return checkWord(ans);
     }
     if (isOp('(')) {
       p += 1;

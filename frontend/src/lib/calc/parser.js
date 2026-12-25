@@ -13,14 +13,35 @@ export const FUNCTIONS = new Set([
   'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh',
   'ln', 'log', 'exp', 'sqrt', 'cbrt', 'abs', 'int', 'frac', 'Pol',
   'arg', 'conj', 'Re', 'Im', 'Gamma', 'Rec',
+  'Ten', 'Integ', 'Deriv', 'Sigma', 'Prodt', 'Intg', 'Rnd', 'RanInt', 'GCD', 'LCM',
+  'det', 'Trn', 'S_P', 'S_Q', 'S_R', 'S_pdf', 'S_inv',
 ]);
 export const CONSTANTS = new Set(['pi', 'e', 'i']);
-export const VARIABLES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'M', 'X', 'Y', 'ans']);
+export const VARIABLES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'M', 'X', 'Y', 'ans', 'pre']);
+/** Matrices, vecteurs, et variables statistiques calculées à partir des données. */
+export const OBJECTS = new Set(['MatA', 'MatB', 'MatC', 'MatAns', 'VctA', 'VctB', 'VctC', 'VctAns']);
+export const STAT_VARS = new Set([
+  'S_n', 'S_sumx', 'S_sumx2', 'S_sumy', 'S_sumy2', 'S_sumxy', 'S_sumx3', 'S_sumx2y', 'S_sumx4',
+  'S_meanx', 'S_sigx', 'S_sx', 'S_meany', 'S_sigy', 'S_sy', 'S_minx', 'S_maxx', 'S_miny', 'S_maxy',
+  'S_q1', 'S_med', 'S_q3', 'S_A', 'S_B', 'S_C', 'S_r',
+]);
+const numbered = (prefix) => Array.from({ length: 40 }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`);
+const CONST_WORDS = new Set(numbered('Cst'));
+/** Mots placés après leur opérande : estimations x̂ et ŷ, variable normalisée ►t, conversions d'unités. */
+const POSTFIX_WORDS = new Set(['S_xh', 'S_xh1', 'S_xh2', 'S_yh', 'S_t', ...numbered('Cnv')]);
 const INFIX_NAMES = new Set(['nPr', 'nCr']);
 /** Mots reconnus d'un bloc de lettres, du plus long au plus court. */
-const WORDS = [...FUNCTIONS, ...CONSTANTS, ...INFIX_NAMES, 'ans', 'Ran#']
+const WORDS = [...FUNCTIONS, ...CONSTANTS, ...INFIX_NAMES, ...OBJECTS, ...STAT_VARS, ...CONST_WORDS, ...POSTFIX_WORDS, 'ans', 'pre', 'Ran#']
   .sort((a, b) => b.length - a.length);
-const SIMPLE_OPS = { '+': '+', '-': '-', '*': '*', '×': '*', '/': '/', '÷': '/', '^': '^', '(': '(', ')': ')', ',': ',', '!': '!', '°': '°', "'": "'", '"': '"', '²': 'sq', '³': 'cube', '√': 'sqrt', '∛': 'cbrt' };
+const SIMPLE_OPS = { '+': '+', '-': '-', '*': '*', '×': '*', '/': '/', '÷': '/', '^': '^', '(': '(', ')': ')', ',': ',', '!': '!', '°': '°', "'": "'", '"': '"', '²': 'sq', '³': 'cube', '√': 'sqrt', '∛': 'cbrt',
+  '−': '-', '%': '%', '⌟': 'frac', '∠': 'angle', '•': 'dot', '⎷': 'root', '⏨': 'e10', 'ᵒ': 'udeg', 'ʳ': 'urad', 'ᵍ': 'ugrad' };
+const POST_OPS = { '!': '!', sq: 'sq', cube: 'cube', inv: 'inv', '%': '%', udeg: 'udeg', urad: 'urad', ugrad: 'ugrad' };
+
+/** Développement périodique : 0.1[6] = 0,1666… = (16 − 1) / 90. */
+const recurring = (int, dec, period) => {
+  const den = 10 ** dec.length * (10 ** period.length - 1);
+  return Number(int || 0) + (Number(dec + period) - Number(dec || 0)) / den;
+};
 
 /** Découpe la saisie en jetons {t:'num'|'id'|'op', v}. Le « ⁻¹ » est reconnu comme un seul jetón. */
 export const tokenize = (src) => {
@@ -33,6 +54,12 @@ export const tokenize = (src) => {
       out.push({ t: 'op', v: 'inv' });
       i += 2;
     } else if (/[0-9.]/.test(ch)) {
+      const rec = /^(\d*)\.(\d*)\[(\d+)\]?/.exec(s.slice(i));
+      if (rec) {
+        out.push({ t: 'num', v: recurring(rec[1], rec[2], rec[3]) });
+        i += rec[0].length;
+        continue;
+      }
       const m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
       if (!m) throw syntaxError();
       out.push({ t: 'num', v: Number(m[1]) });
@@ -60,7 +87,7 @@ export const tokenize = (src) => {
 /**
  * Construit l'arbre syntaxique. Nœuds :
  *  {t:'num',v} {t:'const',name} {t:'var',name} {t:'ran'} {t:'neg',a} {t:'bin',op,a,b}
- *  {t:'post',op,a} {t:'call',name,args} {t:'dms',d,m,s}
+ *  {t:'post',op,a} {t:'call',name,args} {t:'dms',d,m,s} {t:'mixed',a,b,c} {t:'obj',name} {t:'cst',k}
  */
 export const parse = (src) => {
   const toks = tokenize(src);
@@ -83,7 +110,7 @@ export const parse = (src) => {
     const k = peek();
     if (!k) return false;
     if (k.t === 'num') return true;
-    if (k.t === 'id') return k.v !== undefined && !INFIX_NAMES.has(k.v);
+    if (k.t === 'id') return k.v !== undefined && !INFIX_NAMES.has(k.v) && !POSTFIX_WORDS.has(k.v);
     return k.t === 'op' && (k.v === '(' || k.v === 'sqrt' || k.v === 'cbrt');
   };
 
@@ -117,12 +144,36 @@ export const parse = (src) => {
   const unary = () => {
     if (eatOp('-')) return { t: 'neg', a: unary() };
     if (eatOp('+')) return unary();
+    return angle();
+  };
+
+  /** Forme polaire r∠θ (mode complexe). */
+  const angle = () => {
+    const a = fraction();
+    if (eatOp('angle')) return { t: 'bin', op: 'angle', a, b: signedPower() };
+    if (eatOp('dot')) return { t: 'bin', op: 'dot', a, b: fraction() };
+    return a;
+  };
+
+  /** Fraction saisie en ligne : a⌟b, ou nombre mixte a⌟b⌟c. Les puissances passent avant. */
+  const fraction = () => {
+    const a = power();
+    if (!eatOp('frac')) return a;
+    const b = signedPower();
+    if (!eatOp('frac')) return { t: 'bin', op: '/', a, b };
+    return { t: 'mixed', a, b, c: signedPower() };
+  };
+
+  const signedPower = () => {
+    if (eatOp('-')) return { t: 'neg', a: signedPower() };
+    if (eatOp('+')) return signedPower();
     return power();
   };
 
   const power = () => {
     const base = postfix();
-    if (eatOp('^')) return { t: 'bin', op: '^', a: base, b: unary() };
+    if (eatOp('^')) return { t: 'bin', op: '^', a: base, b: signedPower() };
+    if (eatOp('root')) return { t: 'bin', op: 'root', a: base, b: power() };
     return base;
   };
 
@@ -133,11 +184,20 @@ export const parse = (src) => {
         const op = peek().v;
         p += 1;
         a = { t: 'bin', op, a, b: primary() };
-      } else if (eatOp('!')) a = { t: 'post', op: '!', a };
-      else if (eatOp('sq')) a = { t: 'post', op: 'sq', a };
-      else if (eatOp('cube')) a = { t: 'post', op: 'cube', a };
-      else if (eatOp('inv')) a = { t: 'post', op: 'inv', a };
-      else if (eatOp('°')) a = dmsTail(a);
+      } else if (peek()?.t === 'id' && POSTFIX_WORDS.has(peek().v)) {
+        a = { t: 'post', op: peek().v, a };
+        p += 1;
+      } else if (peek()?.t === 'op' && peek().v in POST_OPS) {
+        a = { t: 'post', op: peek().v, a };
+        p += 1;
+      } else if (eatOp('e10')) {
+        const sign = eatOp('-') ? -1 : (eatOp('+'), 1);
+        const k = peek();
+        if (k?.t !== 'num') throw syntaxError();
+        p += 1;
+        // Nombre littéral : lu d'un seul bloc, sans erreur d'arrondi (1.5⏨-3 = 0.0015).
+        a = a.t === 'num' ? { t: 'num', v: Number(`${a.v}e${sign * k.v}`) } : { t: 'bin', op: '*', a, b: { t: 'num', v: 10 ** (sign * k.v) } };
+      } else if (eatOp('°')) a = dmsTail(a);
       else return a;
     }
   };
@@ -150,13 +210,14 @@ export const parse = (src) => {
       const mins = peek().v;
       const save = p;
       p += 1;
-      if (eatOp("'")) {
+      // La touche ° ' " insère toujours « ° » : 2°30°15° se lit comme 2°30'15".
+      if (eatOp("'") || eatOp('°')) {
         m = mins;
         if (peek()?.t === 'num') {
           s = peek().v;
           p += 1;
+          if (!eatOp('"')) eatOp('°');
         }
-        eatOp('"');
       } else {
         p = save;
       }
@@ -194,7 +255,9 @@ export const parse = (src) => {
       p += 1;
       if (k.v === 'ran') return { t: 'ran' };
       if (CONSTANTS.has(k.v)) return { t: 'const', name: k.v };
-      if (VARIABLES.has(k.v)) return { t: 'var', name: k.v };
+      if (VARIABLES.has(k.v) || STAT_VARS.has(k.v)) return { t: 'var', name: k.v };
+      if (OBJECTS.has(k.v)) return { t: 'obj', name: k.v };
+      if (CONST_WORDS.has(k.v)) return { t: 'cst', k: Number(k.v.slice(3)) };
       if (FUNCTIONS.has(k.v)) {
         if (isOp('(')) return { t: 'call', name: k.v, args: argList() };
         // Fonction sans parenthèses : « sin 30 » ; la puissance suit la fonction.

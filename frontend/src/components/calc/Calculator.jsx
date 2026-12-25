@@ -1,562 +1,331 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useDragControls, useMotionValue } from 'framer-motion';
-import { Calculator as CalculatorIcon, GripHorizontal, X } from 'lucide-react';
+import { AnimatePresence, animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'framer-motion';
+import { X } from 'lucide-react';
 import { startPanelDrag } from '@/lib/panelDrag';
-import { SPRING } from '@/lib/motion';
-import { cn } from '@/lib/utils';
-import IconButton from '../ui/icon-button';
-import { CalcError } from '@/lib/calc/math';
-import { evaluate } from '@/lib/calc/evaluate';
-import { addDatum, DIST_KINDS, EQN_TYPES, MATRIX_OPS, MODES, REG_LABELS, REG_TYPES, runMode, VECTOR_OPS } from '@/lib/calc/run';
-import { FORMATS, PALETTES, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
+import { FADE, PRESS_SCALE, SPRING, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
+import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
+import { initialState, press, prefsOf } from '@/lib/calc/machine';
+import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
+import { BODY, FACE } from './faceplate';
+import './calculator.css';
 
-const WIDTH = 344;
-
-/** Vibration légère sur appareil tactile uniquement (le stylet compte comme le doigt). */
-const buzz = () => {
-  if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) return;
-  navigator.vibrate?.(6);
+const MAX_WIDTH = 372;
+/** Sous cette largeur, les touches deviennent trop petites pour le doigt : la coque dépasse alors de l'écran et se fait glisser. */
+const MIN_WIDTH = 280;
+/** Marge autour de la coque : la croix dépasse du coin. */
+const MARGIN = 12;
+const REPEATS = new Set(['del', 'left', 'right', 'up', 'down']);
+const KEYBOARD = {
+  '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '.': 'dot', ',': 'dot', '(': 'open', ')': 'close', '^': 'pow',
+  '=': 'eq', Enter: 'eq', Backspace: 'del', Delete: 'ac', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 };
 
-/** Touche : l'enfoncement est visuel dès le contact, l'action part au contact (pas au relâchement). */
-const Key = ({ label, onPress, tone = 'num', disabled = false, wide = false, active = false, className = '' }) => {
+const u = (n) => `calc(var(--u) * ${n})`;
+
+const fitSize = () => {
+  const { innerWidth: vw, innerHeight: vh } = window;
+  const ideal = Math.min(MAX_WIDTH, vw - 2 * MARGIN, ((vh - 2 * MARGIN) * BODY.w) / BODY.h);
+  const width = Math.round(Math.max(ideal, Math.min(MIN_WIDTH, vw - 2 * MARGIN)));
+  return { width, height: Math.round((width * BODY.h) / BODY.w) };
+};
+
+const keepVisible = (pos, size) => {
+  const inside = clampPosition(
+    { x: pos.x - MARGIN, y: pos.y - MARGIN },
+    size,
+    { width: window.innerWidth - 2 * MARGIN, height: window.innerHeight - 2 * MARGIN }
+  );
+  return { x: inside.x + MARGIN, y: inside.y + MARGIN };
+};
+
+/** Vibration légère au contact du doigt ou du stylet (sans effet sur les appareils qui ne vibrent pas). */
+const buzz = (e) => {
+  if (e.pointerType !== 'mouse') navigator.vibrate?.(8);
+};
+
+const Legend = ({ legend, wide }) => (
+  <span className={`cc-legend${legend.length === 1 ? ' cc-legend-one' : ''}${wide ? ' cc-legend-wide' : ''}`} aria-hidden="true">
+    {legend.map(({ c, t, hook }, i) => (
+      <span key={i} className={`cc-ink-${c}${hook ? ` cc-hook cc-hook-${hook}` : ''}`}>{t}</span>
+    ))}
+  </span>
+);
+
+/** Touche : s'enfonce et agit dès le contact, comme un vrai bouton. */
+const Key = memo(({ def, onPress }) => {
   const [down, setDown] = useState(false);
-  const palette = {
-    num: 'bg-white/[0.12] text-white',
-    fn: 'bg-white/[0.06] text-[var(--calc-accent)]',
-    op: 'bg-[var(--calc-accent)] text-[var(--calc-body)]',
-    eq: 'bg-[var(--calc-accent)] text-[var(--calc-body)] font-semibold',
-    ctl: 'bg-white/[0.08] text-white/85',
-  }[tone];
+  const timers = useRef({});
+  const release = useCallback(() => {
+    clearTimeout(timers.current.repeat);
+    // Un appui très bref reste visible le temps d'une image ou deux.
+    timers.current.up = setTimeout(() => setDown(false), Math.max(0, 70 - (Date.now() - (timers.current.at ?? 0))));
+  }, []);
+  useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
+
+  const start = (e) => {
+    if (e.button > 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    clearTimeout(timers.current.up);
+    timers.current.at = Date.now();
+    setDown(true);
+    buzz(e);
+    onPress(def.id);
+    if (REPEATS.has(def.id)) {
+      const again = () => {
+        onPress(def.id);
+        timers.current.repeat = setTimeout(again, 90);
+      };
+      timers.current.repeat = setTimeout(again, 450);
+    }
+  };
+
   return (
     <button
       type="button"
-      aria-label={typeof label === 'string' ? label : undefined}
-      disabled={disabled}
-      onPointerDown={(e) => {
-        if (disabled || e.button > 0) return;
-        setDown(true);
-        buzz();
-        onPress();
-      }}
-      onPointerUp={() => setDown(false)}
-      onPointerLeave={() => setDown(false)}
-      onPointerCancel={() => setDown(false)}
-      onClick={(e) => {
-        // Clavier seulement : un clic souris/tactile a déjà agi au contact.
-        if (e.detail === 0 && !disabled) onPress();
-      }}
+      data-key={def.id}
+      aria-label={def.name}
+      onPointerDown={start}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onClick={(e) => e.detail === 0 && onPress(def.id)}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ transform: down ? 'scale(0.92)' : 'scale(1)', transition: 'transform 90ms ease-out, filter 90ms ease-out', filter: down ? 'brightness(0.82)' : 'none' }}
-      className={cn(
-        'touch-manipulation select-none rounded-xl py-2.5 text-[15px] font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-30',
-        active && 'ring-2 ring-[var(--calc-accent)]',
-        wide && 'col-span-5',
-        palette,
-        className
-      )}
+      className={`cc-key cc-${def.kind}${def.corner ? ` cc-corner-${def.corner}` : ''}${down ? ' is-down' : ''}`}
+      style={{ left: u(def.x - def.w / 2), top: u(def.y - def.h / 2), width: u(def.w), height: u(def.h) }}
     >
-      {label}
+      {def.legend?.length ? <Legend legend={def.legend} wide={def.id === 'mode' || def.id === 'ans' || def.id === 'dot'} /> : null}
+      <span className="cc-cap"><span className="cc-face">{def.face}</span></span>
     </button>
   );
-};
+});
+Key.displayName = 'Key';
 
-const FN_KEYS = [
-  { k: 'sin', t: 'sin(', s: 'asin(' },
-  { k: 'cos', t: 'cos(', s: 'acos(' },
-  { k: 'tan', t: 'tan(', s: 'atan(' },
-  { k: 'ln', t: 'ln(', s: 'exp(' },
-  { k: 'log', t: 'log(', s: '10^(' },
-  { k: '√', t: '√(', s: '∛(' },
-  { k: 'x²', t: '²', s: '³' },
-  { k: 'x⁻¹', t: '⁻¹', s: '!' },
-  { k: '^', t: '^', s: 'π' },
-  { k: 'π', t: 'π', s: 'e' },
-  { k: 'nPr', t: 'nPr', s: 'Pol(' },
-  { k: 'nCr', t: 'nCr', s: 'abs(' },
-  { k: 'Ran#', t: 'Ran#', s: 'int(' },
-  { k: 'ans', t: 'ans', s: 'frac(' },
-  { k: '°', t: '°', s: "'" },
-  { k: 'Γ', t: 'Gamma(', s: 'Rec(' },
-  { k: 'Rec', t: 'Rec(', s: 'Gamma(' },
-];
-const VAR_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'M', 'X', 'Y'];
-// Chiffres et opérateurs : « − » saisi comme « - » (le moteur lit le signe ASCII).
-const DIGITS = [
-  [{ l: '7' }, { l: '8' }, { l: '9' }, { l: '(' }, { l: ')' }],
-  [{ l: '4' }, { l: '5' }, { l: '6' }, { l: '×', t: '×', op: true }, { l: '÷', t: '÷', op: true }],
-  [{ l: '1' }, { l: '2' }, { l: '3' }, { l: '+', t: '+', op: true }, { l: '−', t: '-', op: true }],
-  [{ l: '0' }, { l: '.' }, { l: ',' }],
-];
-const INEQ_LABEL = { '<': '<', '<=': '≤', '>': '>', '>=': '≥' };
+const Keypad = memo(({ onPress }) => (
+  <>
+    <span className="cc-rail" style={{ left: u(80), top: u(706), width: u(216), height: u(78) }} aria-hidden="true" />
+    <span className="cc-rail" style={{ left: u(607), top: u(706), width: u(216), height: u(78) }} aria-hidden="true" />
+    <span className="cc-well" style={{ left: u(343), top: u(722), width: u(216), height: u(168) }} aria-hidden="true" />
+    {FACE.map((def) => <Key key={def.id} def={def} onPress={onPress} />)}
+  </>
+));
+Keypad.displayName = 'Keypad';
 
-/** Champs d'un mode, selon le réglage courant. Chaque clé est lue par runMode. */
-export const fieldsFor = (mode, s) => {
-  switch (mode) {
-    case 'COMP':
-    case 'CMPLX':
-    case 'BASE':
-      return [{ key: 'expr', label: 'Expression' }];
-    case 'STAT':
-      // Loi normale : x (valeur) et p (probabilité pour la loi inverse) ; sinon x et y (régressions).
-      return s.statAction === 'norm' ? [{ key: 'x', label: 'x' }, { key: 'p', label: 'p (inverse)' }] : [{ key: 'x', label: 'x' }, { key: 'y', label: 'y (facultatif)' }];
-    case 'EQN': {
-      const t = EQN_TYPES.find((e) => e.id === s.eqnType) ?? EQN_TYPES[0];
-      if (t.id === 'LIN2' || t.id === 'LIN3') {
-        const out = [];
-        for (let r = 0; r < t.n; r += 1) {
-          for (let c = 0; c < t.n; c += 1) out.push({ key: `a${r}${c}`, label: `a${r + 1}${c + 1}` });
-          out.push({ key: `b${r}`, label: `b${r + 1}` });
-        }
-        return out;
-      }
-      return (t.id === 'QUAD' ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']).map((k) => ({ key: k, label: k }));
-    }
-    case 'MATRIX': {
-      const n = s.matrixDim;
-      const cells = (name) => Array.from({ length: n * n }, (_, i) => ({ key: `${name}${Math.floor(i / n)}${i % n}`, label: `${name}${Math.floor(i / n) + 1}${(i % n) + 1}` }));
-      const binary = ['+', '-', '*'].includes(s.op);
-      if (s.op === 'scale') return [...cells(s.matrix), { key: 'k', label: 'k' }];
-      return binary ? [...cells(s.matrix), ...cells(s.matrixOther)] : cells(s.matrix);
-    }
-    case 'VECTOR': {
-      const n = s.vectorDim;
-      const vec = (name) => Array.from({ length: n }, (_, i) => ({ key: `${name}${i}`, label: `${name}${i + 1}` }));
-      if (s.op === 'scale') return [...vec(s.vector), { key: 'k', label: 'k' }];
-      return ['+', '-', 'dot', 'cross'].includes(s.op) ? [...vec(s.vector), ...vec(s.vectorOther)] : vec(s.vector);
-    }
-    case 'TABLE':
-      return [{ key: 'expr', label: 'f(X)' }, { key: 'start', label: 'Début' }, { key: 'end', label: 'Fin' }, { key: 'step', label: 'Pas' }];
-    case 'INEQ':
-      return s.ineqDeg === 3
-        ? [{ key: 'a', label: 'a (x³)' }, { key: 'b', label: 'b (x²)' }, { key: 'c', label: 'c (x)' }, { key: 'd', label: 'd' }]
-        : [{ key: 'a', label: 'a (x²)' }, { key: 'b', label: 'b (x)' }, { key: 'c', label: 'c' }];
-    case 'VERIF':
-      return [{ key: 'lhs', label: 'Membre gauche' }, { key: 'rhs', label: 'Membre droit' }, { key: 'x', label: 'X' }];
-    case 'DIST': {
-      const kind = DIST_KINDS.find((d) => d.id === s.distKind) ?? DIST_KINDS[1];
-      return kind.args.map((label, i) => ({ key: `p${i + 1}`, label }));
-    }
-    default:
-      return [];
-  }
-};
-
-const Chip = ({ active, onPress, children, label }) => (
-  <button
-    type="button"
-    aria-pressed={active}
-    aria-label={label}
-    onPointerDown={(e) => {
-      if (e.button > 0) return;
-      buzz();
-      onPress();
-    }}
-    onClick={(e) => e.detail === 0 && onPress()}
-    className={cn(
-      'touch-manipulation select-none whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-white/70',
-      active ? 'bg-[var(--calc-accent)] text-[var(--calc-body)]' : 'bg-white/[0.1] text-white/85'
-    )}
-  >
-    {children}
-  </button>
-);
+const Lcd = memo(({ state }) => {
+  const { on, cursor, status, lines } = useMemo(() => renderLcd(state), [state]);
+  const path = useMemo(() => dotsPath(on), [on]);
+  const st = status ?? {};
+  return (
+    <div className="cc-window">
+      <div className="cc-glass">
+        <div className="cc-status" aria-hidden="true">
+          <span className={st.S ? 'cc-flag' : 'cc-flag cc-hidden'}>S</span>
+          <span className={st.A ? 'cc-flag' : 'cc-flag cc-hidden'}>A</span>
+          <span>{st.M ? 'M' : ''}</span>
+          <span>{st.STO ? 'STO' : st.RCL ? 'RCL' : st.mode ?? ''}</span>
+          {status ? <span className="cc-flag">{st.unit}</span> : <span />}
+          <span>{st.fmt ?? ''}</span>
+          <span>{st.math ? 'Math' : ''}</span>
+          <span>{st.note ?? ''}</span>
+          <span className="cc-arrows">{st.left ? '◀' : ''}{st.up ? '▲' : ''}{st.down ? '▼' : ''}{st.right ? '▶' : ''}</span>
+        </div>
+        <span className="cc-glare" aria-hidden="true" />
+        <svg className="cc-dots" viewBox={`0 0 ${COLS} ${ROWS}`} aria-hidden="true">
+          <path d={path} className="cc-dots-shadow" transform="translate(.45 .55)" />
+          <path d={path} />
+          {cursor && !state.off ? <rect key={`${cursor.x},${cursor.y},${state.buf.length}`} className="cc-cursor" x={cursor.x} y={cursor.y} width={cursor.w} height={cursor.h} /> : null}
+        </svg>
+      </div>
+      <p role="status" aria-label="Écran de la calculatrice" className="sr-only" data-testid="calc-screen">{lines.join('\n')}</p>
+    </div>
+  );
+});
+Lcd.displayName = 'Lcd';
 
 const Calculator = ({ open, onOpenChange }) => {
-  const [prefs, setPrefs] = useState(() => loadPrefs());
-  const [mode, setMode] = useState(prefs.mode ?? 'COMP');
-  const [st, setSt] = useState({
-    fields: {},
-    active: null,
-    shift: false,
-    storeArmed: false,
-    memory: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, M: 0, X: 0, Y: 0, ans: 0 },
-    base: 'DEC',
-    regType: 'LIN',
-    eqnType: 'LIN2',
-    matrix: 'A',
-    matrixDim: 2,
-    matrixOther: 'B',
-    op: 'det',
-    vector: 'a',
-    vectorDim: 3,
-    vectorOther: 'b',
-    distKind: 'NORM_CDF',
-    ineqOp: '>',
-    ineqDeg: 2,
-    statAction: 'stats',
-    data: [],
-  });
-  const [result, setResult] = useState({ lines: [], error: null });
-  const [pos, setPos] = useState(() => ({ x: prefs.x ?? 0, y: prefs.y ?? 0 }));
+  const [saved] = useState(loadPrefs);
+  const [state, setState] = useState(() => initialState(saved));
+  const [size, setSize] = useState(fitSize);
+  const [held, setHeld] = useState(false);
+  const spot = useRef(saved.x === null || saved.y === null ? null : { x: saved.x, y: saved.y });
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const dragControls = useDragControls();
-  const card = useRef(null);
+  const panel = useRef(null);
+  const calm = useReducedMotion();
 
-  const fieldList = fieldsFor(mode, st);
-  const active = fieldList.some((f) => f.key === st.active) ? st.active : fieldList[0]?.key;
-  const format = FORMATS.find((f) => f.id === prefs.format) ?? FORMATS[0];
-  const palette = PALETTES.find((p) => p.id === prefs.palette) ?? PALETTES[0];
+  const onPress = useCallback((id) => setState((s) => press(s, id)), []);
 
-  const setPref = (patch) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    savePrefs(next);
-  };
+  // Tout réglage changé (couleur, unité, mode…) est gardé avec la position.
+  const prefs = prefsOf(state);
+  const prefsKey = JSON.stringify(prefs);
+  const remember = useCallback(() => {
+    savePrefs({ ...JSON.parse(prefsKey), x: spot.current?.x ?? null, y: spot.current?.y ?? null });
+  }, [prefsKey]);
+  useEffect(remember, [remember]);
 
-  // Position initiale : coin haut droit, ou dernière position enregistrée, toujours dans l'écran.
+  // SHIFT puis AC (OFF) range la calculatrice ; elle se rallume à la prochaine ouverture.
   useEffect(() => {
-    if (!open) return;
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const size = { width: WIDTH, height: Math.min(640, viewport.height - 16) };
-    const start = prefs.x === null ? { x: viewport.width - WIDTH - 16, y: 72 } : { x: prefs.x, y: prefs.y };
-    setPos(clampPosition(start, size, viewport));
-    // La position se règle à l'ouverture seulement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    if (!state.off) return;
+    onOpenChange(false);
+    setState((s) => ({ ...s, off: false }));
+  }, [state.off, onOpenChange]);
+
+  // Ouverture, rotation, fenêtre redimensionnée : toujours à la bonne taille et dans l'écran.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      const next = fitSize();
+      setSize(next);
+      const at = keepVisible(spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 }, next);
+      x.stop();
+      y.stop();
+      x.set(at.x);
+      y.set(at.y);
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open, x, y]);
 
   useEffect(() => {
     if (!open) return undefined;
+    panel.current?.focus({ preventScroll: true });
     const escape = (e) => e.key === 'Escape' && onOpenChange(false);
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [open, onOpenChange]);
 
-  const setField = (key, value) => setSt((s) => ({ ...s, fields: { ...s.fields, [key]: value } }));
-
-  /** Insère un texte dans le champ actif (ou le remplace par un nouveau caractère de variable). */
-  const press = (text) => {
-    if (!active) return;
-    if (st.storeArmed && VAR_KEYS.includes(text)) {
-      const value = st.memory.ans;
-      setSt((s) => ({ ...s, storeArmed: false, memory: { ...s.memory, [text]: value } }));
-      return;
-    }
-    setSt((s) => ({ ...s, shift: false, fields: { ...s.fields, [active]: (s.fields[active] ?? '') + text } }));
+  const onKeyDown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Sur une touche atteinte au clavier (Tab), Entrée l'actionne au lieu de valider.
+    if (e.key === 'Enter' && e.target !== panel.current) return;
+    const id = /^[0-9]$/.test(e.key) ? e.key : KEYBOARD[e.key];
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onPress(id);
   };
 
-  const evalNow = () => {
-    try {
-      const r = runMode(mode, st, { unit: prefs.unit, format, memory: st.memory });
-      setResult({ lines: r.lines, error: null });
-      if (r.ans !== undefined) setSt((s) => ({ ...s, memory: { ...s.memory, ans: r.ans } }));
-    } catch (e) {
-      setResult({ lines: [], error: e instanceof CalcError ? e.message : 'Math ERROR' });
-    }
-  };
-
-  const backspace = () => {
-    if (!active) return;
-    setSt((s) => ({ ...s, fields: { ...s.fields, [active]: (s.fields[active] ?? '').slice(0, -1) } }));
-  };
-
-  const clearActive = () => {
-    if (!active) return;
-    setField(active, '');
-    setResult({ lines: [], error: null });
-  };
-
-  const addCurrentDatum = () => {
-    try {
-      const unit = prefs.unit;
-      const xv = evaluate(st.fields.x ?? '', { unit, vars: st.memory });
-      const yt = (st.fields.y ?? '').trim();
-      const yv = yt === '' ? null : evaluate(yt, { unit, vars: st.memory });
-      setSt((s) => ({ ...s, data: addDatum(s.data, xv, yv), fields: { ...s.fields, x: '', y: '' } }));
-      setResult({ lines: [`Donnée ajoutée (n = ${st.data.length + 1})`], error: null });
-    } catch (e) {
-      setResult({ lines: [], error: e instanceof CalcError ? e.message : 'Math ERROR' });
-    }
-  };
-
-  const endDrag = () => {
-    const next = clampPosition(
-      { x: pos.x + x.get(), y: pos.y + y.get() },
-      { width: WIDTH, height: card.current?.offsetHeight ?? 400 },
-      { width: window.innerWidth, height: window.innerHeight }
+  /** Lâchée avec de l'élan, elle glisse encore un peu, puis s'arrête dans l'écran. */
+  const drop = (_, info) => {
+    setHeld(false);
+    const glide = calm ? 0 : 1;
+    const target = keepVisible(
+      { x: x.get() + glide * project(info.velocity.x, 0.99), y: y.get() + glide * project(info.velocity.y, 0.99) },
+      size
     );
-    x.set(0);
-    y.set(0);
-    setPos(next);
-    setPref({ x: next.x, y: next.y });
+    spot.current = target;
+    remember();
+    animate(x, target.x, calm ? FADE : { ...SPRING_MOMENTUM, velocity: info.velocity.x });
+    animate(y, target.y, calm ? FADE : { ...SPRING_MOMENTUM, velocity: info.velocity.y });
   };
 
-  const isBase = mode === 'BASE';
-  const hex = isBase && st.base === 'HEX';
+  // Le portail remonte ses évènements React jusqu'au cahier : on arrête l'appui ici, sinon il écrirait dessous.
+  // Les mouvements, eux, doivent passer : le glissement les suit depuis la fenêtre.
+  const stop = (e) => e.stopPropagation();
 
-  const panel = (
+  return createPortal(
     <AnimatePresence>
       {open ? (
         <motion.div
           key="calc"
-          ref={card}
+          ref={panel}
           role="dialog"
           aria-label="Calculatrice"
-          initial={{ opacity: 0, scale: 0.94 }}
+          tabIndex={-1}
+          data-shell={state.shell}
+          initial={{ opacity: 0, scale: calm ? 1 : 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.12 } }}
-          transition={SPRING}
+          exit={{ opacity: 0, scale: calm ? 1 : 0.9, transition: { duration: 0.14 } }}
+          transition={calm ? FADE : SPRING}
           drag
           dragListener={false}
           dragControls={dragControls}
           dragMomentum={false}
-          onDragEnd={endDrag}
-          style={{
-            position: 'fixed',
-            left: pos.x,
-            top: pos.y,
-            x,
-            y,
-            width: WIDTH,
-            maxHeight: 'calc(100vh - 16px)',
-            zIndex: 60,
-            background: palette.body,
-            '--calc-accent': palette.accent,
-            '--calc-body': palette.body,
+          onDragStart={() => setHeld(true)}
+          onDragEnd={drop}
+          onPointerDown={(e) => {
+            stop(e);
+            // Rattrapée en plein élan, elle s'arrête sous le doigt.
+            x.stop();
+            y.stop();
+            startPanelDrag(dragControls)(e);
           }}
-          className="flex flex-col overflow-hidden rounded-3xl text-white shadow-2xl ring-1 ring-white/10 select-none"
+          onTouchStart={stop}
+          onWheel={stop}
+          onClick={stop}
+          // Le focus reste sur la calculatrice : le clavier de l'ordinateur y tape des chiffres.
+          onMouseDown={(e) => {
+            stop(e);
+            if (e.target !== panel.current) {
+              e.preventDefault();
+              panel.current?.focus({ preventScroll: true });
+            }
+          }}
+          onKeyDown={onKeyDown}
+          className={`cc-body${held ? ' is-held' : ''}`}
+          style={{ x, y, width: size.width, height: size.height, originX: 1, originY: 0, '--u': `${size.width / BODY.w}px` }}
         >
-          {/* Poignée : seule zone qui déplace la calculatrice. */}
-          <div
-            onPointerDown={startPanelDrag(dragControls)}
-            className="flex cursor-grab touch-none items-center gap-2 px-3 pt-2.5 pb-1 active:cursor-grabbing"
-          >
-            <GripHorizontal size={18} aria-hidden="true" className="text-white/50" />
-            <span className="flex-1 text-[13px] font-semibold text-white/80">Calculatrice</span>
-            <button
-              type="button"
-              aria-label="Fermer la calculatrice"
-              onPointerDown={(e) => e.button === 0 && onOpenChange(false)}
-              onClick={(e) => e.detail === 0 && onOpenChange(false)}
-              className="grid h-8 w-8 place-items-center rounded-full bg-white/10 outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-2 overflow-y-auto px-3 pb-3">
-            {/* Mode et réglages */}
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Mode"
-                value={mode}
-                onChange={(e) => {
-                  setMode(e.target.value);
-                  setPref({ mode: e.target.value });
-                  setResult({ lines: [], error: null });
-                  // Chaque mode a sa propre opération par défaut.
-                  setSt((s) => ({ ...s, active: null, op: e.target.value === 'MATRIX' ? 'det' : e.target.value === 'VECTOR' ? 'norm' : s.op }));
+          <span className="cc-shell" aria-hidden="true" />
+          <span className="cc-brand" aria-hidden="true">SeNote</span>
+          <div className="cc-colors" role="group" aria-label="Couleur de la calculatrice">
+            {SHELLS.map((shell) => (
+              <button
+                key={shell.id}
+                type="button"
+                data-shell={shell.id}
+                aria-label={`Couleur ${shell.label}`}
+                aria-pressed={state.shell === shell.id}
+                onPointerDown={(e) => {
+                  if (e.button > 0) return;
+                  buzz(e);
+                  setState((s) => ({ ...s, shell: shell.id }));
                 }}
-                className="min-w-0 flex-1 rounded-xl bg-white/[0.12] px-2.5 py-2 text-[14px] font-medium text-white outline-none"
-              >
-                {MODES.map((m) => (
-                  <option key={m.id} value={m.id} className="text-black">{m.label}</option>
-                ))}
-              </select>
-              <div className="flex gap-1" role="group" aria-label="Unité d’angle">
-                {['DEG', 'RAD', 'GRAD'].map((u) => (
-                  <Chip key={u} active={prefs.unit === u} label={`Angles en ${u}`} onPress={() => setPref({ unit: u })}>{u}</Chip>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Format d’affichage">
-                {FORMATS.map((f) => (
-                  <Chip key={f.id} active={prefs.format === f.id} label={`Affichage ${f.label}`} onPress={() => setPref({ format: f.id })}>{f.label}</Chip>
-                ))}
-              </div>
-              <div className="flex gap-1.5" role="group" aria-label="Couleur de la calculatrice">
-                {PALETTES.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-label={`Couleur ${p.label}`}
-                    aria-pressed={prefs.palette === p.id}
-                    onPointerDown={(e) => e.button === 0 && setPref({ palette: p.id })}
-                    onClick={(e) => e.detail === 0 && setPref({ palette: p.id })}
-                    style={{ background: p.body, boxShadow: `inset 0 0 0 2px ${p.accent}` }}
-                    className={cn('h-6 w-6 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70', prefs.palette === p.id && 'ring-2 ring-white')}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Affichage */}
-            <div className="rounded-2xl bg-black/35 px-3 py-2.5 text-right tabular-nums" aria-live="polite">
-              <p className="min-h-4 truncate text-[12px] text-white/55">{active ? `${fieldList.find((f) => f.key === active)?.label ?? ''} : ${st.fields[active] ?? ''}` : ' '}</p>
-              {result.error ? (
-                <p className="truncate text-[20px] font-semibold text-rose-300">{result.error}</p>
-              ) : (
-                result.lines.map((line, i) => (
-                  <p key={i} className={cn('truncate', i === 0 ? 'text-[24px] font-semibold' : 'text-[13px] text-white/75')}>{line}</p>
-                ))
-              )}
-              {mode === 'STAT' && <p className="text-[12px] text-white/55">{st.data.length} donnée(s)</p>}
-            </div>
-
-            {/* Options propres au mode */}
-            {mode === 'BASE' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Base">
-                {['DEC', 'HEX', 'BIN', 'OCT'].map((b) => (
-                  <Chip key={b} active={st.base === b} label={`Base ${b}`} onPress={() => setSt((s) => ({ ...s, base: b }))}>{b}</Chip>
-                ))}
-              </div>
-            )}
-            {mode === 'STAT' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Type d’analyse">
-                <Chip active={st.statAction !== 'norm'} label="Statistiques et régressions" onPress={() => setSt((s) => ({ ...s, statAction: 'stats', fields: {} }))}>Stats</Chip>
-                <Chip active={st.statAction === 'norm'} label="Loi normale sur les données" onPress={() => setSt((s) => ({ ...s, statAction: 'norm', fields: {} }))}>Loi normale</Chip>
-              </div>
-            )}
-            {mode === 'STAT' && st.statAction !== 'norm' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Régression">
-                {REG_TYPES.map((t) => (
-                  <Chip key={t} active={st.regType === t} label={`Régression ${REG_LABELS[t]}`} onPress={() => setSt((s) => ({ ...s, regType: t }))}>{REG_LABELS[t]}</Chip>
-                ))}
-              </div>
-            )}
-            {mode === 'EQN' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Type d’équation">
-                {EQN_TYPES.map((t) => (
-                  <Chip key={t.id} active={st.eqnType === t.id} label={t.label} onPress={() => setSt((s) => ({ ...s, eqnType: t.id, fields: {} }))}>{t.label}</Chip>
-                ))}
-              </div>
-            )}
-            {(mode === 'MATRIX' || mode === 'VECTOR') && (
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Objet et opération">
-                {mode === 'MATRIX'
-                  ? ['A', 'B', 'C'].map((n) => <Chip key={n} active={st.matrix === n} label={`Matrice ${n}`} onPress={() => setSt((s) => ({ ...s, matrix: n, matrixOther: n === s.matrixOther ? (n === 'A' ? 'B' : 'A') : s.matrixOther }))}>{n}</Chip>)
-                  : ['a', 'b', 'c'].map((n) => <Chip key={n} active={st.vector === n} label={`Vecteur ${n}`} onPress={() => setSt((s) => ({ ...s, vector: n, vectorOther: n === s.vectorOther ? (n === 'a' ? 'b' : 'a') : s.vectorOther }))}>{n}</Chip>)}
-                {[2, 3].map((d) => (
-                  <Chip key={d} active={(mode === 'MATRIX' ? st.matrixDim : st.vectorDim) === d} label={`Dimension ${d}`} onPress={() => setSt((s) => (mode === 'MATRIX' ? { ...s, matrixDim: d } : { ...s, vectorDim: d }))}>{d}{d === 2 ? ' ×2' : ' ×3'}</Chip>
-                ))}
-                {(mode === 'MATRIX' ? MATRIX_OPS : VECTOR_OPS).map((o) => (
-                  <Chip key={o} active={st.op === o} label={`Opération ${o}`} onPress={() => setSt((s) => ({ ...s, op: o }))}>{o === 'scale' ? 'k·' : o}</Chip>
-                ))}
-              </div>
-            )}
-            {mode === 'INEQ' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Degré">
-                {[2, 3].map((d) => (
-                  <Chip key={d} active={st.ineqDeg === d} label={`Degré ${d}`} onPress={() => setSt((s) => ({ ...s, ineqDeg: d, fields: {} }))}>{`Degré ${d}`}</Chip>
-                ))}
-              </div>
-            )}
-            {mode === 'INEQ' && (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Signe">
-                {['<', '<=', '>', '>='].map((o) => (
-                  <Chip key={o} active={st.ineqOp === o} label={`Signe ${o}`} onPress={() => setSt((s) => ({ ...s, ineqOp: o }))}>{INEQ_LABEL[o]}</Chip>
-                ))}
-              </div>
-            )}
-            {mode === 'DIST' && (
-              <select
-                aria-label="Loi"
-                value={st.distKind}
-                onChange={(e) => setSt((s) => ({ ...s, distKind: e.target.value, fields: {} }))}
-                className="rounded-xl bg-white/[0.12] px-2.5 py-2 text-[14px] text-white outline-none"
-              >
-                {DIST_KINDS.map((d) => <option key={d.id} value={d.id} className="text-black">{d.label}</option>)}
-              </select>
-            )}
-
-            {/* Champs */}
-            <div
-              className="grid gap-1.5"
-              style={{ gridTemplateColumns: `repeat(${mode === 'MATRIX' ? st.matrixDim : mode === 'VECTOR' ? 3 : mode === 'EQN' ? Math.min(4, fieldList.length) : 2}, minmax(0, 1fr))` }}
-            >
-              {fieldList.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  aria-label={`Champ ${f.label}`}
-                  aria-pressed={f.key === active}
-                  onPointerDown={(e) => e.button === 0 && setSt((s) => ({ ...s, active: f.key }))}
-                  onClick={(e) => e.detail === 0 && setSt((s) => ({ ...s, active: f.key }))}
-                  className={cn(
-                    'min-w-0 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/70',
-                    f.key === active ? 'bg-white/[0.2] ring-1 ring-[var(--calc-accent)]' : 'bg-white/[0.08]'
-                  )}
-                >
-                  <span className="block text-[10px] text-white/55">{f.label}</span>
-                  <span className="block truncate text-[14px] tabular-nums">{st.fields[f.key] ?? ''}</span>
-                </button>
-              ))}
-            </div>
-
-            {mode === 'STAT' && (
-              <div className="grid grid-cols-2 gap-1.5">
-                <Key label="DATA" tone="fn" onPress={addCurrentDatum} />
-                <Key label="CLR" tone="ctl" onPress={() => setSt((s) => ({ ...s, data: [] }))} />
-              </div>
-            )}
-
-            {/* Clavier */}
-            {!isBase && (
-              <div className="grid grid-cols-5 gap-1.5" aria-label="Fonctions">
-                {FN_KEYS.map((k) => (
-                  <Key
-                    key={k.k}
-                    label={st.shift ? k.s : k.k}
-                    tone="fn"
-                    onPress={() => press(st.shift ? k.s : k.t)}
-                    className="text-[13px]"
-                  />
-                ))}
-                <Key label="SHIFT" tone="ctl" active={st.shift} onPress={() => setSt((s) => ({ ...s, shift: !s.shift }))} className="col-span-2" />
-                <Key label={st.storeArmed ? 'STO…' : 'STO'} tone="ctl" active={st.storeArmed} onPress={() => setSt((s) => ({ ...s, storeArmed: !s.storeArmed }))} className="col-span-3" />
-              </div>
-            )}
-            {!isBase && (
-              <div className="grid grid-cols-5 gap-1.5" aria-label="Variables">
-                {VAR_KEYS.map((v) => (
-                  <Key key={v} label={v} tone="fn" onPress={() => press(v)} />
-                ))}
-                {mode === 'CMPLX' && <Key label="i" tone="fn" onPress={() => press('i')} />}
-              </div>
-            )}
-            {isBase && (
-              <div className="grid grid-cols-5 gap-1.5" aria-label="Opérateurs logiques">
-                {['and', 'or', 'xor', 'not', 'DEL'].map((k) => (
-                  <Key key={k} label={k} tone="fn" onPress={() => (k === 'DEL' ? backspace() : press(k))} />
-                ))}
-                {['A', 'B', 'C', 'D', 'E', 'F'].map((h) => (
-                  <Key key={h} label={h} tone="fn" disabled={!hex} onPress={() => press(h)} />
-                ))}
-              </div>
-            )}
-            <div className="grid grid-cols-5 gap-1.5">
-              {DIGITS.flatMap((row, r) =>
-                row.map((d, c) => (
-                  <Key
-                    key={`${r}-${c}`}
-                    label={d.l}
-                    tone={d.op ? 'op' : 'num'}
-                    onPress={() => press(d.t ?? d.l)}
-                  />
-                ))
-              )}
-              <Key label="DEL" tone="ctl" onPress={backspace} />
-              <Key label="AC" tone="ctl" onPress={clearActive} />
-              <Key label="=" tone="eq" wide onPress={evalNow} />
-            </div>
+                onClick={(e) => e.detail === 0 && setState((s) => ({ ...s, shell: shell.id }))}
+              />
+            ))}
           </div>
+          <span className="cc-solar" aria-hidden="true" />
+          <Lcd state={state} />
+          <Keypad onPress={onPress} />
+          <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
+            <X size={15} strokeWidth={2.6} aria-hidden="true" />
+          </button>
         </motion.div>
       ) : null}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
-
-  return createPortal(panel, document.body);
 };
+
+/** Petite calculatrice dessinée, lisible sur une page blanche comme sur une page sombre. */
+const LauncherIcon = () => (
+  <svg viewBox="0 0 28 34" width="24" height="29" aria-hidden="true">
+    <rect x="1" y="1" width="26" height="32" rx="5" fill="#303030" stroke="#fff" strokeWidth="1.4" />
+    <rect x="5" y="5" width="18" height="7.5" rx="1.5" fill="#d4e2e3" />
+    {[16, 21, 26].map((cy, r) => [5, 11.5, 18].map((cx, c) => (
+      <rect key={`${cy}-${cx}`} x={cx} y={cy} width="5" height="3.6" rx="1" fill={r === 0 && c === 2 ? '#9dba3c' : '#8f8f8f'} />
+    )))}
+  </svg>
+);
 
 /** Entrée dans l'éditeur : un bouton, et la calculatrice déplaçable qui s'ouvre au-dessus du cahier. */
 export const CalculatorLauncher = () => {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton icon={CalculatorIcon} label="Calculatrice" onClick={() => setOpen(true)} />
+      <motion.button
+        type="button"
+        aria-label="Calculatrice"
+        aria-expanded={open}
+        whileTap={{ scale: PRESS_SCALE }}
+        transition={SPRING_PRESS}
+        onClick={() => setOpen((o) => !o)}
+        className="cc-launcher"
+      >
+        <LauncherIcon />
+      </motion.button>
       <Calculator open={open} onOpenChange={setOpen} />
     </>
   );

@@ -33,8 +33,8 @@ describe('préférences de la calculatrice', () => {
 
   test('aller-retour de sauvegarde', () => {
     const s = memory();
-    savePrefs({ ...DEFAULT_PREFS, palette: 'vert', unit: 'RAD', format: 'sci3', x: 40, y: 80 }, s);
-    expect(loadPrefs(s)).toMatchObject({ palette: 'vert', unit: 'RAD', format: 'sci3', x: 40, y: 80 });
+    savePrefs({ ...DEFAULT_PREFS, palette: 'turquoise', unit: 'RAD', format: 'sci3', x: 40, y: 80 }, s);
+    expect(loadPrefs(s)).toMatchObject({ palette: 'turquoise', unit: 'RAD', format: 'sci3', x: 40, y: 80 });
   });
 
   test('stockage indisponible : pas d’exception', () => {
