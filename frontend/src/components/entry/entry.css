@@ -30,7 +30,7 @@
 .entry-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 48rem; gap: clamp(1.25rem, 5.5dvh, 4rem); }
 
 /*
- * Le cahier : deux pages du vrai papier Seyès, et les feuilles suivantes qui dépassent un peu plus bas et
+ * Le cahier : deux pages du vrai papier Seyès (A4), et les feuilles suivantes qui dépassent un peu plus bas et
  * vers l'extérieur. Les décalages sont en pourcentage : la tranche garde ses proportions à toutes les tailles.
  */
 .entry-book {
@@ -38,22 +38,21 @@
   position: relative; display: flex; justify-self: center; width: calc(93.4% + 1.5rem); margin: 3.4% -.75rem; padding: 0 2.4% 1.6%; transform: rotate(-4deg);
   filter: drop-shadow(0 1px 1px rgb(30 41 66 / .16)) drop-shadow(0 10px 14px rgb(30 41 66 / .13)) drop-shadow(0 30px 40px rgb(30 41 66 / .13));
 }
-.entry-half { position: relative; flex: 1; min-width: 0; aspect-ratio: 595 / 620; }
+.entry-half { position: relative; flex: 1; min-width: 0; aspect-ratio: 595 / 842; }
 .entry-half-1 { --spine: 100%; --edge: url(#entry-left); }
 .entry-half-2 { --spine: 0%; --edge: url(#entry-right); }
 .entry-page, .entry-leaf { position: absolute; inset: 0; clip-path: var(--edge); }
 /* Chaque feuille reçoit l'ombre de celle du dessus : une ligne claire, une ligne plus sombre. */
 .entry-leaf { background: #fbfaf7; transform-origin: var(--spine) 0; transform: translateY(calc(var(--i) * .3%)) scaleX(calc(1 + var(--i) / 100)); }
 .entry-leaf:nth-child(odd) { background: #ccd0d8; }
-/* De la page A4 (595 × 842), on montre la partie écrite : 620 de haut à partir de 40. */
-.entry-page { background: #fff; }
+.entry-page { background-color: #fff; background-size: 100% 100%; }
 /* Le stylet dépasse de la page s'il le faut : il n'est pas découpé avec elle. */
 .entry-stylus { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.entry-page img { position: absolute; left: 0; top: -6.452%; width: 100%; height: 135.806%; max-width: none; user-select: none; -webkit-user-drag: none; }
+.entry-page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 /* La feuille se courbe : ombre à la reliure, reflet, puis un voile léger vers le bord. */
-.entry-page::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(70 80 130 / .07), rgb(70 80 130 / .07)), linear-gradient(270deg, rgb(25 35 55 / .34), rgb(25 35 55 / .1) 2.5%, rgb(25 35 55 / .03) 9%, transparent 20%, transparent 82%, rgb(25 35 55 / .045)); }
-.entry-half-2 .entry-page::after { background: linear-gradient(rgb(70 80 130 / .07), rgb(70 80 130 / .07)), linear-gradient(90deg, rgb(25 35 55 / .28), rgb(25 35 55 / .075) 2.5%, rgb(25 35 55 / .025) 9%, transparent 18%, transparent 82%, rgb(25 35 55 / .045)); }
-.dark .entry-book { filter: brightness(.95) drop-shadow(0 18px 28px rgb(0 0 0 / .6)); }
+.entry-page::after { content: ''; position: absolute; inset: 0; background: linear-gradient(270deg, rgb(25 35 55 / .26), rgb(25 35 55 / .1) 2.5%, rgb(25 35 55 / .03) 9%, transparent 20%, transparent 82%, rgb(25 35 55 / .045)); }
+.entry-half-2 .entry-page::after { background: linear-gradient(90deg, rgb(25 35 55 / .2), rgb(25 35 55 / .075) 2.5%, rgb(25 35 55 / .025) 9%, transparent 18%, transparent 82%, rgb(25 35 55 / .045)); }
+.dark .entry-book { filter: brightness(.88) drop-shadow(0 24px 34px rgb(0 0 0 / .55)); }
 
 .entry-side { min-width: 0; }
 .entry-panel { width: 100%; max-width: 30rem; text-align: left; }
@@ -69,6 +68,7 @@
 .entry-action { margin-top: 1.75rem; }
 .entry-footer { display: flex; flex-wrap: wrap; margin-top: 1rem; }
 .entry-footer a { font-size: clamp(.9375rem, .8rem + .3vw, 1.25rem); font-weight: 500; letter-spacing: 0; display: inline-flex; min-height: 44px; align-items: center; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; outline: none; }
+.entry-footer a:active { opacity: .6; }
 .entry-footer a + a::before { content: ''; width: 1px; height: 1em; margin: 0 .625rem; background: var(--entry-note); opacity: .7; }
 .entry-footer a:focus-visible { box-shadow: 0 0 0 2px hsl(var(--brand-500)); }
 .entry-field { height: 3rem; width: 100%; border: 1px solid hsl(var(--ui-label) / .34); border-radius: 999px; background: hsl(var(--ui-surface)); padding: 0 1.25rem; font-size: 1.125rem; color: hsl(var(--ui-label)); outline: none; }
@@ -78,15 +78,18 @@
 
 /* Tablette couchée, ordinateur, téléphone couché : cahier à gauche, panneau à droite, centrés ensemble. */
 @media (min-width: 1000px), (min-width: 640px) and (orientation: landscape) {
-  .entry-layout { width: 100%; max-width: min(100%, 156rem, 92vw, 260dvh); grid-template-columns: minmax(0, 1fr) clamp(16rem, 26vw, 38rem); gap: clamp(1.25rem, 5vw, 9rem); align-items: center; }
-  .entry-book { width: min(93.4%, (100dvh - 3rem) * 1.62); margin: 3.4% 0; }
+  .entry-layout { width: 100%; max-width: min(100%, 156rem, 215dvh); grid-template-columns: minmax(0, 1fr) clamp(16rem, 27vw, 38rem); gap: clamp(1.25rem, 3.4vw, 6rem); align-items: center; }
+  .entry-book { width: min(93.4%, (100dvh - 3rem) * 1.28); margin: 3.4% 0; }
   .entry-panel, .entry-footer { max-width: clamp(20rem, 24vw, 32rem); }
 }
 /* Action principale : ovale, pleine sur fond clair, en contour sur fond sombre. */
 .entry .entry-cta { padding-inline: .75rem; white-space: nowrap; min-height: clamp(3.25rem, 2.6rem + 1vw, 4.5rem); border: 1.5px solid transparent; border-radius: 999px; background: #044fe8; color: #fff; font-size: clamp(1.0625rem, .95rem + .3vw, 1.375rem); }
-.entry .entry-cta:hover { background: #0345cc; }
+@media (hover: hover) { .entry .entry-cta:hover { background: #0345cc; } }
+/* La couleur change dès que le doigt se pose, sans attendre. */
+.entry .entry-cta:active { background: #0238a8; transition: none; }
 .dark .entry .entry-cta { border-color: #8c96ff; background: rgb(2 8 28 / .55); }
-.dark .entry .entry-cta:hover { background: rgb(40 62 150 / .45); }
+@media (hover: hover) { .dark .entry .entry-cta:hover { background: rgb(40 62 150 / .45); } }
+.dark .entry .entry-cta:active { background: rgb(64 90 200 / .6); }
 .entry .entry-cta:focus-visible { outline: 2px solid var(--entry-blue); outline-offset: 3px; box-shadow: none; }
 /* Le G garde ses quatre couleurs : sur le bleu il lui faut son rond blanc. */
 .entry-google { display: grid; width: 1.875rem; height: 1.875rem; flex: none; place-items: center; border-radius: 50%; background: #fff; }
@@ -94,6 +97,17 @@
 .dark .entry-google svg { width: 1.5rem; height: 1.5rem; }
 
 @media (max-width: 1100px) and (orientation: landscape) { .entry .entry-cta { font-size: 1rem; } }
+/* Tout petit téléphone : les vagues laissent la place aux liens. */
+@media (orientation: portrait) and (max-height: 640px) { .entry-wave-br { height: 14vw; } .entry-wave-bl { height: 10vw; } }
+/* Réglages d'accessibilité de l'appareil : textes et contours francs, pas de transparence. */
+@media (prefers-contrast: more) {
+  .entry { --entry-note: #050d28; --entry-link: #063a9e; }
+  .dark .entry { --entry-soft: #fff; --entry-note: #fff; --entry-link: #a9ccff; }
+  .entry .entry-field, .dark .entry .entry-cta { border-color: currentColor; }
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .dark .entry .entry-cta, .dark .entry-field { background: #020a24; }
+}
 /* Téléphone couché : tout tient dans la hauteur. */
 @media (max-height: 480px) {
   .entry-wave-br { height: 24dvh; }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { getTemplateImageUrl } from '@/lib/pageDimensions';
 import Logo from '../Logo';
 import './entry.css';
 
@@ -69,10 +70,10 @@ const Waves = () =>
  */
 const PEN = 'M0 0C1 -1.3 3 -2 5.5 -2.4L11 -3.6L46 -9.2Q50 -9.9 56 -10L292 -14.6C305 -14.6 310 -8 310 0S305 14.6 292 14.6L56 10Q50 9.9 46 9.2L11 3.6L5.5 2.4C3 2 1 1.3 0 0Z';
 /** Où finit la dernière ligne écrite (affiché par scripts/cours-connexion.py). */
-const LAST_WORD = '273.2 501.4';
+const LAST_WORD = '290.3 546.7';
 
 const Stylus = () => (
-  <svg className="entry-stylus" viewBox="0 40 595 620">
+  <svg className="entry-stylus" viewBox="0 0 595 842">
     <defs>
       <linearGradient id="entry-pen-body" x1="0" y1="-14" x2="0" y2="14" gradientUnits="userSpaceOnUse">
         <stop offset="0" stopColor="#dfe3eb" />
@@ -115,10 +116,11 @@ const Stylus = () => (
 
 /**
  * Écran d'entrée (connexion, code d'accès, verrou de la tablette) : entre des vagues bleues, un cahier ouvert sur
- * un cours, un stylet blanc au bout de la dernière ligne, puis le logo et l'action alignés à gauche. Le papier
- * (Seyès de l'application, recadré en page de cahier) et l'écriture viennent de scripts/cours-connexion.py.
+ * un cours, un stylet blanc au bout de la dernière ligne, puis le logo et l'action alignés à gauche. Le papier est
+ * le vrai Seyès de l'application ; l'écriture vient de scripts/cours-connexion.py.
  */
 const EntryScreen = ({ as: Tag = 'div', fixed = false, children, footer, ...props }) => {
+  const paper = { backgroundImage: `url("${getTemplateImageUrl('seyes')}")` };
   return (
     <div className={cn('entry text-ui-label', fixed && 'entry-fixed')}>
       <Waves />
@@ -127,7 +129,7 @@ const EntryScreen = ({ as: Tag = 'div', fixed = false, children, footer, ...prop
           {/* Contour d'une page ouverte : elle se soulève au milieu et plonge vers la reliure. */}
           <svg width="0" height="0" className="absolute">
             <clipPath id="entry-left" clipPathUnits="objectBoundingBox">
-              <path d="M.014 .021C.3 .008 .6 0 .8 .002C.91 .004 .965 .014 1 .036V1C.965 .978 .91 .968 .8 .966C.6 .964 .3 .972 .014 .985Q0 .9855 0 .972V.034Q0 .0215 .014 .021Z" />
+              <path d="M.012 .0105C.3 .002 .62 -.001 .8 .002C.9 .004 .965 .01 1 .022V1C.965 .988 .9 .982 .8 .98C.62 .977 .3 .98 .012 .9885Q0 .989 0 .981V.019Q0 .011 .012 .0105Z" />
             </clipPath>
             <clipPath id="entry-right" clipPathUnits="objectBoundingBox">
               <path d="M0.986 .021C0.7 .008 0.4 0 0.2 .002C0.09 .004 0.035 .014 0 .036V1C0.035 .978 0.09 .968 0.2 .966C0.4 .964 0.7 .972 0.986 .985Q1 .9855 1 .972V.034Q1 .0215 0.986 .021Z" />
@@ -138,7 +140,7 @@ const EntryScreen = ({ as: Tag = 'div', fixed = false, children, footer, ...prop
               {LEAVES.map((i) => (
                 <span key={i} className="entry-leaf" style={{ '--i': i }} />
               ))}
-              <div className="entry-page">
+              <div className="entry-page" style={paper}>
                 <img src={lesson(n)} alt="" draggable={false} />
               </div>
               {n === 2 ? <Stylus /> : null}

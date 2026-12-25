@@ -1,7 +1,7 @@
 """Pages manuscrites de l'écran de connexion (frontend/public/entry/*.svg).
 
 Usage : python3 cours-connexion.py <WaitingfortheSunrise.ttf> <dossier de sortie>   (demande fonttools)
-Papier Seyès de l'application et écriture posée sur ses lignes (repère 595 × 842, un carreau = 22,68).
+L'écriture est posée sur les lignes du papier Seyès de l'application (repère 595 × 842, un carreau = 22,68).
 Police : « Waiting for the Sunrise », Kimberly Geswein, licence OFL ; seuls les tracés sont dans les images.
 """
 import math, random, sys
@@ -10,7 +10,7 @@ from fontTools.ttLib import TTFont
 
 font = TTFont(sys.argv[1])
 glyphs, cmap, upm = font.getGlyphSet(), font.getBestCmap(), font['head'].unitsPerEm
-BLUE, RED, PENCIL = '#1c3fa8', '#dc2a30', '#4a4f57'
+BLUE, RED, PENCIL = '#1f3a8a', '#c0262d', '#4a4f57'
 STEP, FIRST, MARGIN = 22.677, 93.2, 96.3
 rnd = random.Random(12)
 line = lambda n: FIRST + STEP * n
@@ -54,20 +54,10 @@ class Page:
         end = self.write(text, x, n, size, RED)
         self.rule(x - 2, line(n) + 5.6, end + 2, line(n) + 5.3)
 
-    @staticmethod
-    def ruling():
-        """Le Seyès de l'application, en tracés : il reste net même quand la page est toute petite."""
-        across = lambda ys: ''.join(f'M0 {y:.2f}H595' for y in ys)
-        fine = across(FIRST + .4 + STEP * (i / 4) for i in range(-3, 121) if i % 4)
-        main = across(FIRST + .4 + STEP * i for i in range(31))
-        down = ''.join(f'M{MARGIN + STEP * i:.2f} 0V842' for i in range(1, 22))
-        return ''.join(f'<path d="{d}" stroke="{c}" stroke-width="{w}" fill="none"/>' for d, c, w in (
-            (fine, '#b4dff2', .5), (down, '#bcbdf0', .7), (main, '#7d86e2', .95), (f'M{MARGIN} 0V842', '#f0646b', 1.1)))
-
     def save(self, path):
         defs = ''.join(f'<path id="{i}" d="{d}"/>' for i, d in self.used.values())
         with open(path, 'w') as f:
-            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"><defs>{defs}</defs>{self.ruling()}{"".join(self.body)}</svg>\n')
+            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"><defs>{defs}</defs>{"".join(self.body)}</svg>\n')
 
 
 X = MARGIN + 9
@@ -105,12 +95,13 @@ t, b = line(7) - 32, line(7) + 13
 for p in ((fx - 16, t, fx + w + 16, t), (fx + w + 16, t, fx + w + 16, b), (fx + w + 16, b, fx - 16, b), (fx - 16, b, fx - 16, t)):
     right.rule(*p, RED, 1.3)
 right.title('3. Exemple', 10, 29, X)
-right.write('AB = 3 cm  et  AC = 4 cm', X, 12)
+right.write('AB = 3 cm   et   AC = 4 cm', X, 12)
 right.write('BC² = 3² + 4²', X, 14)
 right.write('BC² = 9 + 16', X, 15)
 right.write('BC² = 25', X, 16)
 end = right.write('donc BC = 5 cm', X, 18)
 right.rule(X + right.width('donc ', 27), line(18) + 5.5, end, line(18) + 5.3)
-# Le stylet de EntryScreen.jsx est posé au bout de cette ligne.
-print(f'Pointe du stylet : {end + 4:.1f} {line(18):.1f}')
+# Dernière ligne : le stylet de EntryScreen.jsx est posé au bout de ce mot.
+tip = right.write('À revoir pour jeudi', X, 20)
+print(f'Pointe du stylet : {tip:.1f} {line(20):.1f}')
 right.save(f'{sys.argv[2]}/cours-2.svg')
