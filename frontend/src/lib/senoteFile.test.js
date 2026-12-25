@@ -43,6 +43,29 @@ const zip = (files) => zipSync(Object.fromEntries(Object.entries(files).map(([k,
 const manifest = (over = {}) => ({ format: 'senote', version: VERSION, media: [], ...over });
 
 describe('format .senote', () => {
+  test('le chemin des dossiers voyage avec le fichier (aller-retour)', async () => {
+    const { bytes } = await buildSenoteFile(notebook(), readers, { folderPath: ['Année', 'Cours', 'Maths'] });
+    expect(parseSenoteFile(bytes).folderPath).toEqual(['Année', 'Cours', 'Maths']);
+  });
+
+  test('sans dossier : aucun chemin, et un fichier ancien sans chemin reste lisible', async () => {
+    const { bytes } = await buildSenoteFile(notebook(), readers);
+    expect(parseSenoteFile(bytes).folderPath).toEqual([]);
+  });
+
+  test('chemin invalide à la lecture : noms vides et non-textes ignorés, 50 niveaux au plus', async () => {
+    const bytes = zip({
+      'manifest.json': manifest({ folderPath: ['A', '', '  ', 42, null, 'B'] }),
+      'notebook.json': notebook(),
+    });
+    expect(parseSenoteFile(bytes).folderPath).toEqual(['A', 'B']);
+    const deep = zip({
+      'manifest.json': manifest({ folderPath: Array.from({ length: 80 }, (_, i) => `d${i}`) }),
+      'notebook.json': notebook(),
+    });
+    expect(parseSenoteFile(deep).folderPath).toHaveLength(50);
+  });
+
   test('aller-retour : pages, traits, textes et images identiques', async () => {
     const { bytes, missing } = await buildSenoteFile(notebook(), readers);
     expect(missing).toBe(1); // l'image « gone » n'est pas sur l'appareil

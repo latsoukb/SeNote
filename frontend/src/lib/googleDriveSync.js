@@ -10,6 +10,7 @@ import {
 } from './pageImages';
 import { shouldSyncNotebookToDrive } from './notebookSections';
 import { unwrapWorkspace, wrapWorkspace } from './dataStore';
+import { flattenTree, repairTree } from './folderTree';
 import {
   ensureAppConfig,
   getGoogleAuthClientId,
@@ -749,20 +750,21 @@ const saveAppFolderMap = async (map) => {
   await prefSet(PREFS.APP_FOLDER_MAP, JSON.stringify(map));
 };
 
-const findAppFolderOnDrive = async (token, rootId, appFolderId) => {
+/** Cherche partout, pas seulement à la racine : un dossier peut être rangé dans un autre. */
+const findAppFolderOnDrive = async (token, appFolderId) => {
   const q = encodeURIComponent(
-    `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='senoteAppFolder' and value='${appFolderId}' }`
+    `mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='senoteAppFolder' and value='${appFolderId}' }`
   );
   const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id)`, token);
   const data = await list.json();
   return data.files?.[0]?.id || null;
 };
 
-const findOrCreateAppFolderOnDrive = async (token, rootId, appFolder, folderMap) => {
+const findOrCreateAppFolderOnDrive = async (token, parentDriveId, appFolder, folderMap) => {
   const cached = folderMap[appFolder.id];
   if (cached && (await driveFileExists(token, cached))) return cached;
 
-  const existing = await findAppFolderOnDrive(token, rootId, appFolder.id);
+  const existing = await findAppFolderOnDrive(token, appFolder.id);
   if (existing) {
     folderMap[appFolder.id] = existing;
     return existing;
@@ -774,7 +776,7 @@ const findOrCreateAppFolderOnDrive = async (token, rootId, appFolder, folderMap)
     body: JSON.stringify({
       name: appFolder.name,
       mimeType: 'application/vnd.google-apps.folder',
-      parents: [rootId],
+      parents: [parentDriveId],
       appProperties: { senoteAppFolder: appFolder.id, [FOLDER_APP_PROP]: '1' },
     }),
   });
@@ -783,12 +785,20 @@ const findOrCreateAppFolderOnDrive = async (token, rootId, appFolder, folderMap)
   return folder.id;
 };
 
-const syncAppFoldersToDrive = async (token, rootId, appFolders) => {
+/** Reproduit l'arborescence des dossiers sur Drive (parents d'abord). Exportée pour les tests. */
+export const syncAppFoldersToDrive = async (token, rootId, appFolders) => {
   const folderMap = await getAppFolderMap();
   const activeIds = new Set((appFolders || []).map((f) => f.id));
 
-  for (const appFolder of appFolders || []) {
-    await findOrCreateAppFolderOnDrive(token, rootId, appFolder, folderMap);
+  const tree = flattenTree(repairTree(appFolders || [], []).folders);
+  for (const { folder: appFolder } of tree) {
+    const parentDriveId = folderMap[appFolder.parentId] || rootId;
+    const placedId = await findOrCreateAppFolderOnDrive(token, parentDriveId, appFolder, folderMap);
+    try {
+      await ensureFileInFolder(token, placedId, parentDriveId); // dossier déplacé dans SeNote
+    } catch (e) {
+      console.warn('Dossier Drive non déplacé, nouvel essai plus tard', e);
+    }
     if (appFolder.name) {
       const driveId = folderMap[appFolder.id];
       if (driveId) {

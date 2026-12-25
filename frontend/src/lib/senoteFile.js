@@ -44,6 +44,12 @@ const MEDIA_TYPE = /^(image\/[a-z0-9.+-]{1,40}|application\/pdf)$/i;
 /** Migrations : MIGRATIONS[n] transforme un cahier de la version n en version n+1. */
 export const MIGRATIONS = {};
 
+/** Chemin de dossiers lu ou écrit : noms non vides, 50 niveaux au plus, 200 caractères chacun. */
+const normalizeFolderPath = (value) =>
+  Array.isArray(value)
+    ? value.filter((s) => typeof s === 'string' && s.trim()).slice(0, 50).map((s) => s.trim().slice(0, 200))
+    : [];
+
 const randomId = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
 
 /* ── Parcours ─────────────────────────────────────────────────────────────── */
@@ -82,7 +88,7 @@ const blobBytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
  * @param readers   { readImage(id) → Blob|null, readSource(id) → Blob|null }
  * @returns {{ bytes: Uint8Array, missing: number }}  `missing` : médias absents de cet appareil
  */
-export const buildSenoteFile = async (notebook, readers, { app = '' } = {}) => {
+export const buildSenoteFile = async (notebook, readers, { app = '', folderPath = [] } = {}) => {
   const { images, sources } = collectMedia(notebook);
   const files = {};
   const media = [];
@@ -98,7 +104,9 @@ export const buildSenoteFile = async (notebook, readers, { app = '' } = {}) => {
   for (const id of images) await add(`media/img-${id}`, await readers.readImage(id));
   for (const id of sources) await add(`media/src-${id}`, await readers.readSource(id));
 
-  const manifest = { format: FORMAT, version: VERSION, createdAt: new Date().toISOString(), app, media };
+  // Chemin des dossiers du cahier (noms, de la racine au dossier) : l'arborescence voyage avec le fichier.
+  const path = normalizeFolderPath(folderPath);
+  const manifest = { format: FORMAT, version: VERSION, createdAt: new Date().toISOString(), app, media, ...(path.length ? { folderPath: path } : {}) };
   files['manifest.json'] = [strToU8(JSON.stringify(manifest)), { level: 6 }];
   files['notebook.json'] = [strToU8(JSON.stringify(notebook)), { level: 6 }];
   return { bytes: zipSync(files), missing };
@@ -216,7 +224,7 @@ export const parseSenoteFile = (input) => {
     if (!m || !type) continue; // média sans type déclaré valide : ignoré
     media.set(name, { kind: m[1], id: m[2], blob: new Blob([data], { type }) });
   }
-  return { notebook, version, media };
+  return { notebook, version, media, folderPath: normalizeFolderPath(manifest.folderPath) };
 };
 
 /* ── Préparation de l'import ──────────────────────────────────────────────── */

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowUpDown,
@@ -54,6 +55,18 @@ import SelectionBar from '../components/library/SelectionBar';
 import NewNotebookSheet from '../components/library/NewNotebookSheet';
 import TrashView from '../components/library/TrashView';
 import { FOLDER_SWATCHES, FolderCard, NewCard, NotebookCard } from '../components/library/LibraryCards';
+import FolderBreadcrumb from '../components/library/FolderBreadcrumb';
+import { useDragMove } from '../components/library/useDragMove';
+import {
+  canMoveFolder,
+  childFolders,
+  descendantIds,
+  flattenTree,
+  folderChain,
+  pathNames,
+  repairTree,
+  searchTree,
+} from '../lib/folderTree';
 
 const SORT_KEY = 'senote-library-sort';
 const SORTS = [
@@ -142,8 +155,8 @@ const Library = () => {
     lastSyncAt,
   } = useStudentClass();
   const {
-    folders,
-    notebooks,
+    folders: storedFolders,
+    notebooks: storedNotebooks,
     trash,
     addNotebook,
     importPdfNotebook,
@@ -156,6 +169,8 @@ const Library = () => {
     updateNotebookMeta,
     togglePinNotebook,
     addFolder,
+    moveFolder,
+    ensureFolders,
     updateFolder,
     deleteFolder,
     restoreFolder,
@@ -165,6 +180,11 @@ const Library = () => {
     permanentlyDeletePage,
     emptyTrash,
   } = useNotes();
+  // Vue sûre de l'arborescence (dossier ou cahier dont le parent manque : affiché à la racine). Rien n'est réécrit.
+  const { folders, notebooks } = useMemo(
+    () => repairTree(storedFolders, storedNotebooks),
+    [storedFolders, storedNotebooks]
+  );
   const { pendingCount: deadlinePendingCount } = useDeadlineItems();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -267,15 +287,34 @@ const Library = () => {
 
   const sortNotebooks = (list) =>
     [...list].sort(sort === 'title' ? byTitle : (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  const sortedFolders = useMemo(
-    () => (sort === 'title' ? [...folders].sort(byTitle) : folders),
+  const folderCompare = sort === 'title' ? byTitle : () => 0;
+  /** Dossiers dans l'ordre de l'arborescence, avec leur profondeur (menus, barre latérale). */
+  const moveTargetsAll = useMemo(
+    () => flattenTree(folders, { compare: folderCompare }).map(({ folder, depth }) => ({ ...folder, depth })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [folders, sort]
   );
+  /** Destinations possibles pour un dossier : sans lui-même ni son contenu (pas de boucle). */
+  const moveTargetsFor = (folder) =>
+    flattenTree(folders, {
+      compare: folderCompare,
+      exclude: new Set([folder.id, ...descendantIds(folders, folder.id)]),
+    }).map(({ folder: f, depth }) => ({ ...f, depth }));
+
+  const chain = currentFolder ? folderChain(folders, currentFolder.id) : [];
+  const parentFolder = chain[chain.length - 2] || null;
+  const hit = searching ? searchTree(folders, notebooks, search) : null;
+  const searchFolders = hit ? hit.folders : [];
+  const hereId = currentFolder ? currentFolder.id : null;
+  const showFolders = !searching && (selectedFolder === 'all' || Boolean(currentFolder));
+  const visibleFolders = showFolders ? childFolders(folders, hereId).sort(folderCompare) : [];
+  const folderItems = searching ? searchFolders : visibleFolders;
+  const notebookCountIn = (folderId) => notebooks.filter((n) => (n.folderId ?? null) === folderId).length;
+  const subfolderCountIn = (folderId) => childFolders(folders, folderId).length;
 
   let gridNotebooks = [];
   if (searching) {
-    const q = search.trim().toLowerCase();
-    gridNotebooks = sortNotebooks(notebooks.filter((n) => n.title.toLowerCase().includes(q)));
+    gridNotebooks = sortNotebooks(hit.notebooks);
   } else if (selectedFolder === 'all') {
     gridNotebooks = sortNotebooks(notebooks.filter((n) => !n.folderId));
   } else if (selectedFolder === 'pinned') {
@@ -283,7 +322,6 @@ const Library = () => {
   } else if (currentFolder) {
     gridNotebooks = sortNotebooks(notebooks.filter((n) => n.folderId === currentFolder.id));
   }
-  const showFolders = !searching && selectedFolder === 'all';
   const showNewCard = !searching && !selectMode && (selectedFolder === 'all' || Boolean(currentFolder));
   const trashCount = (trash?.notebooks?.length || 0) + (trash?.pages?.length || 0);
 
@@ -314,9 +352,9 @@ const Library = () => {
   const fromLabel =
     view === 'pinned' ? 'Favoris' : currentFolder ? currentFolder.name : view === 'all' ? null : viewTitle;
   const viewSubtitle = searching
-    ? `${plural(gridNotebooks.length, 'résultat', 'résultats')} dans tous les cahiers${fromLabel ? ` · depuis ${fromLabel}` : ''}`
+    ? `${plural(gridNotebooks.length + searchFolders.length, 'résultat', 'résultats')} dans tous les cahiers et dossiers${fromLabel ? ` · depuis ${fromLabel}` : ''}`
     : view === 'all'
-      ? `${plural(folders.length, 'dossier', 'dossiers')} · ${plural(gridNotebooks.length, 'cahier', 'cahiers')}`
+      ? `${plural(childFolders(folders, null).length, 'dossier', 'dossiers')} · ${plural(gridNotebooks.length, 'cahier', 'cahiers')}`
       : view === 'trash'
         ? plural(trashCount, 'élément', 'éléments')
         : view === 'inbox'
@@ -339,9 +377,11 @@ const Library = () => {
             ? deadlinePendingCount > 0
               ? `${plural(deadlinePendingCount, 'travail en cours', 'travaux en cours')}`
               : null
-        : view === 'pinned' || currentFolder
+        : view === 'pinned'
           ? plural(gridNotebooks.length, 'cahier', 'cahiers')
-          : null;
+          : currentFolder
+            ? [subfolderCountIn(currentFolder.id) ? plural(subfolderCountIn(currentFolder.id), 'dossier', 'dossiers') : null, plural(gridNotebooks.length, 'cahier', 'cahiers')].filter(Boolean).join(' · ')
+            : null;
 
   /* ── Actions ──────────────────────────────────────────────────────────── */
 
@@ -354,7 +394,7 @@ const Library = () => {
   };
 
   const handleCreateFolder = (name) => {
-    addFolder(name, newFolderColor, 'folder');
+    addFolder(name, newFolderColor, 'folder', currentFolder?.id ?? null);
     toast.success('Dossier créé', { description: name });
   };
 
@@ -409,7 +449,9 @@ const Library = () => {
     const toastId = toast.loading('Import du cahier…', { description: file.name });
     try {
       const { readSenoteForImport } = await import('../lib/senoteTransfer');
-      const { notebook, pages } = await readSenoteForImport(file, { folderId: folderIdForNew });
+      const { notebook, pages, folderPath } = await readSenoteForImport(file, { folderId: folderIdForNew });
+      // Sans dossier courant, le fichier retrouve son arborescence (dossiers recréés si absents).
+      if (!folderIdForNew && folderPath?.length) notebook.folderId = ensureFolders(folderPath);
       const nb = addImportedNotebook(notebook);
       if (!nb) {
         toast.dismiss(toastId);
@@ -432,7 +474,7 @@ const Library = () => {
     try {
       toast.loading('Export .senote…', { id: 'export' });
       const { exportNotebookToSenote } = await import('../lib/senoteTransfer');
-      const { missing } = await exportNotebookToSenote(nb);
+      const { missing } = await exportNotebookToSenote(nb, { folderPath: pathNames(folders, nb.folderId ?? null) });
       toast.success('Fichier .senote exporté', { id: 'export' });
       if (missing) toast.warning(`${plural(missing, 'image absente', 'images absentes')} de cet appareil, non incluses.`);
     } catch {
@@ -477,13 +519,31 @@ const Library = () => {
   };
 
   const handleDeleteFolder = (folder) => {
-    const ids = notebooks.filter((n) => n.folderId === folder.id).map((n) => n.id);
-    deleteFolder(folder.id);
+    // Si on est dans ce dossier, on remonte au parent avant de le supprimer.
+    if (selectedFolder === folder.id) setSelectedFolder(folder.parentId ?? 'all');
+    const undo = deleteFolder(folder.id);
+    if (!undo) return;
+    const dest = undo.parentId ? folders.find((f) => f.id === undo.parentId)?.name || 'le dossier parent' : 'Tous les cahiers';
+    const moved = [
+      undo.childFolderIds.length ? plural(undo.childFolderIds.length, 'dossier', 'dossiers') : null,
+      undo.notebookIds.length ? plural(undo.notebookIds.length, 'cahier', 'cahiers') : null,
+    ].filter(Boolean);
     notifyUndo('Dossier supprimé', {
-      description: ids.length
-        ? `${plural(ids.length, 'cahier déplacé', 'cahiers déplacés')} dans Tous les cahiers`
-        : folder.name,
-      onUndo: () => restoreFolder(folder, ids),
+      description: moved.length ? `${moved.join(' et ')} conservé dans ${dest}` : folder.name,
+      onUndo: () => restoreFolder(undo),
+    });
+  };
+
+  const handleMoveFolder = (folder, parentId) => {
+    const previous = folder.parentId ?? null;
+    if (!moveFolder(folder.id, parentId)) {
+      toast.error('Ce dossier ne peut pas entrer dans lui-même');
+      return;
+    }
+    const dest = parentId ? folders.find((f) => f.id === parentId)?.name : 'Tous les cahiers';
+    notifyUndo(`« ${folder.name} » déplacé`, {
+      description: `Dans ${dest}`,
+      onUndo: () => moveFolder(folder.id, previous),
     });
   };
 
@@ -537,8 +597,38 @@ const Library = () => {
     setSearchOpen(false);
   };
 
+  /* ── Glisser pour ranger : cahier ou dossier vers un dossier, le fil d'Ariane ou « Sortir » ── */
+  const folderOfDrop = (dropId) => (dropId === 'root' ? null : dropId.slice('folder:'.length));
+  const canDrop = (item, dropId) => {
+    const target = folderOfDrop(dropId);
+    if (target !== null && !folders.some((f) => f.id === target)) return false;
+    if (item.kind === 'notebook') return target !== (notebooks.find((n) => n.id === item.id)?.folderId ?? null);
+    const current = folders.find((f) => f.id === item.id)?.parentId ?? null;
+    return target !== current && canMoveFolder(folders, item.id, target);
+  };
+  const onDropItem = (item, dropId) => {
+    const target = folderOfDrop(dropId);
+    if (item.kind === 'notebook') {
+      handleMoveNotebooks([item.id], target);
+      return;
+    }
+    const previous = folders.find((f) => f.id === item.id)?.parentId ?? null;
+    if (!moveFolder(item.id, target)) {
+      toast.error('Ce dossier ne peut pas entrer dans lui-même');
+      return;
+    }
+    const dest = target ? folders.find((f) => f.id === target)?.name : 'Tous les cahiers';
+    notifyUndo(`« ${item.name} » déplacé`, {
+      description: `Dans ${dest}`,
+      onUndo: () => moveFolder(item.id, previous),
+    });
+  };
+  const drag = useDragMove({ canDrop, onDrop: onDropItem, scrollerRef });
+  const beginDrag = drag.begin;
+
   const cardActions = {
-    folders,
+    folders: moveTargetsAll,
+    onDragStart: searching || selectMode ? undefined : beginDrag,
     onToggleSelect: toggleSelect,
     onRename: (nb) => setRenameTarget({ kind: 'notebook', id: nb.id, name: nb.title }),
     onSetCover: (id, cover) => updateNotebookMeta(id, { cover }),
@@ -554,7 +644,7 @@ const Library = () => {
   const sidebarProps = {
     view,
     onNavigate: navigateTo,
-    folders: sortedFolders,
+    folders: moveTargetsAll,
     newCount,
     deadlineCount: deadlinePendingCount,
     showClass: school,
@@ -581,13 +671,16 @@ const Library = () => {
   /* ── Rendu ────────────────────────────────────────────────────────────── */
 
   const renderGrid = () => {
-    const isEmpty = gridNotebooks.length === 0 && (!showFolders || folders.length === 0);
+    const isEmpty = gridNotebooks.length === 0 && folderItems.length === 0;
     return (
       <>
+        {currentFolder ? (
+          <FolderBreadcrumb chain={chain} onNavigate={navigateTo} />
+        ) : null}
         <Grid>
           {showNewCard ? (
             <NewCard
-              allowFolder={selectedFolder === 'all'}
+              allowFolder
               importing={pdfImporting}
               onNewNotebook={() => (canCreateNotebook ? setNewNotebookOpen(true) : openPremium('limit'))}
               onNewFolder={() => {
@@ -598,25 +691,32 @@ const Library = () => {
               onImportSenote={isPublicEdition() ? () => senoteInputRef.current?.click() : undefined}
             />
           ) : null}
-          {showFolders
-            ? sortedFolders.map((f) => (
-                <FolderCard
-                  key={f.id}
-                  folder={f}
-                  dimmed={selectMode}
-                  notebookCount={notebooks.filter((n) => n.folderId === f.id).length}
-                  onOpen={navigateTo}
-                  onRename={(folder) => setRenameTarget({ kind: 'folder', id: folder.id, name: folder.name })}
-                  onSetColor={(id, color) => updateFolder(id, { color })}
-                  onShare={friendsEnabled ? (folder) => openShare({ type: 'folder', name: folder.name, notebooks: notebooks.filter((n) => n.folderId === folder.id) }) : undefined}
-                  onDelete={handleDeleteFolder}
-                />
-              ))
-            : null}
+          {folderItems.map((f) => (
+            <FolderCard
+              key={f.id}
+              folder={f}
+              dimmed={selectMode}
+              where={searching ? f.where : ''}
+              notebookCount={notebookCountIn(f.id)}
+              subfolderCount={subfolderCountIn(f.id)}
+              moveTargets={moveTargetsFor(f)}
+              onOpen={(id) => {
+                if (searching) closeSearch();
+                navigateTo(id);
+              }}
+              onRename={(folder) => setRenameTarget({ kind: 'folder', id: folder.id, name: folder.name })}
+              onSetColor={(id, color) => updateFolder(id, { color })}
+              onShare={friendsEnabled ? (folder) => openShare({ type: 'folder', name: folder.name, notebooks: notebooks.filter((n) => n.folderId === folder.id) }) : undefined}
+              onDelete={handleDeleteFolder}
+              onMoveFolder={handleMoveFolder}
+              onDragStart={searching || selectMode ? undefined : beginDrag}
+            />
+          ))}
           {gridNotebooks.map((nb) => (
             <NotebookCard
               key={nb.id}
               notebook={nb}
+              where={searching ? nb.where : ''}
               selectMode={selectMode}
               selected={selected.has(nb.id)}
               locked={isNotebookLocked(nb.id)}
@@ -626,8 +726,8 @@ const Library = () => {
         </Grid>
         {isEmpty ? (
           searching ? (
-            <EmptyState icon={Search} title="Aucun cahier trouvé">
-              Aucun titre ne contient « {search.trim()} ».
+            <EmptyState icon={Search} title="Aucun résultat">
+              Aucun cahier ni dossier ne contient « {search.trim()} ».
             </EmptyState>
           ) : view === 'pinned' ? (
             <EmptyState icon={Star} title="Aucun favori">
@@ -635,7 +735,7 @@ const Library = () => {
             </EmptyState>
           ) : currentFolder ? (
             <EmptyState icon={Folder} title="Ce dossier est vide">
-              Touchez Nouveau pour y créer un cahier ou importer un PDF.
+              Touchez Nouveau pour y créer un dossier, un cahier ou importer un PDF.
             </EmptyState>
           ) : (
             <EmptyState icon={BookOpen} title="Aucun cahier pour l’instant">
@@ -721,7 +821,12 @@ const Library = () => {
               onClick={() => setDrawerOpen(true)}
             />
             {currentFolder && mainView === 'library' && !searchOpen ? (
-              <IconButton icon={ChevronLeft} label="Revenir à Tous les cahiers" onClick={() => navigateTo('all')} />
+              <IconButton
+                icon={ChevronLeft}
+                label={`Retour à ${parentFolder ? parentFolder.name : 'Tous les cahiers'}`}
+                onClick={() => navigateTo(parentFolder ? parentFolder.id : 'all')}
+                data-drop-id={parentFolder ? `folder:${parentFolder.id}` : 'root'}
+              />
             ) : null}
 
             {searchOpen ? (
@@ -812,11 +917,23 @@ const Library = () => {
         visible={selectMode}
         count={selected.size}
         allFavorites={allSelectedFavorites}
-        folders={sortedFolders}
+        folders={moveTargetsAll}
         onMove={(folderId) => handleMoveNotebooks(selectedIds, folderId)}
         onToggleFavorites={handleToggleFavoritesForSelection}
         onDelete={() => handleDeleteNotebooks(selectedIds)}
       />
+
+      {drag.session
+        ? createPortal(
+            <div ref={drag.ghostRef} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[90]">
+              <div className="-translate-x-1/2 -translate-y-[140%] flex max-w-[14rem] items-center gap-2 rounded-xl bg-[hsl(var(--ui-panel))] px-3 py-2 type-footnote font-semibold text-ui-label shadow-xl ring-1 ring-black/5">
+                {drag.session.kind === 'folder' ? <Folder size={16} aria-hidden="true" /> : <BookOpen size={16} aria-hidden="true" />}
+                <span className="truncate">{drag.session.name}</span>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
 
       <NewNotebookSheet
         open={newNotebookOpen}

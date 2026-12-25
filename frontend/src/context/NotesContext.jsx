@@ -10,6 +10,7 @@ import {
 } from '../mock/mock';
 import { ensureNotebookSections, insertSection, notebookHasContent } from '../lib/notebookSections';
 import { dedupeById, dedupeNotebooks, mergeWorkspaces } from '../lib/workspaceMerge';
+import { deleteFolderPlan, ensureFolderPath, moveFolderTo, restoreFolderPlan } from '../lib/folderTree';
 import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit } from '../lib/dataStore';
@@ -122,6 +123,8 @@ export const NotesProvider = ({ children }) => {
   const applyWorkspace = useCallback((data) => {
     if (!data) return;
     // Un identifiant ne désigne qu'une entrée : un doublon (même id) n'apparaît qu'une fois.
+    // L'arborescence n'est PAS réparée ici : pendant une synchronisation, un parent peut arriver après
+    // son contenu. Réécrire les données perdrait le rangement ; la réparation se fait à l'affichage.
     setFolders(dedupeById(data.folders ?? []).map((f) => ({ ...f, icon: f.icon === 'bag' ? 'bag' : 'folder' })));
     setNotebooksRaw(dedupeNotebooks((data.notebooks ?? []).map(migrateNotebook)));
     setTrash(data.trash ?? emptyTrash());
@@ -460,30 +463,52 @@ export const NotesProvider = ({ children }) => {
     );
   }, [setNotebooks]);
 
-  const addFolder = useCallback((name, color, icon = 'folder') => {
-    const folder = createFolder(name, color, icon);
+  const addFolder = useCallback((name, color, icon = 'folder', parentId = null) => {
+    const folder = { ...createFolder(name, color, icon), parentId: parentId ?? null };
     setFolders((prev) => [...prev, folder]);
     return folder;
+  }, []);
+
+  /** Déplace un dossier (avec tout son contenu) dans `parentId` (null = racine). False si interdit (boucle). */
+  const moveFolder = useCallback((id, parentId) => {
+    if (!moveFolderTo(workspaceRef.current.folders, id, parentId)) return false;
+    setFolders((prev) => moveFolderTo(prev, id, parentId) || prev);
+    return true;
+  }, []);
+
+  /** Crée, ou retrouve, la chaîne de dossiers `names` depuis la racine. Renvoie l'identifiant du dernier. */
+  const ensureFolders = useCallback((names) => {
+    const created = [];
+    const { leafId } = ensureFolderPath(workspaceRef.current.folders, names, (name, parentId) => {
+      const folder = { ...createFolder(name), parentId };
+      created.push(folder);
+      return folder;
+    });
+    if (created.length) setFolders((prev) => [...prev, ...created]);
+    return leafId;
   }, []);
 
   const updateFolder = useCallback((id, patch) => {
     setFolders((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   }, []);
 
-  /** Annulation d'une suppression de dossier : même dossier, mêmes cahiers. */
-  const restoreFolder = useCallback((folder, notebookIds) => {
-    setFolders((prev) => (prev.some((f) => f.id === folder.id) ? prev : [...prev, folder]));
-    const ids = new Set(notebookIds);
-    setNotebooks((prev) =>
-      prev.map((n) => (ids.has(n.id) ? { ...n, folderId: folder.id } : n))
-    );
+  /**
+   * Supprime un dossier sans rien perdre : sous-dossiers et cahiers remontent d'un niveau.
+   * Renvoie ce qu'il faut pour annuler (`restoreFolder`), ou null.
+   */
+  const deleteFolder = useCallback((id) => {
+    const { folders: fs, notebooks: ns } = workspaceRef.current;
+    const plan = deleteFolderPlan(fs, ns, id);
+    if (!plan) return null;
+    setFolders((prev) => deleteFolderPlan(prev, [], id)?.folders || prev);
+    setNotebooks((prev) => prev.map((n) => (n.folderId === id ? { ...n, folderId: plan.undo.parentId } : n)));
+    return plan.undo;
   }, [setNotebooks]);
 
-  const deleteFolder = useCallback((id) => {
-    setFolders((prev) => prev.filter((f) => f.id !== id));
-    setNotebooks((prev) =>
-      prev.map((n) => (n.folderId === id ? { ...n, folderId: null } : n))
-    );
+  /** Annulation d'une suppression de dossier : même dossier, même place, mêmes contenus. */
+  const restoreFolder = useCallback((undo) => {
+    setFolders((prev) => restoreFolderPlan(prev, [], undo).folders);
+    setNotebooks((prev) => restoreFolderPlan([], prev, undo).notebooks);
   }, [setNotebooks]);
 
   const addPage = useCallback((notebookId, sectionId, template) => {
@@ -841,6 +866,8 @@ export const NotesProvider = ({ children }) => {
         moveNotebookToFolder,
         togglePinNotebook,
         addFolder,
+        moveFolder,
+        ensureFolders,
         updateFolder,
         deleteFolder,
         restoreFolder,

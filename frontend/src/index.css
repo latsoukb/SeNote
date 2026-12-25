@@ -268,3 +268,13 @@ html[data-transparency="off"]:not(.dark) .pages-panel {
 [data-pen-through] * {
   pointer-events: none !important;
 }
+
+/* Glisser pour ranger (bibliothèque) : cible survolée par la carte ou le fantôme. */
+.drop-hover {
+    box-shadow: 0 0 0 3px hsl(var(--brand-500) / 0.85);
+    transform: scale(1.03);
+    transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .drop-hover { transform: none; }
+}

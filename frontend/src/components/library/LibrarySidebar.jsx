@@ -278,6 +278,7 @@ const LibrarySidebar = ({
           label={f.name}
           active={view === f.id}
           onClick={() => onNavigate(f.id)}
+          style={f.depth ? { paddingLeft: `${0.75 + f.depth * 0.9}rem` } : undefined}
         />
       ))}
     </div>

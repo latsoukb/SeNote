@@ -21,7 +21,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { COVER_TEMPLATES, FOLDER_COLORS } from '../../mock/mock';
-import { useLongPress } from '../../hooks/useLongPress';
+import { useCardGesture } from '../../hooks/useCardGesture';
 import IconButton from '../ui/icon-button';
 import {
   Menu,
@@ -93,6 +93,8 @@ const pressable = {
 export const NotebookCard = ({
   notebook,
   folders,
+  where = '',
+  onDragStart,
   selectMode = false,
   selected = false,
   locked = false,
@@ -109,7 +111,11 @@ export const NotebookCard = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [pickingCover, setPickingCover] = useState(false);
-  const longPress = useLongPress(() => setMenuOpen(true), { disabled: selectMode });
+  const gesture = useCardGesture({
+    onMenu: () => setMenuOpen(true),
+    onDrag: (x, y) => onDragStart?.({ kind: 'notebook', id: notebook.id, name: notebook.title }, x, y),
+    disabled: selectMode,
+  });
   const pages = countNotebookPages(notebook);
   const created = notebook.createdAt
     ? ` · créé le ${new Date(notebook.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`
@@ -151,7 +157,7 @@ export const NotebookCard = ({
             className="block select-none rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             aria-label={`Ouvrir ${notebook.title}`}
             draggable={false}
-            {...longPress}
+            {...gesture}
           >
             {cover}
           </Link>
@@ -162,7 +168,7 @@ export const NotebookCard = ({
       ) : null}
       <CardCaption
         title={notebook.title}
-        subtitle={formatRelativeDate(notebook.updatedAt)}
+        subtitle={where ? `${where} · ${formatRelativeDate(notebook.updatedAt)}` : formatRelativeDate(notebook.updatedAt)}
         menu={
           selectMode ? null : (
             <Menu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -253,25 +259,50 @@ export const MoveSubmenu = ({ folders, currentFolderId = undefined, onMove }) =>
 
 /* ── Dossier ─────────────────────────────────────────────────────────────── */
 
-export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, onSetColor, onShare, onDelete }) => {
+export const FolderCard = ({
+  folder,
+  notebookCount,
+  subfolderCount = 0,
+  where = '',
+  dimmed,
+  moveTargets = [],
+  onOpen,
+  onRename,
+  onSetColor,
+  onShare,
+  onDelete,
+  onMoveFolder,
+  onDragStart,
+}) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const longPress = useLongPress(() => setMenuOpen(true), { disabled: dimmed });
+  const gesture = useCardGesture({
+    onMenu: () => setMenuOpen(true),
+    onDrag: (x, y) => onDragStart?.({ kind: 'folder', id: folder.id, name: folder.name }, x, y),
+    disabled: dimmed,
+  });
+  const parts = [];
+  if (subfolderCount) parts.push(plural(subfolderCount, 'dossier', 'dossiers'));
+  parts.push(plural(notebookCount, 'cahier', 'cahiers'));
+  const subtitle = where ? `${where} · ${parts.join(' · ')}` : parts.join(' · ');
 
   return (
-    <div className={cn('min-w-0', dimmed && 'pointer-events-none opacity-40')}>
+    <div
+      className={cn('min-w-0 rounded-[10px] transition-transform', dimmed && 'pointer-events-none opacity-40')}
+      data-drop-id={`folder:${folder.id}`}
+    >
       <motion.button
         type="button"
         {...pressable}
         onClick={() => onOpen(folder.id)}
         aria-label={`Ouvrir le dossier ${folder.name}`}
         className="block w-full select-none rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-        {...longPress}
+        {...gesture}
       >
-        <FolderCover color={folder.color} filled={notebookCount > 0} />
+        <FolderCover color={folder.color} filled={notebookCount > 0 || subfolderCount > 0} />
       </motion.button>
       <CardCaption
         title={folder.name}
-        subtitle={plural(notebookCount, 'cahier', 'cahiers')}
+        subtitle={subtitle}
         menu={
           <Menu open={menuOpen} onOpenChange={setMenuOpen}>
             <MenuTrigger asChild>
@@ -296,6 +327,13 @@ export const FolderCard = ({ folder, notebookCount, dimmed, onOpen, onRename, on
                 <MenuItem icon={Send} onSelect={() => onShare(folder)}>
                   Partager à un ami
                 </MenuItem>
+              ) : null}
+              {onMoveFolder ? (
+                <MoveSubmenu
+                  folders={moveTargets}
+                  currentFolderId={folder.parentId ?? null}
+                  onMove={(parentId) => onMoveFolder(folder, parentId)}
+                />
               ) : null}
               <MenuSeparator />
               <MenuItem icon={Trash2} destructive onSelect={() => onDelete(folder)}>

@@ -9,18 +9,18 @@ import {
 import { SenoteFileError, buildSenoteFile, parseSenoteFile, prepareImport, senoteFileName, MIME } from './senoteFile';
 
 /** Le cahier sous forme de fichier .senote (Blob). `missing` : médias absents de l'appareil. */
-export const notebookToSenoteBlob = async (notebook) => {
+export const notebookToSenoteBlob = async (notebook, { folderPath = [] } = {}) => {
   const { bytes, missing } = await buildSenoteFile(
     notebook,
     { readImage: getPageImageBlob, readSource: getPdfSource },
-    { app: 'SeNote' }
+    { app: 'SeNote', folderPath }
   );
   return { blob: new Blob([bytes], { type: MIME }), missing };
 };
 
 /** Exporte un cahier en .senote (téléchargement). Renvoie { missing } : médias absents de l'appareil. */
-export const exportNotebookToSenote = async (notebook) => {
-  const { blob, missing } = await notebookToSenoteBlob(notebook);
+export const exportNotebookToSenote = async (notebook, options = {}) => {
+  const { blob, missing } = await notebookToSenoteBlob(notebook, options);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -51,5 +51,5 @@ export const readSenoteForImport = async (file, { folderId = null } = {}) => {
     for (const [id, blob] of images) await putPageImageBlob(id, blob);
     for (const [id, blob] of sources) await putPdfSource(id, blob);
   }
-  return { notebook, pages: notebook.sections.reduce((n, s) => n + s.pages.length, 0) };
+  return { notebook, pages: notebook.sections.reduce((n, s) => n + s.pages.length, 0), folderPath: parsed.folderPath };
 };

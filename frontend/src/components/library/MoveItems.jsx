@@ -4,8 +4,9 @@ import Icon from '../ui/icon';
 import { MenuItem, MenuSeparator } from '../ui/menu';
 
 /**
- * Destinations de « Déplacer vers… » : Tous les cahiers (sans dossier), puis
- * chaque dossier. `currentFolderId` désactive la destination actuelle.
+ * Destinations de « Déplacer vers… » : la racine (Tous les cahiers), puis chaque dossier dans
+ * l'ordre de l'arborescence. `folders` : liste aplatie `{ id, name, color, depth }` (voir flattenTree).
+ * `currentFolderId` désactive la destination actuelle (null = racine).
  */
 export const MoveSubmenuItems = ({ folders, currentFolderId = undefined, onMove }) => (
   <>
@@ -14,7 +15,12 @@ export const MoveSubmenuItems = ({ folders, currentFolderId = undefined, onMove 
     </MenuItem>
     {folders.length ? <MenuSeparator /> : null}
     {folders.map((f) => (
-      <MenuItem key={f.id} disabled={currentFolderId === f.id} onSelect={() => onMove(f.id)}>
+      <MenuItem
+        key={f.id}
+        disabled={currentFolderId === f.id}
+        onSelect={() => onMove(f.id)}
+        style={f.depth ? { paddingLeft: `${0.75 + f.depth * 0.9}rem` } : undefined}
+      >
         <span className="flex items-center gap-3">
           <Icon icon={Folder} size="menu" style={{ color: f.color }} />
           <span className="truncate">{f.name}</span>

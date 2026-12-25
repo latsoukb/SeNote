@@ -1,3 +1,4 @@
+import { deleteFolderPlan, flattenTree, moveFolderTo, pathNames, repairTree } from '../folderTree';
 import { createDevice, createServer } from './testKit';
 
 const nb = (id, title, at, extra = {}) => ({ id, title, createdAt: at, updatedAt: at, sections: [{ id: 's', pages: [{ id: 'p', text: title }] }], ...extra });
@@ -202,6 +203,50 @@ describe('synchronisation des cahiers', () => {
     await a.sync();
     await b.sync();
     expect(b.ws.folders).toHaveLength(0);
+  });
+
+  test('arborescence : 12 niveaux envoyés dans le désordre, puis déplacement et suppression sur B', async () => {
+    const server = createServer();
+    const a = createDevice(server, 'A');
+    const b = createDevice(server, 'B');
+    // Enfants avant parents, et plus de dossiers qu'un lot de réception (5).
+    const chain = Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, name: `N${i}`, parentId: i ? `f${i - 1}` : null }));
+    a.ws = { ...a.ws, folders: [...chain].reverse() };
+    a.add({ ...nb('n1', 'Maths', 100), folderId: 'f11' });
+    await a.sync();
+    await b.sync();
+    expect(pathNames(b.ws.folders, 'f11')).toEqual(chain.map((f) => f.name));
+    expect(b.ws.notebooks[0].folderId).toBe('f11');
+
+    b.ws = { ...b.ws, folders: moveFolderTo(b.ws.folders, 'f5', null) };
+    await b.sync();
+    await a.sync();
+    expect(pathNames(a.ws.folders, 'f11')).toEqual(chain.slice(5).map((f) => f.name));
+
+    const plan = deleteFolderPlan(b.ws.folders, b.ws.notebooks, 'f11');
+    b.ws = { ...b.ws, folders: plan.folders, notebooks: plan.notebooks };
+    await b.sync();
+    await a.sync();
+    expect(a.ws.folders).toHaveLength(11);
+    expect(a.ws.notebooks[0].folderId).toBe('f10');
+  });
+
+  test('arborescence : déplacements croisés sur deux appareils (boucle) : tout reste visible', async () => {
+    const server = createServer();
+    const a = createDevice(server, 'A');
+    const b = createDevice(server, 'B');
+    a.ws = { ...a.ws, folders: [{ id: 'x', name: 'X', parentId: null }, { id: 'y', name: 'Y', parentId: null }] };
+    await a.sync();
+    await b.sync();
+    a.ws = { ...a.ws, folders: moveFolderTo(a.ws.folders, 'x', 'y') };
+    b.ws = { ...b.ws, folders: moveFolderTo(b.ws.folders, 'y', 'x') };
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    [a, b].forEach((d) => {
+      const view = repairTree(d.ws.folders, d.ws.notebooks);
+      expect(flattenTree(view.folders)).toHaveLength(2);
+    });
   });
 
   test('une demande pendant un cycle en provoque un de plus, pas davantage', async () => {
