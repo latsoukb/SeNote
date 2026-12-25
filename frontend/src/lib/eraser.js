@@ -130,38 +130,77 @@ export const eraseInstruments = (instruments, eraserPts, radius) => {
   return instruments || [];
 };
 
-export const isScribbleGesture = (points) => {
-  if (!points || points.length < 20) return false;
-  let reversals = 0;
+/** Un gribouillis fait au moins 5 allers-retours, chacun sur plus de la moitié de sa largeur. */
+const SCRIBBLE_SWEEPS = 5;
+const SWEEP_MIN_WIDTH = 0.55;
+/** Longueur / corde d'un aller : droit ≈ 1, demi-boucle d'une lettre ≈ 1,6. */
+const SWEEP_MAX_BEND = 1.35;
+/** Rotation d'ensemble au-delà de laquelle on entoure au lieu de rayer. */
+const SCRIBBLE_MAX_TURN = Math.PI * 2.2;
+
+/** Indices où la pointe repart dans l'autre sens, horizontalement, d'au moins `back`. */
+const turningPoints = (points, back) => {
+  const turns = [0];
+  let dir = 0;
+  let far = 0;
+  for (let i = 1; i < points.length; i++) {
+    const x = points[i].x;
+    if (!dir) {
+      if (Math.abs(x - points[0].x) >= back) {
+        dir = Math.sign(x - points[0].x);
+        far = i;
+      }
+    } else if ((x - points[far].x) * dir > 0) {
+      far = i;
+    } else if ((points[far].x - x) * dir >= back) {
+      turns.push(far);
+      dir = -dir;
+      far = i;
+    }
+  }
+  turns.push(far);
+  return turns;
+};
+
+/** Somme signée des virages, demi-tours francs exclus (leur sens ne veut rien dire). */
+const netTurning = (points, step) => {
+  let total = 0;
+  let last = points[0];
   let lastAngle = null;
-  const step = Math.max(2, Math.floor(points.length / 18));
-  for (let i = step; i < points.length; i += step) {
-    const dx = points[i].x - points[i - step].x;
-    const dy = points[i].y - points[i - step].y;
-    if (dx * dx + dy * dy < 4) continue;
-    const angle = Math.atan2(dy, dx);
+  for (const p of points) {
+    if (dist(p, last) < step) continue;
+    const angle = Math.atan2(p.y - last.y, p.x - last.x);
     if (lastAngle !== null) {
-      let diff = angle - lastAngle;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      if (Math.abs(diff) > 1.15) reversals++;
+      const diff = Math.atan2(Math.sin(angle - lastAngle), Math.cos(angle - lastAngle));
+      if (Math.abs(diff) < 2.6) total += diff;
     }
     lastAngle = angle;
+    last = p;
   }
-  const box = points.reduce(
-    (b, p) => ({
-      minX: Math.min(b.minX, p.x),
-      minY: Math.min(b.minY, p.y),
-      maxX: Math.max(b.maxX, p.x),
-      maxY: Math.max(b.maxY, p.y),
-    }),
-    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
-  );
-  const size = Math.max(box.maxX - box.minX, box.maxY - box.minY, 1);
-  let plen = 0;
-  for (let i = 1; i < points.length; i++) plen += dist(points[i - 1], points[i]);
-  const chord = dist(points[0], points[points.length - 1]);
-  return reversals >= 4 && plen > size * 2.6 && plen > chord * 1.8 && size > 28;
+  return total;
+};
+
+/**
+ * Rayer pour effacer, et non écrire : un mot en cursive a autant de boucles et de
+ * demi-tours qu'un gribouillis, mais il avance. Seuls comptent de larges
+ * allers-retours presque droits (sinon le mot disparaît avec ce qu'il touche).
+ */
+export const isScribbleGesture = (points) => {
+  if (!points || points.length < 20) return false;
+  const xs = points.map((p) => p.x);
+  const width = Math.max(...xs) - Math.min(...xs);
+  if (width <= 28) return false;
+  const turns = turningPoints(points, width * 0.2);
+  let sweeps = 0;
+  for (let k = 1; k < turns.length; k++) {
+    const from = turns[k - 1];
+    const to = turns[k];
+    if (Math.abs(points[to].x - points[from].x) < width * SWEEP_MIN_WIDTH) continue;
+    let length = 0;
+    for (let i = from + 1; i <= to; i++) length += dist(points[i - 1], points[i]);
+    if (length <= dist(points[from], points[to]) * SWEEP_MAX_BEND) sweeps++;
+  }
+  return sweeps >= SCRIBBLE_SWEEPS && Math.abs(netTurning(points, Math.max(3, width / 40))) <= SCRIBBLE_MAX_TURN;
 };
 
 const strokeScribbleHits = (stroke, scribblePts, radius) => {
