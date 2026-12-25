@@ -4,10 +4,13 @@
  * - Édition école : rien n'est chargé ni envoyé, jamais. Le test porte sur la constante de compilation
  *   (`REACT_APP_EDITION`) : les bibliothèques ne sont même pas référencées par ce build.
  * - PostHog : quatre événements, sans contenu (voir EVENTS). Désactivable dans les réglages.
+ * - Vidéos de séance : seulement après accord, une séance sur dix, contenu masqué (voir replay.js).
  * - Sentry : plantages et erreurs, nettoyés de toute donnée personnelle (voir scrubSentryEvent).
  *
  * Les clés ci-dessous sont des clés publiques par conception (elles ne servent qu'à envoyer).
  */
+import { REPLAY_OPTIONS, isSessionSampled } from './replay';
+
 const PUBLIC = process.env.REACT_APP_EDITION === 'public';
 
 const POSTHOG_KEY = process.env.REACT_APP_POSTHOG_KEY || 'phc_BqJGaLyWfcD232TjavSgSE7iSE9vFnTyLV626FJEQSFy';
@@ -108,19 +111,47 @@ export const scrubSentryEvent = (event) => {
 };
 
 /* ── PostHog ── */
+/** Accord en cours : vrai seulement quand le compte ouvert a accepté les vidéos. */
+let replayAllowed = false;
+
+/** Dernier contrôle avant l'envoi : un événement prévu, ou une vidéo autorisée. Rien d'autre ne part. */
+export const allowOutgoing = (event) => {
+  if (event === '$snapshot') return replayAllowed;
+  return Object.prototype.hasOwnProperty.call(EVENTS, event) && analyticsEnabled();
+};
+
+/** Réglages que PostHog irait sinon chercher en ligne : fixés ici, tout le reste est éteint. */
+const LOCAL_CONFIG = {
+  sessionRecording: { endpoint: '/s/', recordCanvas: false, consoleLogRecordingEnabled: false, networkPayloadCapture: null, sampleRate: null, minimumDurationMilliseconds: null },
+  capturePerformance: false,
+  autocapture_opt_out: true,
+  autocaptureExceptions: false,
+  captureDeadClicks: false,
+  heatmaps: false,
+  surveys: false,
+  hasFeatureFlags: false,
+  supportedCompression: ['gzip', 'gzip-js'],
+};
+
 let posthogPromise = null;
 const loadPosthog = () => {
   if (process.env.REACT_APP_EDITION !== 'public') return Promise.resolve(null);
   if (!posthogPromise) {
     posthogPromise = import('posthog-js')
       .then(({ default: posthog }) => {
+        window._POSTHOG_REMOTE_CONFIG = { [POSTHOG_KEY]: { config: LOCAL_CONFIG, siteApps: [] } };
         posthog.init(POSTHOG_KEY, {
           api_host: POSTHOG_HOST,
           autocapture: false,
           capture_pageview: false,
           capture_pageleave: false,
           capture_dead_clicks: false,
-          disable_session_recording: true,
+          disable_session_recording: true, // allumé par setReplayAllowed, jamais au démarrage
+          session_recording: REPLAY_OPTIONS,
+          enable_recording_console_log: false,
+          capture_performance: false,
+          capture_heatmaps: false,
+          capture_exceptions: false,
           disable_surveys: true,
           disable_external_dependency_loading: true,
           advanced_disable_flags: true,
@@ -129,7 +160,7 @@ const loadPosthog = () => {
           ip: false,
           save_referrer: false,
           before_send: (evt) => {
-            if (!evt) return null;
+            if (!evt || !allowOutgoing(evt.event)) return null;
             const p = evt.properties || {};
             // Aucune adresse de page, aucun site d'origine : ni les propriétés courantes, ni celles de début de session.
             Object.keys(p).forEach((k) => {
@@ -152,6 +183,38 @@ export const track = (name, props) => {
   if (!clean) return;
   loadPosthog().then((p) => {
     if (p && analyticsEnabled()) p.capture(name, clean);
+  });
+};
+
+/**
+ * Allume ou coupe les vidéos selon l'accord du compte ouvert. Au refus, la prise s'arrête aussitôt et ce qui
+ * n'était pas encore parti est jeté. L'enregistreur n'est chargé que pour une séance tirée au sort.
+ */
+let watching = false;
+export const setReplayAllowed = (allowed) => {
+  if (process.env.REACT_APP_EDITION !== 'public') return;
+  replayAllowed = Boolean(allowed);
+  if (!replayAllowed && !posthogPromise) return;
+  loadPosthog().then((p) => {
+    if (!p) return;
+    const apply = async (sessionId) => {
+      if (!replayAllowed || !isSessionSampled(sessionId)) {
+        p.stopSessionRecording();
+        return;
+      }
+      try {
+        await import('posthog-js/dist/posthog-recorder');
+      } catch {
+        return; // hors ligne : pas de vidéo cette fois
+      }
+      if (replayAllowed && p.get_session_id() === sessionId) p.startSessionRecording();
+    };
+    if (watching) {
+      apply(p.get_session_id());
+      return;
+    }
+    watching = true;
+    p.onSessionId((sessionId) => apply(sessionId)); // appelé tout de suite, puis à chaque nouvelle séance
   });
 };
 

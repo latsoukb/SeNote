@@ -29,6 +29,7 @@ import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
 import AdController from './components/AdController';
+import { ReplayRecorder } from './components/ReplayConsent';
 import ExamGuard from './components/exam/ExamGuard';
 import PlanningReminders from './components/planning/PlanningReminders';
 import PomodoroRunner from './components/pomodoro/PomodoroRunner';
@@ -75,6 +76,7 @@ function App() {
          <AuthProvider>
           <AuthGate>
           <AccountScope>
+          {isPublicEdition() && <ReplayRecorder />}
           <EntitlementProvider>
           <NotesProvider>
             <SyncProvider>

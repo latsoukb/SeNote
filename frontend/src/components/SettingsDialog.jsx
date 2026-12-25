@@ -65,6 +65,8 @@ import { LevelPicker } from './senia/SeniaConversation';
 import { APP_BUILD, APP_VERSION, SLOGAN } from '../lib/appInfo';
 import { subscriptionSummary } from '../lib/subscription';
 import { FAQ, SUPPORT_EMAIL } from '../lib/support';
+import { writeReplayConsent } from '../lib/replay';
+import { PRIVACY_PAGE, useReplayConsent } from './ReplayConsent';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
 
@@ -295,23 +297,44 @@ const WritingSection = () => {
 
 const PrivacySection = () => {
   const { settings, updateSettings } = useSettings();
+  const filmed = useReplayConsent() === 'yes';
   return (
-    <Group
-      footer="Seuls ces quatre gestes sont comptés : ouvrir l’app, créer un cahier, voir l’écran Premium, utiliser SeNia. Jamais le contenu de tes cahiers ni tes messages. Les plantages sont signalés sans aucune donnée personnelle."
-    >
-      <Row
-        label="Statistiques anonymes"
-        htmlFor="analytics"
-        description={settings.analytics !== false ? 'Activées. Aide à améliorer SeNote.' : 'Désactivées. Aucun geste n’est compté.'}
-        control={
-          <ToggleSwitch
-            id="analytics"
-            checked={settings.analytics !== false}
-            onCheckedChange={(v) => updateSettings({ analytics: v })}
-          />
+    <>
+      <Group
+        title="Statistiques"
+        footer="Seuls ces quatre gestes sont comptés : ouvrir l’app, créer un cahier, voir l’écran Premium, utiliser SeNia. Jamais le contenu de tes cahiers ni tes messages. Les plantages sont signalés sans aucune donnée personnelle."
+      >
+        <Row
+          label="Statistiques anonymes"
+          htmlFor="analytics"
+          description={settings.analytics !== false ? 'Activées. Aide à améliorer SeNote.' : 'Désactivées. Aucun geste n’est compté.'}
+          control={
+            <ToggleSwitch
+              id="analytics"
+              checked={settings.analytics !== false}
+              onCheckedChange={(v) => updateSettings({ analytics: v })}
+            />
+          }
+        />
+      </Group>
+      <Group
+        title="Vidéos d’utilisation"
+        footer={
+          <>
+            Une vidéo montre les écrans ouverts et les boutons touchés. Les textes et les images y sont masqués. Tes pages et ton
+            écriture n’y sont jamais. Elle est envoyée à PostHog, en Europe.{' '}
+            <a className="underline" href={PRIVACY_PAGE} target="_blank" rel="noreferrer">Règles de confidentialité</a>
+          </>
         }
-      />
-    </Group>
+      >
+        <Row
+          label="Autoriser les vidéos"
+          htmlFor="replay"
+          description={filmed ? 'Autorisées. Une séance sur dix est enregistrée.' : 'Refusées. Rien n’est enregistré.'}
+          control={<ToggleSwitch id="replay" checked={filmed} onCheckedChange={writeReplayConsent} />}
+        />
+      </Group>
+    </>
   );
 };
 
