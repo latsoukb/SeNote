@@ -6,7 +6,7 @@ import { arrowShape, shapeToPoints, snapSegment, SNAP_DEG } from './shapeGeometr
  * Méthode : on ajuste chaque forme candidate sur le tracé et on garde celle qui colle le mieux ;
  * les côtés sont recalculés par leur partie droite, donc les coins arrondis à la main redeviennent nets.
  */
-export const MIN_SHAPE_SIZE = 70;
+export const MIN_SHAPE_SIZE = 45; // environ 1 cm sur la page
 /** Écart moyen admis entre le tracé et la forme, en part de sa taille. Au-delà : ce n'est pas une forme. */
 const MAX_ERROR = 0.045;
 

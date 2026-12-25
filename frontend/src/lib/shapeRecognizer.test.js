@@ -86,6 +86,11 @@ describe('formes automatiques : reconnaissance', () => {
   every('étoile d’un trait croisé', pentagram(350, 350, 140), 'star', 4);
   every('cœur', heart(300, 300, 7), 'heart', 4);
 
+  every('petit carré (1,5 cm)', closedPoly([P(200, 200), P(265, 200), P(265, 265), P(200, 265)]), 'rect', 2);
+  every('petit triangle', closedPoly([P(232, 200), P(265, 260), P(200, 260)]), 'triangle', 2);
+  every('petit cercle (1,4 cm)', ellipse(300, 300, 30, 30), 'circle', 2);
+  every('petite ligne', lineAt(33, 60), 'line', 2);
+
   test('écriture et petits tracés : jamais redressés', () => {
     const w = Array.from({ length: 80 }, (_, i) => P(100 + i * 3, 200 + Math.sin(i * 0.9) * 14 + (i % 7)));
     expect(recognizeShape(w)).toBeNull();
