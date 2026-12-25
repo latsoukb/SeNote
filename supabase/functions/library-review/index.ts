@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { extractText, getDocumentProxy } from "npm:unpdf@0.12";
 import { loadProviders } from "../senia-chat/providers.ts";
-import { decide } from "./core.ts";
+import { decide, type Message } from "./core.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
   auth: { persistSession: false },
@@ -11,13 +11,13 @@ const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUP
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "content-type": "application/json" } });
 
-const ask = async (content: string) => {
+const ask = async (messages: Message[]) => {
   for (const p of loadProviders((n) => Deno.env.get(n))) {
     try {
       const res = await fetch(p.url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${p.key}` },
-        body: JSON.stringify({ model: p.models.text, messages: [{ role: "user", content }], temperature: 0 }),
+        body: JSON.stringify({ model: p.models.text, messages, temperature: 0 }),
         signal: AbortSignal.timeout(20000),
       });
       const answer = res.ok ? (await res.json())?.choices?.[0]?.message?.content : "";
@@ -39,14 +39,16 @@ Deno.serve(async (req) => {
     const { data: row } = await admin.from("library_submissions").select("*").eq("id", id).eq("user_id", auth.user.id).eq("status", "pending").single();
     if (!row) return json({ error: "not_found" }, 404);
     let text = "";
+    let pages = 0;
     try {
       const { data: file } = await admin.storage.from("library").download(row.file_path);
       const pdf = await getDocumentProxy(new Uint8Array(await file!.arrayBuffer()));
+      pages = pdf.numPages;
       text = String((await extractText(pdf, { mergePages: true })).text);
     } catch (e) {
       console.log(`[library-review] lecture impossible : ${e instanceof Error ? e.message : e}`);
     }
-    const decision = await decide(row, text, ask);
+    const decision = await decide(row, text, pages, ask);
     await admin.from("library_submissions").update(decision).eq("id", row.id).eq("status", "pending");
     return json({ status: decision.status });
   } catch (e) {
