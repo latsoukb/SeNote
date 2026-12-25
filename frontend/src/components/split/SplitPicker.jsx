@@ -10,6 +10,7 @@ import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import ActionButton from '../ui/action-button';
 import BottomSheet from '../ui/bottom-sheet';
 import Icon from '../ui/icon';
+import { userMessage } from '../../lib/userMessage';
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -53,7 +54,7 @@ const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
       openReference(doc, ref.pages);
       onOpenChange(false);
     } catch (err) {
-      toast.error('Ouverture impossible', { description: err.message });
+      toast.error('Ouverture impossible', { description: userMessage(err) });
     } finally {
       running.current = false;
       setStep(null);

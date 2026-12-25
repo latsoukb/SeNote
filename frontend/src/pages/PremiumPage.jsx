@@ -13,6 +13,7 @@ import PlanCards from '../components/PlanCards';
 import PaymentStatus from '../components/PaymentStatus';
 import PayMethodsLabel from '../components/PayMethodsLabel';
 import { isPaymentEnabled, pendingPayment, startCheckout } from '../lib/payments';
+import { userMessage } from '../lib/userMessage';
 
 /**
  * Page de paiement SeNote Premium (édition publique). La connexion Google est exigée
@@ -50,7 +51,7 @@ const PremiumPage = () => {
       if (!isNativeApp()) return;
       setReference(ref);
     } catch (e) {
-      setError(e.message);
+      setError(userMessage(e));
     }
     setBusy(false);
   };

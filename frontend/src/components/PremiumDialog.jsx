@@ -11,6 +11,7 @@ import PaymentStatus from './PaymentStatus';
 import { useAuth } from '../context/AuthContext';
 import { isNativeApp } from '../lib/platform';
 import { PAYMENT_PAGE_URL, isPaymentEnabled, openPaymentPage, startCheckout } from '../lib/payments';
+import { userMessage } from '../lib/userMessage';
 
 const MESSAGES = {
   limit: `La version gratuite de SeNote permet ${FREE_NOTEBOOK_LIMIT} cahiers. Passe à Premium pour en créer autant que tu veux.`,
@@ -50,7 +51,7 @@ const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
         setBusy(false);
       }
     } catch (e) {
-      setError(e.message);
+      setError(userMessage(e));
       setBusy(false);
     }
   };

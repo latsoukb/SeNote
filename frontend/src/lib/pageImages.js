@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { scopedKey } from './accountScope';
+import { deleteLocal, runLocal } from './localDb';
 
 /**
  * Images de pages (PDF importés, documents de la Bibliothèque) stockées hors
@@ -20,52 +21,16 @@ export const isPageImageRef = (src) => typeof src === 'string' && src.startsWith
 const refId = (ref) => ref.slice(REF_PREFIX.length);
 
 const urlCache = new Map();
-let dbPromise = null;
 let openedName = null;
-const openDb = () => {
+/** Base du compte actif. Changement de compte : on ne réutilise pas les adresses du précédent. */
+const currentDb = () => {
   const name = dbName();
-  if (dbPromise && openedName === name) return dbPromise;
-  // Changement de compte : on repart de la base de ce compte, sans réutiliser les adresses du précédent.
-  if (dbPromise) {
-    dbPromise.then((db) => db.close()).catch(() => {});
-    urlCache.clear();
-  }
+  if (openedName !== name) urlCache.clear();
   openedName = name;
-  dbPromise = new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB indisponible'));
-      return;
-    }
-    const req = indexedDB.open(name, 2);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      if (!db.objectStoreNames.contains(SOURCES)) db.createObjectStore(SOURCES);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  }).catch((e) => {
-    dbPromise = null;
-    openedName = null;
-    throw e;
-  });
-  return dbPromise;
+  return { name, version: 2, stores: [STORE, SOURCES] };
 };
 
-const tx = async (mode, fn, storeName = STORE) => {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const t = db.transaction(storeName, mode);
-    const store = t.objectStore(storeName);
-    let result;
-    Promise.resolve(fn(store)).then((r) => {
-      result = r;
-    });
-    t.oncomplete = () => resolve(result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error || new Error('Transaction annulée'));
-  });
-};
+const tx = (mode, fn, storeName = STORE) => runLocal(currentDb(), storeName, mode, fn);
 
 const reqValue = (req) =>
   new Promise((resolve, reject) => {
@@ -88,7 +53,7 @@ const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).sli
 /** Vrai si le magasin d'images est utilisable sur cet appareil. */
 export const pageImagesAvailable = async () => {
   try {
-    await openDb();
+    await tx('readonly', (store) => reqValue(store.count()));
     return true;
   } catch {
     return false;
@@ -338,17 +303,7 @@ export const listPageImageIds = async () => {
 /** Efface la base d'images du compte actif (« effacer cet appareil »). */
 export const currentImageDbName = () => dbName();
 export const deleteImageDatabase = async (name = dbName()) => {
-  try {
-    if (dbPromise) (await dbPromise).close();
-  } catch {
-    /* déjà fermée */
-  }
-  dbPromise = null;
   openedName = null;
   urlCache.clear();
-  if (typeof indexedDB === 'undefined') return;
-  await new Promise((resolve) => {
-    const req = indexedDB.deleteDatabase(name);
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
-  });
+  await deleteLocal(name);
 };

@@ -15,6 +15,7 @@ import {
   openDriveFolder,
 } from '../lib/googleDriveSync';
 import { toast } from 'sonner';
+import { userMessage } from '../lib/userMessage';
 
 const formatSyncTime = (ts) => {
   if (!ts) return 'Jamais';
@@ -66,7 +67,7 @@ const GoogleDriveSettings = ({ onBeforeConnect }) => {
       toast.success(`Compte Google Drive connecté : ${result?.email || ''}`);
     } catch (e) {
       console.warn('Google Drive connect', e);
-      toast.error(e.message || 'Connexion impossible');
+      toast.error(userMessage(e, 'Connexion impossible'));
       setConnecting(false);
     }
   };
@@ -95,7 +96,7 @@ const GoogleDriveSettings = ({ onBeforeConnect }) => {
     try {
       await openDriveFolder();
     } catch (e) {
-      toast.error(e.message || 'Impossible d’ouvrir le dossier');
+      toast.error(userMessage(e, 'Impossible d’ouvrir le dossier'));
     }
   };
 

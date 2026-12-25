@@ -173,7 +173,8 @@ export const initTelemetry = ({ platform = 'web', version = '' } = {}) => {
         defaultIntegrations: false,
         integrations: [Sentry.globalHandlersIntegration(), Sentry.dedupeIntegration(), Sentry.linkedErrorsIntegration()],
         beforeSend: scrubSentryEvent,
-        ignoreErrors: [/ResizeObserver loop/],
+        // Morceau d'une ancienne version, remplacé par une page HTML : repris par freshVersion.js. S'il échoue vraiment, ChunkLoadError reste signalé.
+        ignoreErrors: [/ResizeObserver loop/, /^(SyntaxError: )?(Unexpected token '<'|expected expression, got '<')/],
       });
     })
     .catch(() => {});

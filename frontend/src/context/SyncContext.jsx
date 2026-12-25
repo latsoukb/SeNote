@@ -24,6 +24,7 @@ import { createImageStorage, supabaseSyncApi } from '../lib/sync/api';
 import { captureAccountData, createDriveStore, createLegacyStore, localImages } from '../lib/sync/localAdapters';
 import { useAuth } from './AuthContext';
 import { useNotes } from './NotesContext';
+import { userMessage } from '../lib/userMessage';
 
 const INERT = {
   enabled: false,
@@ -155,7 +156,7 @@ const PublicSyncProvider = ({ children }) => {
       await connectDrive({ userId, email: user?.email });
     } catch (e) {
       toast.error('Google Drive n’est pas connecté', {
-        description: e.kind === 'network' ? 'Tu es hors ligne. Réessaie avec Internet.' : e.message,
+        description: e.kind === 'network' ? 'Tu es hors ligne. Réessaie avec Internet.' : userMessage(e),
         duration: 8000,
       });
     } finally {

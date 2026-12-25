@@ -9,6 +9,7 @@ import { correctCopy, MAX_SENT_PAGES } from '../../lib/exam/correction';
 import { formatDuration, updateResult } from '../../lib/exam/store';
 import { QuotaError } from '../../lib/senia/publicProvider';
 import { useSeniaEnabled } from '../../lib/senia/access';
+import { userMessage } from '../../lib/userMessage';
 
 const Markdown = React.lazy(() => import('../senia/Markdown'));
 
@@ -52,7 +53,7 @@ const ExamResult = ({ result, level, onBack }) => {
       setError(
         e instanceof QuotaError
           ? `Tu as utilisé tes ${e.limit} messages SeNia d’aujourd’hui. Ta copie est gardée : reviens demain ou connecte ton IA.`
-          : `${e.message || 'SeNia ne répond pas pour le moment'}. Ta copie est gardée.`
+          : `${userMessage(e, 'SeNia ne répond pas pour le moment')}. Ta copie est gardée.`
       );
     } finally {
       abort.current = null;

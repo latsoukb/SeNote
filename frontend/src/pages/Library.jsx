@@ -67,6 +67,7 @@ import {
   repairTree,
   searchTree,
 } from '../lib/folderTree';
+import { userMessage } from '../lib/userMessage';
 
 const SORT_KEY = 'senote-library-sort';
 const SORTS = [
@@ -431,7 +432,7 @@ const Library = () => {
       });
       navigate(`/notebook/${nb.id}`);
     } catch (err) {
-      toast.error(err.message || 'Import impossible', { id: toastId });
+      toast.error(userMessage(err, 'Import impossible'), { id: toastId });
     } finally {
       setPdfImporting(false);
     }

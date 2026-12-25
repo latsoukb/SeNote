@@ -47,6 +47,7 @@ import BottomSheet from '../ui/bottom-sheet';
 import EmptyState from '../ui/empty-state';
 import Icon from '../ui/icon';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
+import { userMessage } from '../../lib/userMessage';
 
 const TYPE_ICONS = {
   fascicule: BookOpen,
@@ -326,7 +327,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
         navigate(`/notebook/${notebookId}`);
       }
     } catch (err) {
-      toast.error('Téléchargement impossible', { description: err.message });
+      toast.error('Téléchargement impossible', { description: userMessage(err) });
     } finally {
       runningRef.current = false;
       setStep(null);

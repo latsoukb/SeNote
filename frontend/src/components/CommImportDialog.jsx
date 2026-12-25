@@ -13,6 +13,7 @@ import { getCommBackgrounds } from '../lib/commImport';
 import { SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import { commNeedsDetailFetch } from '../lib/commAttachments';
 import { toast } from 'sonner';
+import { userMessage } from '../lib/userMessage';
 
 /**
  * Importer une communication (PDF, images) dans un nouveau cahier ou à la
@@ -61,7 +62,7 @@ const CommImportDialog = ({ comm, open, onOpenChange }) => {
         navigate(`/notebook/${notebookId}`);
       }
     } catch (err) {
-      toast.error(err.message || 'Import impossible', { id: toastId });
+      toast.error(userMessage(err, 'Import impossible'), { id: toastId });
     } finally {
       setLoading(false);
     }

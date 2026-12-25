@@ -19,6 +19,7 @@ import { enterFullscreen } from '../../lib/exam/fullscreen';
 import { examStore } from '../../lib/exam/correction';
 import { formatDuration, removeResult, saveSession, useExamHistory } from '../../lib/exam/store';
 import ExamResult, { scoreText } from './ExamResult';
+import { userMessage } from '../../lib/userMessage';
 
 const EXAM_TYPES = ['annale', 'devoir'];
 const DEFAULT_DURATION = 60;
@@ -42,7 +43,7 @@ const SetupSheet = ({ doc, matiere, onClose }) => {
         setExam(e);
         if (e.durationMin) setMinutes(e.durationMin);
       },
-      (e) => alive && setError(e.message)
+      (e) => alive && setError(userMessage(e, 'Le sujet n’a pas pu être ouvert. Vérifie ta connexion, puis réessaie.'))
     );
     return () => {
       alive = false;
@@ -81,7 +82,7 @@ const SetupSheet = ({ doc, matiere, onClose }) => {
       });
       navigate(`/notebook/${nb.id}`);
     } catch (e) {
-      toast.error('L’examen n’a pas pu commencer', { description: e.message });
+      toast.error('L’examen n’a pas pu commencer', { description: userMessage(e) });
       running.current = false;
       setStarting(false);
     }

@@ -5,6 +5,7 @@ import "@/index.css";
 import App from "@/App";
 import { initTelemetry } from "@/lib/telemetry";
 import { installPenTap } from "@/lib/penTap";
+import { installFreshVersion } from "@/lib/freshVersion";
 
 const isNative =
   typeof window !== "undefined" &&
@@ -33,6 +34,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 installPenTap();
+if (!isNative) installFreshVersion();
 
 initTelemetry({
   platform: window.Capacitor?.getPlatform?.() || "web",

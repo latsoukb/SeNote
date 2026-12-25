@@ -25,6 +25,7 @@ import {
 import { isPenSessionActive } from '../lib/pointerInput';
 import { useEntitlement } from './EntitlementContext';
 import { canCreateNotebook, lockedNotebookIds } from '../lib/freemium';
+import { userMessage } from '../lib/userMessage';
 
 const NotesContext = createContext(null);
 
@@ -269,7 +270,7 @@ export const NotesProvider = ({ children }) => {
       return { ok: true, count: result.count, inFolder: result.inFolder, folderUrl: result.folderUrl };
     } catch (e) {
       console.warn('Sync Google Drive échouée', e);
-      return { ok: false, error: e.message || 'Synchronisation impossible' };
+      return { ok: false, error: userMessage(e, 'Synchronisation impossible') };
     } finally {
       driveSyncInFlightRef.current = false;
       setDriveSyncing(false);
@@ -358,6 +359,21 @@ export const NotesProvider = ({ children }) => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [folders, notebooks, trash, ready, persist, scheduleDriveSync]);
+
+  // Onglet fermé, rechargé ou mis de côté avant la fin du délai : la sauvegarde en attente part tout de suite
+  // (l'écriture locale est immédiate). Un examen à peine commencé garde ainsi sa copie.
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimerRef.current && workspaceRef.current) saveWorkspace(workspaceRef.current);
+    };
+    const onHide = () => document.visibilityState === 'hidden' && flush();
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, []);
 
   useEffect(() => {
     if (!ready) return;

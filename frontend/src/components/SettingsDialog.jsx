@@ -415,7 +415,7 @@ const AboutSection = ({ onClose }) => {
       <div className="mb-8 flex flex-col items-center gap-3 py-6 text-center">
         <Logo size="xl" />
         <p className="max-w-sm type-callout text-ui-label-2">
-          {isSchoolEdition() ? 'Cahier numérique manuscrit pour la classe.' : 'Cahier numérique manuscrit, avec le stylet.'}
+          Ton cahier intelligent.
         </p>
         <p className="type-footnote text-ui-label-3" data-testid="app-version">
           Version {APP_VERSION} (build {APP_BUILD})

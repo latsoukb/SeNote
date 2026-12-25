@@ -7,6 +7,7 @@ import {
   supabase,
   takeWebAuthCode,
 } from '../lib/supabase';
+import { userMessage } from '../lib/userMessage';
 
 const AuthContext = createContext({
   enabled: false,
@@ -103,7 +104,7 @@ export const AuthProvider = ({ children }) => {
       options: { redirectTo, skipBrowserRedirect: native },
     });
     if (error) {
-      toast.error('Connexion impossible', { description: error.message });
+      toast.error('Connexion impossible', { description: userMessage(error) });
       return;
     }
     if (native && data?.url) {
