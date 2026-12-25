@@ -18,6 +18,7 @@ import {
   eraseTextBoxes,
   eraseInstruments,
   isScribbleGesture,
+  isCrossOut,
   scratchOut,
 } from '../lib/eraser';
 import { recognizeShape } from '../lib/shapeRecognizer';
@@ -1069,7 +1070,7 @@ const PageSheet = ({
 
     if (stroke.points?.length >= 1) {
       // Gribouiller sur des traits ou du texte : ils disparaissent, le gribouillis aussi (« Annuler » les rend).
-      if (scribbleOn && tool === 'pen' && !snappedRef.current && isScribbleGesture(stroke.points)) {
+      if (scribbleOn && tool === 'pen' && !snappedRef.current && (isScribbleGesture(stroke.points) || isCrossOut(stroke.points, base))) {
         const left = scratchOut(base, page.textBoxes || [], stroke.points);
         if (left.changed) {
           strokesRef.current = left.strokes;

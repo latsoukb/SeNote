@@ -1,4 +1,4 @@
-import { isScribbleGesture, scratchOut } from './eraser';
+import { isCrossOut, isScribbleGesture, scratchOut } from './eraser';
 import { cursiveWord } from './testInk';
 import { scratch, scratches, writing } from './scribble.corpus';
 
@@ -140,5 +140,40 @@ describe('rayer une lettre ne touche jamais les voisines', () => {
     const boxes = [{ id: 'a', x: 100, y: 100, text: 'un', size: 16, width: 60 }, { id: 'b', x: 100, y: 130, text: 'deux', size: 16, width: 60 }];
     const left = scratchOut([], boxes, over({ x0: 100, x1: 160, y0: 102, y1: 120 }, { passes: 6, spill: 2, height: 10, angle: 0, seed: 1 }));
     expect(left.textBoxes.map((b) => b.id)).toEqual(['b']);
+  });
+});
+
+describe('grande rature sur le mot du milieu de trois « Bonjour »', () => {
+  const words = [0, 1, 2].map((k) => ({ id: `w${k}`, points: cursiveWord('Bonjour', 200, 200 + k * 120, 1.6) }));
+  const xs = words[1].points.map((p) => p.x);
+  const ys = words[1].points.map((p) => p.y);
+  const [x0, w, y0, h] = [Math.min(...xs), Math.max(...xs) - Math.min(...xs), Math.min(...ys), Math.max(...ys) - Math.min(...ys)];
+  /** Posé au centre du mot visé, repris point par point comme au stylet. */
+  const put = (raw) => {
+    const out = [];
+    for (let i = 1; i < raw.length; i++) for (let k = 0; k < 6; k++) out.push({ x: raw[i - 1].x + ((raw[i].x - raw[i - 1].x) * k) / 6, y: raw[i - 1].y + ((raw[i].y - raw[i - 1].y) * k) / 6 });
+    const mx = (Math.min(...out.map((p) => p.x)) + Math.max(...out.map((p) => p.x))) / 2;
+    const my = (Math.min(...out.map((p) => p.y)) + Math.max(...out.map((p) => p.y))) / 2;
+    return out.map((p) => ({ x: p.x + x0 + w / 2 - mx, y: p.y + y0 + h / 2 - my }));
+  };
+  const zigzagAlong = (n, k) => put(Array.from({ length: n + 1 }, (_, i) => ({ x: (i * w) / n + (i % 2 ? 6 : 0), y: i % 2 ? 0 : h * k })));
+  const loops = (n, k) => put(Array.from({ length: n * 24 }, (_, i) => { const a = (i / 24) * 2 * Math.PI; return { x: (i / (n * 24)) * w + (w / n) * 0.9 * Math.cos(a), y: ((h * k) / 2) * Math.sin(a) }; }));
+
+  test.each([
+    ['en biais, qui avance le long du mot', zigzagAlong(9, 1.3)],
+    ['en boucles', loops(9, 1.4)],
+    ['à plat', put(scratch({ passes: 7, width: w * 1.05, drop: h / 7, seed: 2, ragged: 0.2 }))],
+  ])('%s : lui seul part', (name, scribble) => {
+    expect(isScribbleGesture(scribble) || isCrossOut(scribble, words)).toBe(true);
+    expect(scratchOut(words, [], scribble).strokes.map((s) => s.id)).toEqual(['w0', 'w2']);
+  });
+
+  test('écrire à côté, dessous ou par-dessus à la même taille n’est pas raturer', () => {
+    ['Bonjour', 'minimum', 'murmure'].forEach((text) => {
+      [[200, 320], [206, 326], [200, 620], [520, 320]].forEach(([x, y]) => {
+        const writing = cursiveWord(text, x, y, 1.6);
+        expect(isScribbleGesture(writing) || isCrossOut(writing, words)).toBe(false);
+      });
+    });
   });
 });

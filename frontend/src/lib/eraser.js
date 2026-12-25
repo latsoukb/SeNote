@@ -359,8 +359,8 @@ const scratchStroke = (stroke, scratchPts, zone) => {
     return centerIn && touched ? [] : [stroke];
   }
   const under = pts.filter((p) => zone.inU(zone.u(p))).length / pts.length;
-  if (centerIn && under >= 0.7 && crossings.length) return [];
-  if (su.size <= zone.length * 1.5) return [stroke];
+  if (centerIn && under >= 0.5 && crossings.length) return [];
+  if (su.size <= zone.length * 1.15) return [stroke];
   // Coupe : les passages du trait dans la zone que le gribouillis traverse en son cœur.
   const cut = new Set();
   let from = null;
@@ -393,6 +393,52 @@ const scratchStroke = (stroke, scratchPts, zone) => {
     start = i + 1;
   }
   return pieces;
+};
+
+/** Rature d'un mot : au moins tant d'allers-retours et de croisements de l'encre. */
+const CROSS_OUT = { sweeps: 6, bend: 1.7, span: 0.5, crossings: 10, overshoot: 1.15 };
+
+/**
+ * Grande rature à main levée (en biais en avançant le long du mot, en boucles) : sa
+ * forme seule se confond avec « mm ». C'est l'encre dessous qui tranche : la rature
+ * la traverse de part en part et la dépasse, alors qu'on écrit à sa hauteur.
+ */
+export const isCrossOut = (points, strokes) => {
+  if (!points || points.length < 8) return false;
+  const zone = scratchZone(points);
+  if (zone.length < MIN_SCRIBBLE_SPAN) return false;
+  const size = Math.max(zone.length, zone.height);
+  const pts = resample(points, Math.max(1.5, size / 80));
+  const lengths = [0];
+  for (let i = 1; i < pts.length; i++) lengths.push(lengths[i - 1] + dist(pts[i - 1], pts[i]));
+  const rule = { sweeps: CROSS_OUT.sweeps, bend: CROSS_OUT.bend, span: CROSS_OUT.span, cover: 0, advance: Infinity };
+  if (![0, 30, 60, 90, 120, 150].some((a) => scratchesAlong(pts, lengths, a, rule))) return false;
+
+  // L'encre visée : celle dont le milieu est sous la rature.
+  const scratchPts = densify(points, 4);
+  const xs = spanOf(points.map((p) => p.x));
+  const ys = spanOf(points.map((p) => p.y));
+  let top = Infinity;
+  let bottom = -Infinity;
+  let crossed = 0;
+  strokes.forEach((s) => {
+    const raw = s.shape ? sampleShapePoints(s) : s.points || [];
+    if (raw.length < 2) return;
+    const x = spanOf(raw.map((p) => p.x));
+    const y = spanOf(raw.map((p) => p.y));
+    const cx = x.min + x.size / 2;
+    const cy = y.min + y.size / 2;
+    if (cx < xs.min || cx > xs.min + xs.size || cy < ys.min || cy > ys.min + ys.size) return;
+    const hits = crossingsOf(densify(raw), scratchPts, zone).length;
+    if (!hits) return;
+    crossed += hits;
+    top = Math.min(top, y.min);
+    bottom = Math.max(bottom, y.min + y.size);
+  });
+  if (crossed < CROSS_OUT.crossings) return false;
+  const inkHeight = bottom - top;
+  // Un trait à plat (ligne de réponse) n'est pas un mot ; une encre aussi haute, on écrit dessus.
+  return inkHeight >= ys.size * 0.3 && ys.size >= inkHeight * CROSS_OUT.overshoot;
 };
 
 /** Ce qui reste après un gribouillis. `changed` faux : il n'a rien rayé, c'est un dessin. */
