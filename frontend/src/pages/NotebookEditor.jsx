@@ -28,6 +28,7 @@ import { SENIA_MODE } from '../lib/senia';
 import { HandwritingError, countLines, renderStrokesImage, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
+import { CalculatorLauncher } from '../components/calc/Calculator';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
 import SplitLayout from '../components/split/SplitLayout';
@@ -848,6 +849,10 @@ const NotebookEditor = () => {
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
           {/* Pendant une épreuve, son propre chrono suffit. */}
           <PomodoroPill notebookId={id} top={barsHeight} hidden={Boolean(exam)} />
+          {/* Calculatrice : sous la pastille, déplaçable, visible aussi en épreuve. */}
+          <div className="absolute right-3 z-30" style={{ top: barsHeight + 62 }}>
+            <CalculatorLauncher />
+          </div>
         </div>
         </Workspace>
         </LassoContext.Provider>
