@@ -26,6 +26,7 @@ const segmentsOf = (s) => {
       const c = { x: sh.x3, y: sh.y3 };
       return [[a, b], [b, c], [c, a]];
     }
+    if (sh.type === 'polygon') return sh.pts.map((p, i) => [p, sh.pts[(i + 1) % sh.pts.length]]);
     return [];
   }
   const pts = s.points || [];

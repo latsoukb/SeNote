@@ -1,3 +1,4 @@
+import { shapeVertices } from './shapeGeometry';
 import { dashPattern, lineWidthOf } from './lineStyle';
 import { PAGE_W, PAGE_H, getTemplateImageUrl } from './pageDimensions';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
@@ -111,12 +112,9 @@ const drawStroke = (ctx, s, sx, sy) => {
       const full = Math.abs(sh.end - sh.start) >= Math.PI * 2 - 1e-3;
       ctx.moveTo((sh.cx + sh.r * Math.cos(full ? 0 : sh.start)) * sx, (sh.cy + sh.r * Math.sin(full ? 0 : sh.start)) * sy);
       ctx.arc(sh.cx * sx, sh.cy * sy, sh.r * sx, full ? 0 : sh.start, full ? Math.PI * 2 : sh.end, !full && Boolean(sh.ccw));
-    } else if (sh.type === 'arrow') {
-      ctx.moveTo(sh.x1 * sx, sh.y1 * sy);
-      ctx.lineTo(sh.x2 * sx, sh.y2 * sy);
-      ctx.moveTo(sh.headLeft.x * sx, sh.headLeft.y * sy);
-      ctx.lineTo(sh.x2 * sx, sh.y2 * sy);
-      ctx.lineTo(sh.headRight.x * sx, sh.headRight.y * sy);
+    } else {
+      // Flèche, polygone, cœur : leurs sommets.
+      shapeVertices(sh).forEach((p, i) => (i ? ctx.lineTo(p.x * sx, p.y * sy) : ctx.moveTo(p.x * sx, p.y * sy)));
     }
   } else if (s.points?.length) {
     ctx.moveTo(s.points[0].x * sx, s.points[0].y * sy);

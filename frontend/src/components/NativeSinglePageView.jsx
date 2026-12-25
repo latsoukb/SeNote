@@ -609,6 +609,7 @@ const NativeSinglePageView = ({
       dragRef.current = null;
     }
     if (e.pointerType === 'touch' || !canDrawWithPointer(e, stylusOnly !== false)) return;
+    if (e.target.closest?.('[data-shape-handle]')) return; // on réajuste une forme, on n'écrit pas
     const cell = e.target.closest?.('[data-strip-k]');
     if (!cell) return;
     const k = Number(cell.getAttribute('data-strip-k'));

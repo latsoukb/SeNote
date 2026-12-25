@@ -225,33 +225,31 @@ const WritingSection = () => {
           }
         />
         {isPublicEdition() ? (
-          <>
-            <Row
-              label="Gribouiller pour effacer"
-              htmlFor="scribble-erase"
-              description="Un zigzag serré avec le stylet sur un mot le fait disparaître. « Annuler » le rend."
-              control={
-                <ToggleSwitch
-                  id="scribble-erase"
-                  checked={settings.scribbleErase !== false}
-                  onCheckedChange={(v) => updateSettings({ scribbleErase: v })}
-                />
-              }
-            />
-            <Row
-              label="Formes automatiques"
-              htmlFor="shape-snap"
-              description="Trace un cercle, un cœur, un losange… et garde le stylet immobile : le trait devient net."
-              control={
-                <ToggleSwitch
-                  id="shape-snap"
-                  checked={settings.shapeSnap !== false}
-                  onCheckedChange={(v) => updateSettings({ shapeSnap: v })}
-                />
-              }
-            />
-          </>
+          <Row
+            label="Gribouiller pour effacer"
+            htmlFor="scribble-erase"
+            description="Un zigzag serré avec le stylet sur un mot le fait disparaître. « Annuler » le rend."
+            control={
+              <ToggleSwitch
+                id="scribble-erase"
+                checked={settings.scribbleErase !== false}
+                onCheckedChange={(v) => updateSettings({ scribbleErase: v })}
+              />
+            }
+          />
         ) : null}
+        <Row
+          label="Formes automatiques"
+          htmlFor="shape-snap"
+          description="Trace une ligne, une flèche ou une forme puis reste appuyé : elle devient nette. Touche-la ensuite pour la réajuster."
+          control={
+            <ToggleSwitch
+              id="shape-snap"
+              checked={settings.shapeSnap !== false}
+              onCheckedChange={(v) => updateSettings({ shapeSnap: v })}
+            />
+          }
+        />
       </Group>
       {isPublicEdition() ? (
         <Group

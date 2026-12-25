@@ -1,4 +1,5 @@
 /** Conversion traits → chemins SVG (vectoriel, net à tout zoom). */
+import { shapeVertices } from './shapeGeometry';
 
 export const pointsToSvgPath = (points) => {
   if (!points?.length) return '';
@@ -46,7 +47,9 @@ export const shapeToSvgPath = (sh) => {
     case 'triangle':
       return `M ${sh.x1} ${sh.y1} L ${sh.x2} ${sh.y2} L ${sh.x3} ${sh.y3} Z`;
     case 'arrow':
-      return `M ${sh.x1} ${sh.y1} L ${sh.x2} ${sh.y2} M ${sh.headLeft.x} ${sh.headLeft.y} L ${sh.x2} ${sh.y2} L ${sh.headRight.x} ${sh.headRight.y}`;
+    case 'polygon':
+    case 'heart':
+      return shapeVertices(sh).map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ') + (sh.type === 'arrow' ? '' : ' Z');
     default:
       return '';
   }

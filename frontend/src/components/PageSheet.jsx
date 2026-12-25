@@ -12,7 +12,8 @@ import {
   projectOnProtractorCurve,
   protractorArcShape,
 } from '../lib/instrumentSnap';
-import { arcPoints } from '../lib/shapeGeometry';
+import { arcPoints, shapeStrokeAt, shapeToPoints } from '../lib/shapeGeometry';
+import ShapeEditor from './ShapeEditor';
 import {
   eraseStrokes,
   eraseTextBoxes,
@@ -167,10 +168,14 @@ const PageSheet = ({
   onZoomRef.current = onWriteZoomChange;
   onPanRef.current = onWritePanChange;
 
-  // Notes+ (édition publique) : gribouiller pour effacer, formes nettes quand le stylet s'arrête.
+  // Gribouiller pour effacer (édition publique) ; formes nettes quand le stylet s'arrête (partout).
   const { settings: appSettings } = useSettings();
   const scribbleOn = isPublicEdition() && appSettings.scribbleErase !== false;
-  const shapeSnapOn = isPublicEdition() && appSettings.shapeSnap !== false;
+  const shapeSnapOn = appSettings.shapeSnap !== false;
+  const [shapeId, setShapeId] = useState(null); // forme dont on montre les points
+  const [shapeDrag, setShapeDrag] = useState(null); // la forme pendant qu'on tire un point
+  const shapeTapRef = useRef(null);
+  const pendingUndoRef = useRef(null);
   const holdTimerRef = useRef(null);
   const holdAnchorRef = useRef(null);
   const snappedRef = useRef(false);
@@ -187,7 +192,7 @@ const PageSheet = ({
       const l = local[i];
       if (!l || s.id !== l.id) return true;
       if ((s.points?.length ?? 0) !== (l.points?.length ?? 0)) return true;
-      if (s.shape?.type !== l.shape?.type) return true;
+      if (JSON.stringify(s.shape) !== JSON.stringify(l.shape)) return true;
       // Déplacé ou recoloré au lasso (ici ou par un autre appareil).
       if (s.color !== l.color || s.points?.[0]?.x !== l.points?.[0]?.x || s.points?.[0]?.y !== l.points?.[0]?.y) return true;
       return false;
@@ -319,7 +324,7 @@ const PageSheet = ({
     const onInstrument = (t) => Boolean(t.target?.closest?.('[data-instrument]'));
     const onTouchStart = (e) => {
       // Un doigt sur la sélection la déplace : la page ne bouge pas avec.
-      if (e.touches.length === 1 && e.target?.closest?.('[data-lasso-box]')) return;
+      if (e.touches.length === 1 && e.target?.closest?.('[data-lasso-box], [data-shape-handle]')) return;
       if (instrumentTouchRef.current || [...e.touches].some(onInstrument)) {
         instrumentTouchRef.current = true;
         return;
@@ -744,7 +749,54 @@ const PageSheet = ({
   useEffect(() => {
     setSelection(null);
     setDragBy(null);
+    setShapeId(null);
+    setShapeDrag(null);
   }, [tool, page.id, isActive]);
+
+  /**
+   * Un appui (sans glisser) sur une forme nette montre ses points à saisir, au stylet comme au doigt.
+   * Le doigt, qui n'écrit pas, peut appuyer dedans ; le stylet, sur son trait seulement.
+   */
+  const watchShapeTap = (e) => {
+    shapeTapRef.current = null;
+    if (!['pen', 'highlighter', 'lasso', 'select'].includes(tool)) return;
+    const writes = e.pointerType !== 'touch' || !stylusOnly;
+    const reach = (e.pointerType === 'touch' ? 24 : 14) / (scale * Math.max(1, isActive ? writeZoom : 1));
+    const hit = shapeStrokeAt(strokesRef.current, getPosFromClient(e.clientX, e.clientY), reach, {
+      inside: !writes || tool === 'select' || tool === 'lasso',
+    });
+    // Le stylet qui écrit ailleurs range les points tout de suite ; un doigt qui fait défiler les garde.
+    if (!hit && !shapeId) return;
+    if (!hit && writes) {
+      setShapeId(null);
+      return;
+    }
+    const tap = { id: e.pointerId, x: e.clientX, y: e.clientY, at: Date.now(), travel: 0 };
+    if (hit) shapeTapRef.current = tap;
+    const track = (ev) => {
+      if (ev.pointerId !== tap.id) return;
+      tap.travel = Math.max(tap.travel, Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y));
+    };
+    const done = (ev) => {
+      if (ev.pointerId !== tap.id) return;
+      window.removeEventListener('pointermove', track);
+      window.removeEventListener('pointerup', done);
+      window.removeEventListener('pointercancel', done);
+      if (ev.type === 'pointerup' && isShapeTap(tap)) {
+        if (hit) {
+          onRequestActivate?.();
+          setSelection(null);
+        }
+        setShapeId(hit?.id ?? null);
+      } else if (writes) {
+        setShapeId(null);
+      }
+    };
+    window.addEventListener('pointermove', track);
+    window.addEventListener('pointerup', done);
+    window.addEventListener('pointercancel', done);
+  };
+  const isShapeTap = (tap) => tap.travel <= 8 && Date.now() - tap.at < 500;
 
   const startDraw = (e) => {
     if (isPalmTouch(e)) return;
@@ -753,6 +805,7 @@ const PageSheet = ({
       outsideTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
     if (isGestureBlockingDraw(e)) return;
+    watchShapeTap(e);
 
     // Zoomé : doigt = pan/pinch uniquement (évite trait avant touchstart)
     if (stylusOnly && writeZoomRef.current > 1.01 && e.pointerType === 'touch') return;
@@ -833,8 +886,11 @@ const PageSheet = ({
       return;
     }
 
+    // Posé sur une forme, ce n'est peut-être qu'un appui : l'annulation attend de le savoir.
+    pendingUndoRef.current = null;
     if (!instrumentStartRef.current) {
-      pushUndo(cloneUndoSnapshot());
+      if (shapeTapRef.current?.id === e.pointerId) pendingUndoRef.current = cloneUndoSnapshot();
+      else pushUndo(cloneUndoSnapshot());
     }
     const stroke = {
       id: makeId('s'),
@@ -1012,6 +1068,7 @@ const PageSheet = ({
       snappedRef.current = true;
       delete s.pen;
       s.thickness = pressureWidth(thickness, 0.5, 'pen');
+      s.shape = found.shape;
       s.points = found.points;
       try {
         navigator.vibrate?.(8);
@@ -1075,7 +1132,10 @@ const PageSheet = ({
       // Un simple appui ne sélectionne rien : il a déjà désélectionné.
       if (e?.type === 'pointercancel' || pts.length < 3 || Math.max(...xs) - Math.min(...xs) + (Math.max(...ys) - Math.min(...ys)) < 24) return;
       const found = lassoSelect({ ...page, strokes: base }, pts);
-      if (selectionCount(found)) setSelection(found);
+      if (selectionCount(found)) {
+        setSelection(found);
+        setShapeId(null);
+      }
       else toast('Rien dans le lasso', { description: 'Entoure des traits, du texte ou une image.', id: 'lasso-none' });
       return;
     }
@@ -1113,6 +1173,13 @@ const PageSheet = ({
     curveStartRef.current = null;
 
     if (!stroke) return;
+
+    const shapeTap = shapeTapRef.current;
+    const pending = pendingUndoRef.current;
+    pendingUndoRef.current = null;
+    // Appui sur une forme : ses points s'affichent, aucun point d'encre n'est posé.
+    if (shapeTap && shapeTap.id === e?.pointerId && e.type !== 'pointercancel' && !snappedRef.current && isShapeTap(shapeTap)) return;
+    if (pending) pushUndo(pending);
 
     if (stroke.points?.length >= 1) {
       // Gribouiller sur des traits ou du texte : ils disparaissent, le gribouillis aussi (« Annuler » les rend).
@@ -1243,7 +1310,11 @@ const PageSheet = ({
   const panX = isActive && effectiveZoom > 1 ? writePan.x : 0;
   const panY = isActive && effectiveZoom > 1 ? writePan.y : 0;
   void inkVersion;
-  const inkStrokes = moved?.strokes ?? erasePreview?.strokes ?? strokesRef.current ?? [];
+  const editedShape = shapeId ? (strokesRef.current || []).find((s) => s.id === shapeId && s.shape) : null;
+  const reshaped = (shape) =>
+    (strokesRef.current || []).map((s) => (s.id === shapeId ? { ...s, shape, points: shapeToPoints(shape) } : s));
+  const inkStrokes =
+    (editedShape && shapeDrag ? reshaped(shapeDrag) : null) ?? moved?.strokes ?? erasePreview?.strokes ?? strokesRef.current ?? [];
   const isZoomedForPan = isActive && writeZoom > 1.01;
   // Zoomé : pan au doigt en JS + passage auto à la page suivante au bord
   const pageTouchAction =
@@ -1345,6 +1416,24 @@ const PageSheet = ({
               ? () => onTranscribe(page.id, writingStrokes(selectionPage, selection))
               : undefined
           }
+        />
+      ) : null}
+      {editedShape ? (
+        <ShapeEditor
+          shape={shapeDrag || editedShape.shape}
+          scale={visualScale}
+          toPage={getPosFromClient}
+          cancelRef={cancelDragRef}
+          onDragStart={(pointerType) => {
+            onRequestActivate?.();
+            setPenActive(true, pointerType);
+          }}
+          onDrag={setShapeDrag}
+          onDrop={(shape, pointerType) => {
+            setShapeDrag(null);
+            setPenActive(false, pointerType);
+            if (shape) applyPatch({ strokes: reshaped(shape) });
+          }}
         />
       ) : null}
       <PageObjectsOverlay
