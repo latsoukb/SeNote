@@ -6,7 +6,7 @@ import {
   Check,
   ChevronLeft,
   Folder,
-  PanelLeft,
+  Menu as MenuIcon,
   Search,
   Star,
   Trash2,
@@ -713,7 +713,7 @@ const Library = () => {
             )}
           >
             <IconButton
-              icon={PanelLeft}
+              icon={MenuIcon}
               label="Afficher la barre latérale"
               badge={sidebarBadge}
               className="lg:hidden"

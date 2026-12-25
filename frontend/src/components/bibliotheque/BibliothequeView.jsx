@@ -16,6 +16,7 @@ import {
   RefreshCw,
   WifiOff,
 } from 'lucide-react';
+import { LibraryIcon } from '../ui/app-icons';
 import { cn } from '@/lib/utils';
 import { useNotes } from '../../context/NotesContext';
 import { useEntitlement } from '../../context/EntitlementContext';
@@ -607,7 +608,7 @@ const BibliothequeView = () => {
       )}
 
       {docs.length === 0 ? (
-        <EmptyState icon={BookOpen} title="Rien pour l’instant" className="py-10">
+        <EmptyState icon={LibraryIcon} title="Rien pour l’instant" className="py-10">
           {forLevel.length === 0
             ? `Pas encore de documents pour la ${levelLabel(shownLevel)}. De nouveaux documents arrivent régulièrement.`
             : 'Aucun document ne correspond à ces filtres.'}
