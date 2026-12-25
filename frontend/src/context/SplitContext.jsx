@@ -9,16 +9,16 @@ import {
 } from '../lib/split/splitPrefs';
 
 /**
- * Mode Split : un document de référence ouvert à côté du cahier.
- * L'état vit ici (au-dessus des routes) pour que la page lue, le zoom et la fenêtre survivent
- * aux changements de disposition (rotation), au plein écran et au passage d'un cahier à l'autre.
- * Le document est en lecture seule : rien ici n'écrit dans un cahier.
+ * Mode Split : un document (ou une vidéo) ouvert à côté du cahier, côte à côte par défaut.
+ * Disposition : accrochée (volet), flottante (fenêtre déplaçable) ou rangée (languette sur un bord).
+ * L'état vit ici, au-dessus des routes : la page lue, le zoom et la disposition survivent à la
+ * rotation, au plein écran et au passage d'un cahier à l'autre. Rien ici n'écrit dans un cahier.
  */
 const SplitContext = createContext(null);
 
 export const SplitProvider = ({ children }) => {
   const [prefs, setPrefs] = useState(loadSplitPrefs);
-  const [reference, setReference] = useState(null); // { doc, pages: string[] }
+  const [reference, setReference] = useState(null); // { doc, pages: string[] } ou { doc, video }
   const [page, setPageRaw] = useState(0);
   const [zoom, setZoomRaw] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
@@ -43,18 +43,16 @@ export const SplitProvider = ({ children }) => {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
+  // Ouvrir un document : il s'affiche accroché (à côté), sauf si on l'avait flottant.
+  const showAfterOpen = (p) => (p.view === 'tab' ? { ...p, view: 'docked' } : p);
+
   const openReference = useCallback((doc, pages) => {
     const saved = prefsRef.current.positions[doc.id];
     setPageRaw(clampPage(saved?.page ?? 0, pages.length));
     setZoomRaw(clampZoom(saved?.zoom ?? 1));
     setReference({ doc: { id: doc.id, titre: doc.titre, fichier: doc.fichier, pages: doc.pages, matiere: doc.matiere }, pages });
     setFullscreen(false);
-    // Une fenêtre rangée se rouvre quand on ouvre un document.
-    setPrefs((p) => ({
-      ...p,
-      recents: rememberDocument(p.recents, doc),
-      pip: p.pip?.dock ? { ...p.pip, dock: null } : p.pip,
-    }));
+    setPrefs((p) => ({ ...showAfterOpen(p), recents: rememberDocument(p.recents, doc) }));
   }, []);
 
   // Vidéo : lien YouTube / Vimeo reconnu, ou fichier du téléphone lu sur place (jamais envoyé).
@@ -63,7 +61,7 @@ export const SplitProvider = ({ children }) => {
     setZoomRaw(1);
     setReference({ doc: { id: `video:${video.id}`, titre: video.titre, kind: 'video' }, pages: [], video });
     setFullscreen(false);
-    setPrefs((p) => (p.pip?.dock ? { ...p, pip: { ...p.pip, dock: null } } : p));
+    setPrefs((p) => showAfterOpen(p));
   }, []);
 
   const closeReference = useCallback(() => {
@@ -88,7 +86,8 @@ export const SplitProvider = ({ children }) => {
       proportion: prefs.proportion,
       swapped: prefs.swapped,
       mode: prefs.mode,
-      pip: prefs.pip,
+      view: prefs.view,
+      float: prefs.float,
       recents: prefs.recents,
       openReference,
       openVideo,
@@ -99,7 +98,13 @@ export const SplitProvider = ({ children }) => {
       setProportion: (p) => patchPrefs({ proportion: clampProportion(p) }),
       toggleSwap: () => setPrefs((p) => ({ ...p, swapped: !p.swapped })),
       setMode: (mode) => patchPrefs({ mode }),
-      setPip: (pip) => patchPrefs({ pip }),
+      /** Accroché d'un côté (« left » : document à gauche ; « right » : à droite). */
+      dockTo: (side) => patchPrefs({ view: 'docked', swapped: side === 'right' }),
+      /** Fenêtre flottante, à cette position (rectangle en px). */
+      floatAt: (float) => patchPrefs({ view: 'floating', float }),
+      /** Rangé : languette sur le bord du panneau accroché. */
+      hidePane: () => patchPrefs({ view: 'tab' }),
+      showPane: () => patchPrefs({ view: 'docked' }),
     }),
     [reference, page, zoom, fullscreen, prefs, openReference, openVideo, closeReference, setPage, setZoom, patchPrefs]
   );

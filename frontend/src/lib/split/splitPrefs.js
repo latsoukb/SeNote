@@ -1,8 +1,8 @@
 /**
- * Préférences du mode Split (document de référence à côté du cahier), gardées sur la tablette :
- * proportion, côtés, fenêtre flottante, et position de lecture de chaque document.
+ * Préférences du Split (document ou vidéo à côté du cahier), gardées sur l'appareil :
+ * proportion, côté, disposition (accroché, flottant, rangé), et position de lecture de chaque document.
  */
-const KEY = 'senote-split-v1';
+const KEY = 'senote-split-v2';
 
 export const DEFAULT_PROPORTION = 0.4;
 export const MIN_PROPORTION = 0.25;
@@ -10,6 +10,8 @@ export const MAX_PROPORTION = 0.75;
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 4;
 const MAX_RECENTS = 8;
+
+export const VIEWS = ['docked', 'floating', 'tab'];
 
 export const clampProportion = (p) =>
   Number.isFinite(p) ? Math.min(MAX_PROPORTION, Math.max(MIN_PROPORTION, p)) : DEFAULT_PROPORTION;
@@ -22,7 +24,8 @@ const defaults = () => ({
   proportion: DEFAULT_PROPORTION,
   swapped: false, // faux : document à gauche, cahier à droite
   mode: 'continuous', // continuous | single
-  pip: null, // { x, y, w, h, dock: null | 'left' | 'right' }
+  view: 'docked', // docked : côte à côte · floating : fenêtre · tab : rangé sur un bord
+  float: null, // { x, y, w, h } quand view = floating
   positions: {}, // { [documentId]: { page, zoom } }
   recents: [], // documents rouverts d'un toucher
 });
@@ -36,6 +39,8 @@ export const loadSplitPrefs = () => {
       ...raw,
       proportion: clampProportion(raw.proportion),
       mode: raw.mode === 'single' ? 'single' : 'continuous',
+      view: VIEWS.includes(raw.view) ? raw.view : 'docked',
+      float: raw.float && Number.isFinite(raw.float.x) ? raw.float : null,
       positions: raw.positions && typeof raw.positions === 'object' ? raw.positions : {},
       recents: Array.isArray(raw.recents) ? raw.recents : [],
     };
@@ -56,26 +61,4 @@ export const saveSplitPrefs = (prefs) => {
 export const rememberDocument = (recents, doc) => {
   const entry = { id: doc.id, titre: doc.titre, fichier: doc.fichier, pages: doc.pages, matiere: doc.matiere };
   return [entry, ...(recents || []).filter((d) => d.id !== doc.id)].slice(0, MAX_RECENTS);
-};
-
-/** Fenêtre flottante : taille et position qui tiennent dans l'écran. */
-export const MIN_PIP_W = 180;
-export const MIN_PIP_H = 220;
-
-export const defaultPip = (vw, vh) => {
-  const w = Math.round(Math.min(340, Math.max(MIN_PIP_W, vw * 0.62)));
-  const h = Math.round(Math.min(vh * 0.6, w * 1.35));
-  return { x: Math.max(8, vw - w - 12), y: Math.max(8, vh - h - 12), w, h, dock: null };
-};
-
-export const clampPip = (pip, vw, vh) => {
-  const w = Math.min(Math.max(pip.w, MIN_PIP_W), Math.max(MIN_PIP_W, vw - 16));
-  const h = Math.min(Math.max(pip.h, MIN_PIP_H), Math.max(MIN_PIP_H, vh - 16));
-  return {
-    ...pip,
-    w,
-    h,
-    x: Math.min(Math.max(pip.x, 8), Math.max(8, vw - w - 8)),
-    y: Math.min(Math.max(pip.y, 8), Math.max(8, vh - h - 8)),
-  };
 };

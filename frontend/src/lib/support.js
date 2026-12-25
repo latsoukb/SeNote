@@ -1,5 +1,8 @@
-/** Adresse de contact (variable de build REACT_APP_SUPPORT_EMAIL). Vide = bouton désactivé. */
-export const SUPPORT_EMAIL = process.env.REACT_APP_SUPPORT_EMAIL || '';
+/**
+ * Adresse de contact. Provisoire : à remplacer par l'adresse du domaine dès qu'il existe
+ * (ou via la variable de build REACT_APP_SUPPORT_EMAIL, qui prime sur cette valeur).
+ */
+export const SUPPORT_EMAIL = process.env.REACT_APP_SUPPORT_EMAIL || 'latsoukb02@gmail.com';
 
 export const FAQ = [
   {
