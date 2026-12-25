@@ -74,6 +74,7 @@ const SetupSheet = ({ doc, matiere, onClose }) => {
         titre: doc.titre,
         notebookId: nb.id,
         outOf: exam.outOf,
+        subjectPages: exam.subjectPages,
         durationMin: minutes,
         startedAt: now,
         endsAt: now + minutes * 60000,

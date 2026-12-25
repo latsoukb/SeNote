@@ -45,6 +45,7 @@ import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import ExamBar from '../components/exam/ExamBar';
 import { useExamMode } from '../components/exam/useExamMode';
 import { clearSession } from '../lib/exam/store';
+import { insertsIntoSubject, isSubjectPage, safeAddMode, subjectPageCount } from '../lib/exam/subjectGuard';
 import { useOpenNotebooks } from '../context/OpenNotebooksContext';
 import { flattenPages, getNotebookSections, locatePage } from '../lib/notebookSections';
 import { clampPageIdx } from '../lib/notebookSession';
@@ -66,8 +67,6 @@ import { doubleTapTarget, minZoomFor } from '../lib/zoomRange';
 import { useDoubleTap } from '../lib/useMarginZoom';
 import { toast } from 'sonner';
 
-/** Sans document à côté : l'écran d'écriture seul (épreuve). */
-const Alone = ({ children }) => <div className="flex min-h-0 min-w-0 flex-1">{children}</div>;
 
 const NotebookEditor = () => {
   const { id } = useParams();
@@ -136,7 +135,7 @@ const NotebookEditor = () => {
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const [seniaOpen, setSeniaOpen] = useState(false);
   const [splitPickerOpen, setSplitPickerOpen] = useState(false);
-  const { reference: splitReference } = useSplit();
+  const { reference: splitReference, openSubject, closeReference } = useSplit();
   const seniaAccess = useSeniaEnabled();
   const seniaEnabled = seniaAccess && !exam;
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -342,7 +341,16 @@ const NotebookEditor = () => {
     },
   });
 
-  const Workspace = exam ? Alone : SplitLayout;
+  // Pendant l'épreuve aussi : le sujet peut s'ouvrir à côté de la copie (bouton « Sujet à côté »).
+  const Workspace = SplitLayout;
+  const subjectPages = subjectPageCount(exam);
+  const subjectOpen = splitReference?.doc.kind === 'subject';
+  // Le sujet ne reste pas ouvert après l'épreuve ; pendant l'épreuve, seul le sujet peut être à côté.
+  useEffect(() => {
+    if (!splitReference) return;
+    const isSubject = splitReference.doc.kind === 'subject';
+    if (exam ? !isSubject : isSubject) closeReference();
+  }, [exam, splitReference, closeReference]);
 
   if (!notebook) {
     return (
@@ -363,7 +371,7 @@ const NotebookEditor = () => {
   };
 
   /** Ajoute une page ; sans `template`, reprend celui de la page courante (PDF → vierge). */
-  const handleAddPage = (template, mode = addPageMode) => {
+  const handleAddPage = (template, requested = addPageMode) => {
     if (deny()) {
       setAddPageOpen(false);
       return;
@@ -373,6 +381,8 @@ const NotebookEditor = () => {
       (isPdfPage(currentPage) ? 'blank' : currentPage?.template) ||
       notebook.pageTemplate ||
       'blank';
+    // Épreuve : une page n'entre jamais au milieu du sujet (elle part à la fin de la copie).
+    const mode = exam ? safeAddMode(requested, currentPageIdx, subjectPages) : requested;
 
     const here = currentPage ? locatePage(sections, currentPage.id) : null;
     if (!lastSection || (mode !== 'end' && !here)) return;
@@ -398,6 +408,10 @@ const NotebookEditor = () => {
   /** Envoie la page à la Corbeille ; « Annuler » la remet à sa place. */
   const handleDeletePage = (page, idx) => {
     if (deny()) return;
+    if (exam && isSubjectPage(idx, subjectPages)) {
+      toast('Le sujet reste en place pendant l’épreuve', { id: 'exam-subject-keep' });
+      return;
+    }
     const section = sectionOfPage(page.id);
     if (!section || pages.length <= 1) return;
     deletePage(notebook.id, section.id, page.id);
@@ -410,6 +424,10 @@ const NotebookEditor = () => {
   /** « Insérer une page avant / après » depuis le menu d'une miniature. */
   const handleInsertFromPanel = (idx, position) => {
     if (deny()) return;
+    if (exam && insertsIntoSubject(idx, position, subjectPages)) {
+      handleAddPage(undefined, 'end');
+      return;
+    }
     const ref = pages[idx];
     const here = ref ? locatePage(sections, ref.id) : null;
     if (!here) return;
@@ -693,7 +711,15 @@ const NotebookEditor = () => {
         {/* Barres translucides posées par-dessus la page (spec section 3). */}
         <div ref={barsRef} className="absolute inset-x-0 top-0 z-40">
           {exam ? (
-            <ExamBar session={exam} busy={finishing} onFinish={finishExam} onExpire={finishExam} onAbandon={abandonExam} />
+            <ExamBar
+              session={exam}
+              busy={finishing}
+              onFinish={finishExam}
+              onExpire={finishExam}
+              onAbandon={abandonExam}
+              subjectOpen={subjectOpen}
+              onToggleSubject={() => (subjectOpen ? closeReference() : openSubject(notebook, subjectPages))}
+            />
           ) : (
             <OpenNotebookTabBar activeId={id} alwaysShow />
           )}

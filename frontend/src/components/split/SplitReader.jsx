@@ -218,7 +218,7 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
         <p className="min-w-0 flex-1 truncate type-footnote font-semibold" title={reference.doc.titre}>
           {reference.doc.titre}
         </p>
-        {reference.doc.kind === 'notebook' ? (
+        {reference.doc.kind === 'notebook' || reference.doc.kind === 'subject' ? (
           <span className="shrink-0 rounded-md bg-ui-fill/20 px-1.5 py-0.5 type-caption text-ui-label-2" data-split-readonly>
             Lecture seule
           </span>

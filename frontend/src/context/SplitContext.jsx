@@ -67,9 +67,7 @@ export const SplitProvider = ({ children }) => {
   }, []);
 
   // Second cahier (lecture seule) : pages dessinées une à une, en arrière-plan, de la première à la dernière.
-  const openNotebook = useCallback((notebook) => {
-    const source = getAllNotebookPages(notebook);
-    const doc = { id: `notebook:${notebook.id}`, titre: notebook.title || 'Cahier', kind: 'notebook' };
+  const openPageSet = useCallback((doc, source) => {
     const saved = prefsRef.current.positions[doc.id];
     setPageRaw(clampPage(saved?.page ?? 0, source.length));
     setZoomRaw(clampZoom(saved?.zoom ?? 1));
@@ -77,6 +75,19 @@ export const SplitProvider = ({ children }) => {
     setFullscreen(false);
     setPrefs((p) => showAfterOpen(p));
   }, []);
+
+  const openNotebook = useCallback(
+    (notebook) =>
+      openPageSet({ id: `notebook:${notebook.id}`, titre: notebook.title || 'Cahier', kind: 'notebook' }, getAllNotebookPages(notebook)),
+    [openPageSet]
+  );
+
+  /** Sujet d'une épreuve : les `count` premières pages du cahier d'examen, en lecture seule. */
+  const openSubject = useCallback(
+    (notebook, count) =>
+      openPageSet({ id: `subject:${notebook.id}`, titre: 'Sujet', kind: 'subject' }, getAllNotebookPages(notebook).slice(0, count)),
+    [openPageSet]
+  );
 
   const notebookSource = reference?.source;
   useEffect(() => {
@@ -122,6 +133,7 @@ export const SplitProvider = ({ children }) => {
       openReference,
       openVideo,
       openNotebook,
+      openSubject,
       closeReference,
       setPage,
       setZoom,
@@ -137,7 +149,7 @@ export const SplitProvider = ({ children }) => {
       hidePane: () => patchPrefs({ view: 'tab' }),
       showPane: () => patchPrefs({ view: 'docked' }),
     }),
-    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, openNotebook, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExamIcon } from '../ui/app-icons';
 import { toast } from 'sonner';
+import { Columns2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
@@ -9,7 +10,7 @@ import { formatClock, remainingMs } from '../../lib/exam/store';
 const FIVE_MIN = 5 * 60000;
 
 /** Bandeau de l'épreuve : temps restant, terminer, abandonner. `onExpire` une seule fois à zéro. */
-const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon }) => {
+const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon, subjectOpen = false, onToggleSubject }) => {
   const [left, setLeft] = useState(() => remainingMs(session));
   const [confirm, setConfirm] = useState(null); // 'finish' | 'abandon'
   const expired = useRef(false);
@@ -48,6 +49,18 @@ const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon }) => {
       <p className="min-w-0 flex-1 truncate type-footnote text-ui-label-2">
         {busy ? 'Ta copie est rendue…' : `Examen · ${session.titre}`}
       </p>
+      {onToggleSubject ? (
+        <ActionButton
+          variant={subjectOpen ? 'primary' : 'plain'}
+          icon={Columns2}
+          aria-pressed={subjectOpen}
+          disabled={busy}
+          onClick={onToggleSubject}
+          data-exam-subject-toggle
+        >
+          Sujet à côté
+        </ActionButton>
+      ) : null}
       <ActionButton disabled={busy} onClick={() => setConfirm('abandon')}>
         Abandonner
       </ActionButton>
