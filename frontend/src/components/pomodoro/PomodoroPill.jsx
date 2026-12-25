@@ -29,23 +29,63 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
   const layer = useRef(null);
   const now = useNow(session?.status === 'running');
 
-  // Le stylet traverse la pastille : il écrit sous elle, jamais contre elle.
-  // Dès qu'un stylet survole ou touche l'écran, la couche devient transparente aux pointeurs ;
-  // un doigt la rend de nouveau cliquable.
-  useEffect(() => {
-    const penMode = (e) => {
-      const el = layer.current;
-      if (!el) return;
-      if (e.pointerType === 'pen') el.setAttribute('data-pen-through', '');
-      else if (e.pointerType === 'touch' || e.pointerType === 'mouse') el.removeAttribute('data-pen-through');
+  const activate = () => (session ? setOpen(true) : setSheet(true));
+
+  // Stylet posé sur la pastille. Un appui bref l'ouvre, comme le doigt.
+  // Un trait qui sort de la pastille est transmis au cahier, qui l'écrit à partir du point de pose.
+  // Pendant l'appui, la couche laisse passer le stylet ; le doigt n'est pas concerné.
+  const penPress = (e) => {
+    if (e.pointerType !== 'pen' || e.button > 0) return;
+    const TAP_SLOP = 8;
+    const start = { x: e.clientX, y: e.clientY };
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: e.pointerId,
+      pointerType: 'pen',
+      isPrimary: e.isPrimary,
+      button: 0,
+      buttons: e.buttons,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      screenX: e.screenX,
+      screenY: e.screenY,
+      pressure: e.pressure,
+      tiltX: e.tiltX,
+      tiltY: e.tiltY,
+      width: e.width,
+      height: e.height,
     };
-    document.addEventListener('pointermove', penMode, true);
-    document.addEventListener('pointerdown', penMode, true);
-    return () => {
-      document.removeEventListener('pointermove', penMode, true);
-      document.removeEventListener('pointerdown', penMode, true);
+    const el = layer.current;
+    let forwarded = false;
+    el?.setAttribute('data-pen-through', '');
+    const cleanup = () => {
+      el?.removeAttribute('data-pen-through');
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
     };
-  }, []);
+    function move(m) {
+      if (m.pointerId !== e.pointerId || forwarded) return;
+      if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < TAP_SLOP) return;
+      forwarded = true;
+      // La couche est déjà transparente : le point sous la pose est l'élément du cahier.
+      document.elementFromPoint(start.x, start.y)?.dispatchEvent(new PointerEvent('pointerdown', init));
+    }
+    function up(u) {
+      if (u.pointerId !== e.pointerId) return;
+      cleanup();
+      if (!forwarded) activate();
+    }
+    function cancel(c) {
+      if (c.pointerId !== e.pointerId) return;
+      cleanup();
+    }
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+  };
 
   // La session suit le cahier affiché.
   const sessionId = session?.id;
@@ -125,6 +165,7 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
                 type="button"
                 {...MORPH}
                 whileTap={{ scale: 0.94 }}
+                onPointerDown={penPress}
                 onClick={() => setOpen(true)}
                 aria-label={`Pomodoro, ${PHASE_LABELS[session.phase]} ${status}, ${clock} restantes. Ouvrir les commandes`}
                 className={cn(
@@ -145,6 +186,7 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
                 type="button"
                 {...MORPH}
                 whileTap={{ scale: 0.94 }}
+                onPointerDown={penPress}
                 onClick={() => setSheet(true)}
                 aria-label="Ouvrir le Pomodoro"
                 title="Pomodoro"
