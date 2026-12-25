@@ -130,35 +130,77 @@ export const eraseInstruments = (instruments, eraserPts, radius) => {
   return instruments || [];
 };
 
-/** Un gribouillis fait au moins 5 allers-retours, chacun sur plus de la moitié de sa largeur. */
-const SCRIBBLE_SWEEPS = 5;
-const SWEEP_MIN_WIDTH = 0.55;
-/** Longueur / corde d'un aller : droit ≈ 1, demi-boucle d'une lettre ≈ 1,6. */
-const SWEEP_MAX_BEND = 1.35;
-/** Rotation d'ensemble au-delà de laquelle on entoure au lieu de rayer. */
-const SCRIBBLE_MAX_TURN = Math.PI * 2.2;
+/** Plus petit qu'un mot de deux lettres : on écrit, on ne raye pas. */
+const MIN_SCRIBBLE_SPAN = 24;
 
-/** Indices où la pointe repart dans l'autre sens, horizontalement, d'au moins `back`. */
-const turningPoints = (points, back) => {
-  const turns = [0];
+/**
+ * Rayer pour effacer, et non écrire. Un mot en cursive a autant de boucles et de
+ * demi-tours qu'un gribouillis, mais il avance ; un gribouillis repasse sur place,
+ * d'un bout à l'autre, dans une direction qui peut être penchée.
+ */
+/** Un aller couvre au moins cette part de l'étendue, dans la direction du gribouillis. */
+const SWEEP_MIN_SPAN = 0.5;
+/** À plat ou penché : 4 passages (3 demi-tours), de quoi exclure le « Z ». */
+const FLAT = {
+  angles: [0, 15, -15, 30, -30, 45],
+  sweeps: 4,
+  bend: 1.15,
+  advance: 0.12,
+  turn: Math.PI * 3,
+  /** Les passages font presque tout le tracé (un « B » a aussi un grand jambage). */
+  cover: 0.75,
+};
+/**
+ * Debout, la même forme s'écrit (« mm », « uu ») : il en faut plus, pointus, et
+ * serrés (la pointe avance de moins d'un dixième d'un aller à chaque passage).
+ */
+const STEEP = { angles: [60, 75, 90, 105, 120], sweeps: 7, bend: 1.12, advance: 0.1, turn: Math.PI * 2, cover: 0 };
+/** Entourer plusieurs fois laisse le milieu vide ; rayer le traverse. */
+const MIN_CENTER_SHARE = 0.06;
+
+/** Le tracé repris à pas régulier : un geste rapide (peu de points) se juge comme un lent. */
+const resample = (points, step) => {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const n = Math.max(1, Math.ceil(dist(a, b) / step));
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
+};
+
+const spanOf = (values) => {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return { min, size: max - min };
+};
+
+/** Indices où la pointe repart dans l'autre sens, le long de `u`, d'au moins `back`. */
+const turningPoints = (u, back) => {
+  const turns = [];
   let dir = 0;
   let far = 0;
-  for (let i = 1; i < points.length; i++) {
-    const x = points[i].x;
+  for (let i = 1; i < u.length; i++) {
     if (!dir) {
-      if (Math.abs(x - points[0].x) >= back) {
-        dir = Math.sign(x - points[0].x);
+      if (Math.abs(u[i] - u[0]) >= back) {
+        dir = Math.sign(u[i] - u[0]);
+        turns.push(0);
         far = i;
       }
-    } else if ((x - points[far].x) * dir > 0) {
+    } else if ((u[i] - u[far]) * dir > 0) {
       far = i;
-    } else if ((points[far].x - x) * dir >= back) {
+    } else if ((u[far] - u[i]) * dir >= back) {
       turns.push(far);
       dir = -dir;
       far = i;
     }
   }
-  turns.push(far);
+  if (dir) turns.push(far);
   return turns;
 };
 
@@ -180,60 +222,196 @@ const netTurning = (points, step) => {
   return total;
 };
 
-/**
- * Rayer pour effacer, et non écrire : un mot en cursive a autant de boucles et de
- * demi-tours qu'un gribouillis, mais il avance. Seuls comptent de larges
- * allers-retours presque droits (sinon le mot disparaît avec ce qu'il touche).
- */
-export const isScribbleGesture = (points) => {
-  if (!points || points.length < 20) return false;
-  const xs = points.map((p) => p.x);
-  const width = Math.max(...xs) - Math.min(...xs);
-  if (width <= 28) return false;
-  const turns = turningPoints(points, width * 0.2);
+const scratchesAlong = (pts, lengths, degrees, rule) => {
+  const cos = Math.cos((degrees * Math.PI) / 180);
+  const sin = Math.sin((degrees * Math.PI) / 180);
+  const u = pts.map((p) => p.x * cos + p.y * sin);
+  const v = pts.map((p) => p.y * cos - p.x * sin);
+  const su = spanOf(u);
+  if (su.size < MIN_SCRIBBLE_SPAN) return false;
+  const turns = turningPoints(u, su.size * 0.2);
   let sweeps = 0;
+  let along = 0;
+  let across = 0;
+  let covered = 0;
   for (let k = 1; k < turns.length; k++) {
     const from = turns[k - 1];
     const to = turns[k];
-    if (Math.abs(points[to].x - points[from].x) < width * SWEEP_MIN_WIDTH) continue;
-    let length = 0;
-    for (let i = from + 1; i <= to; i++) length += dist(points[i - 1], points[i]);
-    if (length <= dist(points[from], points[to]) * SWEEP_MAX_BEND) sweeps++;
+    const span = Math.abs(u[to] - u[from]);
+    if (span < su.size * SWEEP_MIN_SPAN) continue;
+    if (lengths[to] - lengths[from] > dist(pts[from], pts[to]) * rule.bend) continue;
+    sweeps++;
+    covered += lengths[to] - lengths[from];
+    along += span;
+    across += v[to] - v[from];
   }
-  return sweeps >= SCRIBBLE_SWEEPS && Math.abs(netTurning(points, Math.max(3, width / 40))) <= SCRIBBLE_MAX_TURN;
+  if (sweeps < rule.sweeps) return false;
+  if (Math.abs(across) > along * rule.advance) return false;
+  if (covered < lengths[lengths.length - 1] * rule.cover) return false;
+  const sv = spanOf(v);
+  const middle = pts.filter(
+    (_, i) => Math.abs(u[i] - su.min - su.size / 2) < su.size / 4 && Math.abs(v[i] - sv.min - sv.size / 2) <= sv.size / 4
+  ).length;
+  return middle >= pts.length * MIN_CENTER_SHARE;
 };
 
-const strokeScribbleHits = (stroke, scribblePts, radius) => {
-  const pts = sampleShapePoints(stroke);
-  if (!pts.length) return 0;
-  let hits = 0;
-  pts.forEach((p) => {
-    if (pointNearEraser(p, scribblePts, radius)) hits++;
+export const isScribbleGesture = (points) => {
+  if (!points || points.length < 4) return false;
+  const size = Math.max(spanOf(points.map((p) => p.x)).size, spanOf(points.map((p) => p.y)).size);
+  if (size < MIN_SCRIBBLE_SPAN) return false;
+  const pts = resample(points, Math.max(1.5, size / 80));
+  const lengths = [0];
+  for (let i = 1; i < pts.length; i++) lengths.push(lengths[i - 1] + dist(pts[i - 1], pts[i]));
+  const turning = Math.abs(netTurning(pts, Math.max(3, size / 40)));
+  return [FLAT, STEEP].some((rule) => turning <= rule.turn && rule.angles.some((a) => scratchesAlong(pts, lengths, a, rule)));
+};
+
+/* ── Ce que le gribouillis efface ─────────────────────────────────── */
+
+/** Jeu autour de la zone rayée (points de page, ~1 mm). */
+const SCRATCH_MARGIN = 5;
+
+/** La zone rayée : un rectangle penché comme le gribouillis. */
+const scratchZone = (points) => {
+  const n = points.length;
+  const mx = points.reduce((t, p) => t + p.x, 0) / n;
+  const my = points.reduce((t, p) => t + p.y, 0) / n;
+  let xx = 0;
+  let yy = 0;
+  let xy = 0;
+  points.forEach((p) => {
+    xx += (p.x - mx) ** 2;
+    yy += (p.y - my) ** 2;
+    xy += (p.x - mx) * (p.y - my);
   });
-  return hits;
+  const a = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const u = (p) => p.x * cos + p.y * sin;
+  const v = (p) => p.y * cos - p.x * sin;
+  const su = spanOf(points.map(u));
+  const sv = spanOf(points.map(v));
+  return {
+    u,
+    v,
+    length: su.size,
+    top: sv.min,
+    height: sv.size,
+    inU: (value) => value >= su.min - SCRATCH_MARGIN && value <= su.min + su.size + SCRATCH_MARGIN,
+    inV: (value) => value >= sv.min - SCRATCH_MARGIN && value <= sv.min + sv.size + SCRATCH_MARGIN,
+  };
 };
 
-/** Traits réellement touchés par le gribouillage (pas les voisins) */
-export const strokesUnderScribble = (strokes, scribblePts, radius) => {
-  return strokes.filter((s) => {
-    const pts = sampleShapePoints(s);
-    const hits = strokeScribbleHits(s, scribblePts, radius);
-    const minHits = Math.max(3, Math.ceil(pts.length * 0.12));
-    return hits >= minHits;
-  });
+const intersection = (a, b, c, d) => {
+  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (!den) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+  const w = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+  return t >= 0 && t <= 1 && w >= 0 && w <= 1 ? { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) } : null;
 };
 
-export const scribbleWouldChangeStrokes = (strokes, scribblePts, radius, targetIds) => {
-  const targets = new Set(targetIds);
-  for (const s of strokes) {
-    if (!targets.has(s.id)) continue;
-    const frags = fragmentStroke(s, scribblePts, radius);
-    if (frags.length !== 1) return true;
-    if ((frags[0]?.points?.length ?? 0) !== (s.points?.length ?? 0)) return true;
+/** Croisements du trait avec le gribouillis : { i: segment du trait, v: hauteur dans la zone }. */
+const crossingsOf = (pts, scratchPts, zone) => {
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    if (!zone.inU(zone.u(pts[i])) || !zone.inV(zone.v(pts[i]))) continue;
+    for (let k = 1; k < scratchPts.length; k++) {
+      const hit = intersection(pts[i - 1], pts[i], scratchPts[k - 1], scratchPts[k]);
+      if (hit) out.push({ i, v: zone.v(hit) });
+    }
   }
-  return false;
+  return out;
 };
 
-export const textBoxesUnderScribble = (boxes, scribblePts, radius) => {
-  return (boxes || []).filter((b) => boxHitByEraser(b, scribblePts, radius));
+/** Le trait repris à pas régulier, pression comprise : un trait à la règle n'a que deux points. */
+const densify = (points, step = 3) => {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const n = Math.max(1, Math.ceil(dist(a, b) / step));
+    for (let k = 1; k <= n; k++) {
+      const q = { ...b, x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
+      if (a.p != null && b.p != null) q.p = a.p + ((b.p - a.p) * k) / n;
+      out.push(q);
+    }
+  }
+  return out;
+};
+
+/**
+ * Le sort d'un trait sous le gribouillis : [trait] intact, [] effacé, ou les morceaux
+ * qui restent. Un voisin (au-dessus, au-dessous, à côté) n'a pas son milieu dans la
+ * zone rayée : il reste entier. Seul un trait bien plus long que la zone (mot lié,
+ * longue ligne) est coupé, à l'endroit rayé de part en part.
+ */
+const scratchStroke = (stroke, scratchPts, zone) => {
+  const raw = stroke.shape ? sampleShapePoints(stroke) : stroke.points || [];
+  if (!raw.length) return [stroke];
+  const closed = stroke.shape && raw.length < 8 && stroke.shape.type !== 'line';
+  const pts = densify(closed ? [...raw, raw[0]] : raw);
+  const su = spanOf(pts.map(zone.u));
+  const sv = spanOf(pts.map(zone.v));
+  const centerIn = zone.inU(su.min + su.size / 2) && zone.inV(sv.min + sv.size / 2);
+  const crossings = crossingsOf(pts, scratchPts, zone);
+  if (Math.max(su.size, sv.size) < 16) {
+    const touched = crossings.length > 0 || pts.some((p) => pointNearEraser(p, scratchPts, 8));
+    return centerIn && touched ? [] : [stroke];
+  }
+  const under = pts.filter((p) => zone.inU(zone.u(p))).length / pts.length;
+  if (centerIn && under >= 0.7 && crossings.length) return [];
+  if (su.size <= zone.length * 1.5) return [stroke];
+  // Coupe : les passages du trait dans la zone que le gribouillis traverse en son cœur.
+  const cut = new Set();
+  let from = null;
+  for (let i = 0; i <= pts.length; i++) {
+    const inside = i < pts.length && zone.inU(zone.u(pts[i]));
+    if (inside && from === null) from = i;
+    if (!inside && from !== null) {
+      const here = crossings.filter((c) => c.i >= from && c.i < i);
+      const middle = here.reduce((t, c) => t + c.v, 0) / here.length;
+      if (here.length >= 3 && Math.abs(middle - zone.top - zone.height / 2) <= zone.height * 0.3) {
+        for (let k = from; k < i; k++) cut.add(k);
+      }
+      from = null;
+    }
+  }
+  if (!cut.size) return [stroke];
+  const pieces = [];
+  let start = 0;
+  for (let i = 0; i <= pts.length; i++) {
+    if (i < pts.length && !cut.has(i)) continue;
+    if (i - start > 1) {
+      const piece = { ...stroke, id: `${stroke.id}-g${pieces.length}`, points: pts.slice(start, i) };
+      delete piece.shape;
+      if (stroke.pen) {
+        if (start > 0) piece.cutStart = true;
+        if (i < pts.length) piece.cutEnd = true;
+      }
+      pieces.push(piece);
+    }
+    start = i + 1;
+  }
+  return pieces;
+};
+
+/** Ce qui reste après un gribouillis. `changed` faux : il n'a rien rayé, c'est un dessin. */
+export const scratchOut = (strokes, textBoxes, scribblePoints) => {
+  const zone = scratchZone(scribblePoints);
+  const scratchPts = densify(scribblePoints, 4);
+  let changed = false;
+  const kept = [];
+  strokes.forEach((s) => {
+    const left = scratchStroke(s, scratchPts, zone);
+    if (left.length !== 1 || left[0] !== s) changed = true;
+    kept.push(...left);
+  });
+  const texts = textBoxes.filter((b) => {
+    const center = {
+      x: b.x + (b.width || Math.max(60, (b.text?.length || 0) * (b.size || 16) * 0.5)) / 2,
+      y: b.y + ((b.size || 16) * 1.4) / 2,
+    };
+    return !(zone.inU(zone.u(center)) && zone.inV(zone.v(center)));
+  });
+  return { strokes: kept, textBoxes: texts, changed: changed || texts.length !== textBoxes.length };
 };

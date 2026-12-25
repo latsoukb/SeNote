@@ -18,8 +18,7 @@ import {
   eraseTextBoxes,
   eraseInstruments,
   isScribbleGesture,
-  strokesUnderScribble,
-  textBoxesUnderScribble,
+  scratchOut,
 } from '../lib/eraser';
 import { recognizeShape } from '../lib/shapeRecognizer';
 import { emitRegion } from '../lib/regionBus';
@@ -1071,14 +1070,10 @@ const PageSheet = ({
     if (stroke.points?.length >= 1) {
       // Gribouiller sur des traits ou du texte : ils disparaissent, le gribouillis aussi (« Annuler » les rend).
       if (scribbleOn && tool === 'pen' && !snappedRef.current && isScribbleGesture(stroke.points)) {
-        const hitStrokes = strokesUnderScribble(base, stroke.points, 14);
-        const hitTexts = textBoxesUnderScribble(page.textBoxes || [], stroke.points, 14);
-        if (hitStrokes.length || hitTexts.length) {
-          const gone = new Set(hitStrokes.map((s) => s.id));
-          const goneText = new Set(hitTexts.map((t) => t.id));
-          const nextStrokes = base.filter((s) => !gone.has(s.id));
-          strokesRef.current = nextStrokes;
-          onChange({ strokes: nextStrokes, textBoxes: (page.textBoxes || []).filter((t) => !goneText.has(t.id)) });
+        const left = scratchOut(base, page.textBoxes || [], stroke.points);
+        if (left.changed) {
+          strokesRef.current = left.strokes;
+          onChange({ strokes: left.strokes, textBoxes: left.textBoxes });
           bumpInk();
           return;
         }
