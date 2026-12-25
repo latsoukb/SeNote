@@ -10,6 +10,7 @@ import { KEYS, VARS } from './keys';
 import { CalcError, cabs, clean, mathError, primeFactors, syntaxError } from './math';
 import { DIST_KINDS, EQN_TYPES, LISTS, menuPage } from './menus';
 import { BASES, distribution, evaluateBase, solveInequality, solvePolynomial, solveSystem, tableValues } from './modes';
+import { LINE_OF, TEMPLATE_OF, deleteAt, enclosing, insertShape, isOpen, toSource as source, verticalMove } from './natural';
 import { evaluateObjects } from './objects';
 import { DEFAULT_PREFS, parseFormat, sanitizePrefs } from './prefs';
 import { statContext } from './statVars';
@@ -43,6 +44,13 @@ export const initialState = (rawPrefs) => {
   }, p.mode);
 };
 
+/** Remise à l'écran : allumée, en mode COMP, sans menu ouvert. Mémoires, données et calcul en cours restent. */
+export const wake = (s) => {
+  const on = s.off ? { ...s, off: false } : s;
+  if (on.mode !== 'COMP') return enterMode(on, 'COMP');
+  return isModal(on.scr) ? { ...closeModal(on), pend: null } : on;
+};
+
 export const prefsOf = (s) => ({ palette: s.shell, unit: s.unit, format: s.format, io: s.io, fracMode: s.fracMode, mode: s.mode });
 
 /** Saisie vide, sans résultat, sans touche de modification en attente. */
@@ -71,18 +79,31 @@ const closeModal = (s) => (isModal(s.scr) ? { ...s, scr: s.back } : s);
 
 // ---------------------------------------------------------------- saisie
 
-const insert = (s0, token) => {
+/** Fractions empilées, racines à barre… partout où l'écran a la hauteur pour les montrer. */
+const isNatural = (s) => s.io === 'math' && s.mode !== 'BASE' && ['calc', 'fx', 'ask'].includes(s.scr.t);
+/** Ces éléments séparent des lignes ou des membres : ils n'ont pas de sens à l'intérieur d'une case. */
+const TOP_ONLY = new Set([':', '℞', '►r∠θ', '►a+bi', ...RELATIONS]);
+
+const insert = (s0, asked) => {
   let s = closeModal(s0);
+  const token = isNatural(s) ? asked : LINE_OF[asked] ?? asked;
+  const shape = isNatural(s) ? TEMPLATE_OF[token] : undefined;
   if (s.err) return s;
+  if (TOP_ONLY.has(token) && !s.res && enclosing(s.buf, s.cur).length) return s;
   if (s.scr.t === 'sols' || s.scr.t === 'table') return s;
   if (s.mode === 'BASE' && s.scr.t === 'calc' && !BASE_TOKEN.test(token)) return s;
   if (s.res) {
-    const follow = CONTINUES.has(token) && !s.res.isBool;
+    const follow = CONTINUES.has(token) && !s.res.isBool && shape !== '{root';
     const ansToken = s.res.k === 'mat' ? 'MatAns' : s.res.k === 'vec' ? 'VctAns' : 'ans';
     s = { ...s, res: null, buf: follow ? [ansToken] : [], cur: follow ? 1 : 0, calcVars: null };
   }
+  if (shape) {
+    const next = insertShape(s.buf, s.cur, shape);
+    return next.buf.length > MAX_TOKENS ? s : { ...s, ...next, histAt: null };
+  }
   const buf = s.buf.slice();
-  if (s.overwrite && s.cur < buf.length) buf.splice(s.cur, 1, token);
+  const over = buf[s.cur];
+  if (s.overwrite && over !== undefined && !isOpen(over) && over !== '|' && over !== '}') buf.splice(s.cur, 1, token);
   else {
     if (buf.length >= MAX_TOKENS) return s;
     buf.splice(s.cur, 0, token);
@@ -101,15 +122,7 @@ const remove = (s) => {
   if (s.res) return { ...s, res: null, cur: s.buf.length };
   if (s.scr.t === 'grid' && s.buf.length === 0) return deleteRow(s);
   if (s.buf.length === 0) return s;
-  const at = s.overwrite || s.cur === 0 ? s.cur : s.cur - 1;
-  if (at >= s.buf.length) return s;
-  return { ...s, buf: s.buf.filter((_, i) => i !== at), cur: at };
-};
-
-/** Les parenthèses ouvertes se ferment seules au moment du calcul, comme sur l'appareil. */
-const source = (tokens) => {
-  const depth = tokens.reduce((n, t) => n + (t.endsWith('(') ? 1 : t === ')' ? -1 : 0), 0);
-  return tokens.join('') + ')'.repeat(Math.max(0, depth));
+  return { ...s, ...deleteAt(s.buf, s.cur) };
 };
 
 const split = (tokens, sep) => tokens.reduce((parts, t) => {
@@ -674,10 +687,12 @@ const arrow = (s, dx, dy) => {
     // Au bout de la ligne, le curseur fait le tour.
     return { ...s, cur: to < 0 ? s.buf.length : to > s.buf.length ? 0 : to };
   }
-  if (scr.t === 'ask') {
+  if (scr.t === 'ask' && enclosing(s.buf, s.cur).length === 0) {
     const i = scr.i + dy;
     return i < 0 || i >= scr.labels.length ? s : { ...s, buf: [], cur: 0, scr: { ...scr, i } };
   }
+  // Dans une structure, ▲ ▼ passent d'une case à l'autre ; en dehors, elles rappellent les calculs précédents.
+  if (enclosing(s.buf, s.cur).length) return { ...s, cur: verticalMove(s.buf, s.cur, dy) ?? s.cur };
   return scr.t === 'calc' ? recall(s, dy) : s;
 };
 

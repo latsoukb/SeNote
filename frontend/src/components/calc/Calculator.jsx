@@ -5,7 +5,7 @@ import { Calculator as CalculatorIcon, X } from 'lucide-react';
 import { startPanelDrag } from '@/lib/panelDrag';
 import { FADE, PRESS_SCALE, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
 import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
-import { initialState, press, prefsOf } from '@/lib/calc/machine';
+import { initialState, press, prefsOf, wake } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
 import { BODY, FACE } from './faceplate';
 import './calculator.css';
@@ -13,7 +13,9 @@ import './calculator.css';
 const MAX_WIDTH = 372;
 /** Sous cette largeur, les touches deviennent trop petites pour le doigt : la coque dépasse alors de l'écran et se fait glisser. */
 const MIN_WIDTH = 280;
-/** Marge autour de la coque : la croix dépasse du coin. */
+/** En haut et à droite, la croix dépasse du coin avec son contour et son ombre : elle garde sa place. */
+const CLOSE_MARGIN = 20;
+/** Marge autour de la coque. */
 const MARGIN = 12;
 const REPEATS = new Set(['del', 'left', 'right', 'up', 'down']);
 const KEYBOARD = {
@@ -25,19 +27,25 @@ const u = (n) => `calc(var(--u) * ${n})`;
 
 const fitSize = () => {
   const { innerWidth: vw, innerHeight: vh } = window;
-  const ideal = Math.min(MAX_WIDTH, vw - 2 * MARGIN, ((vh - 2 * MARGIN) * BODY.w) / BODY.h);
-  const width = Math.round(Math.max(ideal, Math.min(MIN_WIDTH, vw - 2 * MARGIN)));
+  const ideal = Math.min(MAX_WIDTH, vw - MARGIN - CLOSE_MARGIN, ((vh - MARGIN - CLOSE_MARGIN) * BODY.w) / BODY.h);
+  const width = Math.round(Math.max(ideal, Math.min(MIN_WIDTH, vw - MARGIN - CLOSE_MARGIN)));
   return { width, height: Math.round((width * BODY.h) / BODY.w) };
 };
 
 const keepVisible = (pos, size) => {
   const inside = clampPosition(
-    { x: pos.x - MARGIN, y: pos.y - MARGIN },
+    { x: pos.x - MARGIN, y: pos.y - CLOSE_MARGIN },
     size,
-    { width: window.innerWidth - 2 * MARGIN, height: window.innerHeight - 2 * MARGIN }
+    { width: window.innerWidth - MARGIN - CLOSE_MARGIN, height: window.innerHeight - MARGIN - CLOSE_MARGIN }
   );
   // Au pixel près : une position fractionnaire rendrait les inscriptions floues.
-  return { x: Math.round(inside.x + MARGIN), y: Math.round(inside.y + MARGIN) };
+  return { x: Math.round(inside.x + MARGIN), y: Math.round(inside.y + CLOSE_MARGIN) };
+};
+/** Positions permises pendant le glissement : la croix ne sort jamais de l'écran. */
+const limits = (size) => {
+  const min = keepVisible({ x: -1e6, y: -1e6 }, size);
+  const max = keepVisible({ x: 1e6, y: 1e6 }, size);
+  return { left: min.x, top: min.y, right: max.x, bottom: max.y };
 };
 
 /** Vibration légère au contact du doigt ou du stylet (sans effet sur les appareils qui ne vibrent pas). */
@@ -166,12 +174,12 @@ const Calculator = ({ open, onOpenChange }) => {
   useEffect(remember, [remember]);
 
   // SHIFT puis AC (OFF) range la calculatrice. Elle ne se rallume qu'à la prochaine ouverture :
-  // rallumé pendant la fermeture, l'écran clignoterait.
+  // rallumé pendant la fermeture, l'écran clignoterait. Chaque ouverture repart en mode COMP.
   useEffect(() => {
     if (state.off) onOpenChange(false);
   }, [state.off, onOpenChange]);
   useLayoutEffect(() => {
-    if (open) setState((s) => (s.off ? { ...s, off: false } : s));
+    if (open) setState(wake);
   }, [open]);
 
   // Ouverture, rotation, fenêtre redimensionnée : toujours à la bonne taille et dans l'écran.
@@ -220,8 +228,19 @@ const Calculator = ({ open, onOpenChange }) => {
     );
     spot.current = target;
     remember();
-    animate(x, target.x, calm ? FADE : { ...SPRING_MOMENTUM, velocity: info.velocity.x });
-    animate(y, target.y, calm ? FADE : { ...SPRING_MOMENTUM, velocity: info.velocity.y });
+    const { left, right, top, bottom } = limits(size);
+    // Lancée contre un bord, elle s'y pose sans le dépasser.
+    const slide = (value, to, velocity, min, max) =>
+      animate(value, to, {
+        ...(calm ? FADE : { ...SPRING_MOMENTUM, velocity }),
+        onUpdate: (v) => {
+          if (v >= min && v <= max) return;
+          value.stop();
+          value.set(Math.min(max, Math.max(min, v)));
+        },
+      });
+    slide(x, target.x, info.velocity.x, left, right);
+    slide(y, target.y, info.velocity.y, top, bottom);
   };
 
   // Le portail remonte ses évènements React jusqu'au cahier : on arrête l'appui ici, sinon il écrirait dessous.
@@ -240,6 +259,8 @@ const Calculator = ({ open, onOpenChange }) => {
       dragListener={false}
       dragControls={dragControls}
       dragMomentum={false}
+      dragConstraints={limits(size)}
+      dragElastic={0}
       onDragStart={() => setHeld(true)}
       onDragEnd={drop}
       onPointerDown={(e) => {

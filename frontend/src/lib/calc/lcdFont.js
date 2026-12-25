@@ -36,9 +36,14 @@ const SMALL_SOURCE = {
   K: '1F 04 1B', L: '1F 10 10', M: '1F 02 1F', N: '1F 06 1F', O: '0E 11 0E', P: '1F 05 02', Q: '0E 19 1E', R: '1F 05 1A', S: '12 15 09', T: '01 1F 01',
   U: '0F 10 1F', V: '0F 10 0F', W: '1F 08 1F', X: '1B 04 1B', Y: '03 1C 03', Z: '19 15 13',
   '-': '04 04 04', '+': '04 0E 04', '.': '10', '(': '0E 11', ')': '11 0E', ' ': '00', '=': '0A 0A 0A', '×': '0A 04 0A', '/': '18 04 03',
+  '÷': '04 15 04', π: '02 1E 02 1E', '√': '08 10 1F 01', '^': '02 01 02', ',': '10 08', ':': '0A', '!': '17', '%': '19 04 13', '<': '04 0A 11', '>': '11 0A 04', '?': '01 15 02',
+  '²': '0D 0B', '³': '09 0F', '°': '03 03', '•': '04', '⌟': '08 08 0C', '∠': '18 14 12', '⁻': '04 04', '□': '1F 11 1F',
 };
 
 export const SMALL = Object.fromEntries(Object.entries(SMALL_SOURCE).map(([k, v]) => [k, hex(v)]));
+
+/** Minuscules utiles aux petits caractères (d/dx, x=, e). */
+export const SMALL_LETTERS = { d: hex('08 14 1F'), x: hex('14 08 14'), e: hex('0E 15 16'), i: hex('1D') };
 
 const lowered = (cols, by) => cols.map((c) => c << by);
 const digits = '0123456789';

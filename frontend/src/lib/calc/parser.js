@@ -34,7 +34,7 @@ const INFIX_NAMES = new Set(['nPr', 'nCr']);
 const WORDS = [...FUNCTIONS, ...CONSTANTS, ...INFIX_NAMES, ...OBJECTS, ...STAT_VARS, ...CONST_WORDS, ...POSTFIX_WORDS, 'ans', 'pre', 'Ran#']
   .sort((a, b) => b.length - a.length);
 const SIMPLE_OPS = { '+': '+', '-': '-', '*': '*', '×': '*', '/': '/', '÷': '/', '^': '^', '(': '(', ')': ')', ',': ',', '!': '!', '°': '°', "'": "'", '"': '"', '²': 'sq', '³': 'cube', '√': 'sqrt', '∛': 'cbrt',
-  '−': '-', '%': '%', '⌟': 'frac', '∠': 'angle', '•': 'dot', '⎷': 'root', '⏨': 'e10', 'ᵒ': 'udeg', 'ʳ': 'urad', 'ᵍ': 'ugrad' };
+  '−': '-', '%': '%', '⌟': 'frac', '∠': 'angle', '•': 'dot', '⎷': 'root', '⏨': 'e10', '⇑': 'sup', 'ᵒ': 'udeg', 'ʳ': 'urad', 'ᵍ': 'ugrad' };
 const POST_OPS = { '!': '!', sq: 'sq', cube: 'cube', inv: 'inv', '%': '%', udeg: 'udeg', urad: 'urad', ugrad: 'ugrad' };
 
 /** Développement périodique : 0.1[6] = 0,1666… = (16 − 1) / 90. */
@@ -197,6 +197,11 @@ export const parse = (src) => {
         p += 1;
         // Nombre littéral : lu d'un seul bloc, sans erreur d'arrondi (1.5⏨-3 = 0.0015).
         a = a.t === 'num' ? { t: 'num', v: Number(`${a.v}e${sign * k.v}`) } : { t: 'bin', op: '*', a, b: { t: 'num', v: 10 ** (sign * k.v) } };
+      } else if (eatOp('sup')) {
+        // Exposant écrit en hauteur : il porte sur ce qui précède, puis la lecture continue ((2³)² = 64).
+        expect('(');
+        a = { t: 'bin', op: '^', a, b: expr() };
+        expect(')');
       } else if (eatOp('°')) a = dmsTail(a);
       else return a;
     }

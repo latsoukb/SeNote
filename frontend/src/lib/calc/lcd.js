@@ -3,13 +3,14 @@
  * renderLcd(état) → { on: Uint8Array, cursor, status, lines } ; lines sert aux lecteurs d'écran et aux tests.
  */
 import { numeratorText, toExact } from './exact';
-import { readable, TOKEN_TEXT } from './keys';
+import { readable } from './keys';
 import { GLYPHS, SMALL } from './lcdFont';
 import { formatNumber, primeFactors, toDms } from './math';
 import { gridSpec } from './machine';
 import { LISTS, menuPage } from './menus';
+import { hasStructure, layout, speak, tokenText } from './natural';
 import { parseFormat } from './prefs';
-import { CONSTANTS_LIST, CONVERSIONS_LIST } from './tables';
+import { CONSTANTS_LIST } from './tables';
 
 export const COLS = 96;
 export const ROWS = 31;
@@ -17,13 +18,6 @@ const LINE = 8;
 const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
 
 const superscript = (n) => [...String(n)].map((ch) => SUP[ch]).join('');
-export const tokenText = (token) => {
-  if (token in TOKEN_TEXT) return TOKEN_TEXT[token];
-  if (token.startsWith('Cst')) return CONSTANTS_LIST[Number(token.slice(3)) - 1].symbol;
-  if (token.startsWith('Cnv')) return CONVERSIONS_LIST[Number(token.slice(3)) - 1];
-  return token;
-};
-
 const glyph = (ch) => GLYPHS[ch] ?? GLYPHS['?'];
 const widthOf = (text) => [...text].reduce((w, ch) => w + glyph(ch).length + 1, 0);
 const smallWidth = (text) => [...text].reduce((w, ch) => w + (SMALL[ch] ?? SMALL[' ']).length + 1, 0) - 1;
@@ -134,6 +128,29 @@ class Screen {
     return overflow > 0;
   }
 
+  /**
+   * Saisie en écriture naturelle, dans les lignes y à y + h − 1. L'écran suit le curseur quand elle dépasse.
+   * Retourne true s'il en reste à droite.
+   */
+  natural(s, { y = 0, h = ROWS, cursor = true, compact = false } = {}) {
+    const box = layout(s.buf, compact);
+    const here = box.carets.find((c) => c.i === s.cur) ?? box.carets[0];
+    const height = box.up + box.down + 1;
+    const spill = Math.max(0, height - h);
+    const caretTop = box.up + here.y - here.up;
+    // En hauteur : on montre le haut, puis on descend juste assez pour voir la case du curseur.
+    const lift = cursor ? Math.min(spill, Math.max(0, caretTop + here.up + here.down + 1 - h)) : Math.floor(spill / 2);
+    const slide = cursor ? Math.max(0, Math.min(here.x - COLS + 8, box.w - COLS + 2)) : 0;
+    const axis = y + box.up - lift;
+    box.dots.forEach(([a, b]) => {
+      const row = axis + b;
+      if (row >= y && row < y + h) this.dot(a - slide + (cursor ? 1 : 0), row);
+    });
+    this.say(speak(s.buf), 0, y);
+    if (cursor) this.cursor = { x: here.x - slide, y: axis + here.y - here.up, w: 1, h: here.up + here.down + 1 };
+    return box.w - slide > COLS + 1;
+  }
+
   /** Ligne de saisie coupée en plusieurs lignes ; retourne le nombre de lignes nécessaires. */
   entry(s, { y = 0, rows = 3, cursor = true } = {}) {
     const lines = [[]];
@@ -204,6 +221,12 @@ const drawGrid = (d, s, { cols, rows, numbered, title, get, r, c }, bottom) => {
   if (left === 9) for (let i = 0; i < 3 && r0 + i < rows; i += 1) d.small(String(r0 + i + 1), 7 - smallWidth(String(r0 + i + 1)), 6 + i * 6);
   bottom();
   return { up: r > 0, down: r < rows - 1 };
+};
+
+/** Lignes occupées par le résultat, en bas de l'écran. */
+const resultHeight = ({ res, ...s }) => {
+  if (res.k === 'real' && ['exact', 'mixed'].includes(res.view) && pieces(s, res.v, res.view).some((p) => p.num !== undefined)) return 17;
+  return res.k === 'pair' || res.k === 'cplx' ? 15 : 7;
 };
 
 const drawResult = (d, s) => {
@@ -282,7 +305,8 @@ const drawSolutions = (d, s) => {
 };
 
 const drawBottomEntry = (d, s, value) => {
-  if (s.buf.length) d.entry(s, { y: 24, rows: 1 });
+  if (hasStructure(s.buf)) d.natural(s, { y: 8, h: 23 });
+  else if (s.buf.length) d.entry(s, { y: 24, rows: 1 });
   else if (value !== null) d.right(decimal(s, value, 'dec'), 24);
 };
 
@@ -343,12 +367,25 @@ const draw = (d, s) => {
   }
   if (scr.t === 'fx') {
     d.text(`${scr.which}(X)=`, 0, 0);
-    d.entry(s, { y: 8 });
+    if (hasStructure(s.buf)) d.natural(s, { y: 8, h: 23 });
+    else d.entry(s, { y: 8 });
     return {};
   }
   if (s.res?.k === 'mat' || s.res?.k === 'vec') {
     const { rows, r, c } = s.res;
     return drawGrid(d, s, { title: s.res.k === 'mat' ? 'MatAns' : 'VctAns', cols: rows[0].map(() => ''), rows: rows.length, get: (i, j) => rows[i][j], r, c }, () => d.right(decimal(s, rows[r][c], 'dec'), 24));
+  }
+  if (hasStructure(s.buf)) {
+    if (!s.res) d.natural(s);
+    else {
+      // Le résultat garde ses lignes ; la saisie passe en petits caractères si elle ne tient pas au-dessus.
+      const room = ROWS - 1 - resultHeight(s);
+      const box = layout(s.buf);
+      const more = d.natural(s, { h: room, cursor: false, compact: box.up + box.down + 1 > room });
+      drawResult(d, s);
+      return { up: s.hist.length > 1, right: more };
+    }
+    return {};
   }
   const lines = d.entry(s, { rows: s.res ? 1 : 4, cursor: !s.res });
   if (s.res) drawResult(d, s);
