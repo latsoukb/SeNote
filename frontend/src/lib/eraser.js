@@ -395,50 +395,69 @@ const scratchStroke = (stroke, scratchPts, zone) => {
   return pieces;
 };
 
-/** Rature d'un mot : au moins tant d'allers-retours et de croisements de l'encre. */
-const CROSS_OUT = { sweeps: 6, bend: 1.7, span: 0.5, crossings: 10, overshoot: 1.15 };
+/**
+ * Rature d'encre, réglée sur des tracés de tablette (scratch.real.json) : au moins 3
+ * allers-retours qui traversent l'encre au moins 8 fois. Ni régularité ni taille exigées :
+ * une vraie rature est souvent plus basse que le mot, et en 4 passages inégaux.
+ */
+const CROSS_OUT = { sweeps: 3, span: 0.35, crossings: 8 };
+
+/** Nombre d'allers, dans la direction où le tracé en compte le plus. */
+const countSweeps = (points) => {
+  let best = 0;
+  for (let degrees = 0; degrees < 180; degrees += 15) {
+    const cos = Math.cos((degrees * Math.PI) / 180);
+    const sin = Math.sin((degrees * Math.PI) / 180);
+    const u = points.map((p) => p.x * cos + p.y * sin);
+    const { size } = spanOf(u);
+    const turns = turningPoints(u, Math.max(4, size * 0.15));
+    const long = turns.slice(1).filter((t, i) => Math.abs(u[t] - u[turns[i]]) >= size * CROSS_OUT.span);
+    best = Math.max(best, long.length);
+  }
+  return best;
+};
 
 /**
- * Grande rature à main levée (en biais en avançant le long du mot, en boucles) : sa
- * forme seule se confond avec « mm ». C'est l'encre dessous qui tranche : la rature
- * la traverse de part en part et la dépasse, alors qu'on écrit à sa hauteur.
+ * L'encre tranche : sur du blanc rien ne peut s'effacer, et l'écriture ne repasse pas
+ * en aller-retour à travers ce qui est déjà écrit.
  */
 export const isCrossOut = (points, strokes) => {
-  if (!points || points.length < 8) return false;
+  if (!points || points.length < 4) return false;
   const zone = scratchZone(points);
-  if (zone.length < MIN_SCRIBBLE_SPAN) return false;
-  const size = Math.max(zone.length, zone.height);
-  const pts = resample(points, Math.max(1.5, size / 80));
-  const lengths = [0];
-  for (let i = 1; i < pts.length; i++) lengths.push(lengths[i - 1] + dist(pts[i - 1], pts[i]));
-  const rule = { sweeps: CROSS_OUT.sweeps, bend: CROSS_OUT.bend, span: CROSS_OUT.span, cover: 0, advance: Infinity };
-  if (![0, 30, 60, 90, 120, 150].some((a) => scratchesAlong(pts, lengths, a, rule))) return false;
-
-  // L'encre visée : celle dont le milieu est sous la rature.
+  if (zone.length < MIN_SCRIBBLE_SPAN || countSweeps(points) < CROSS_OUT.sweeps) return false;
+  // L'encre visée : celle dont le milieu est sous la rature (pas la queue d'un « j » voisin).
   const scratchPts = densify(points, 4);
   const xs = spanOf(points.map((p) => p.x));
   const ys = spanOf(points.map((p) => p.y));
-  let top = Infinity;
-  let bottom = -Infinity;
+  const inside = (v, s) => v >= s.min - SCRATCH_MARGIN && v <= s.min + s.size + SCRATCH_MARGIN;
   let crossed = 0;
   strokes.forEach((s) => {
     const raw = s.shape ? sampleShapePoints(s) : s.points || [];
     if (raw.length < 2) return;
     const x = spanOf(raw.map((p) => p.x));
     const y = spanOf(raw.map((p) => p.y));
-    const cx = x.min + x.size / 2;
-    const cy = y.min + y.size / 2;
-    if (cx < xs.min || cx > xs.min + xs.size || cy < ys.min || cy > ys.min + ys.size) return;
-    const hits = crossingsOf(densify(raw), scratchPts, zone).length;
-    if (!hits) return;
-    crossed += hits;
-    top = Math.min(top, y.min);
-    bottom = Math.max(bottom, y.min + y.size);
+    if (!inside(x.min + x.size / 2, xs) || !inside(y.min + y.size / 2, ys)) return;
+    crossed += crossingsOf(densify(raw), scratchPts, zone).length;
   });
-  if (crossed < CROSS_OUT.crossings) return false;
-  const inkHeight = bottom - top;
-  // Un trait à plat (ligne de réponse) n'est pas un mot ; une encre aussi haute, on écrit dessus.
-  return inkHeight >= ys.size * 0.3 && ys.size >= inkHeight * CROSS_OUT.overshoot;
+  return crossed >= CROSS_OUT.crossings;
+};
+
+/** Points et accents d'un mot effacé : ils partent avec lui, même hors de la rature. */
+const withoutOrphans = (kept, gone, zone) => {
+  if (!gone.length) return kept;
+  const all = gone.flatMap((s) => s.points || []);
+  const x = spanOf(all.map((p) => p.x));
+  const y = spanOf(all.map((p) => p.y));
+  return kept.filter((s) => {
+    const pts = s.points || [];
+    if (!pts.length || s.shape) return true;
+    const sx = spanOf(pts.map((p) => p.x));
+    const sy = spanOf(pts.map((p) => p.y));
+    if (Math.max(sx.size, sy.size) >= 8) return true;
+    const c = { x: sx.min + sx.size / 2, y: sy.min + sy.size / 2 };
+    // Pas le bas du mot : c'est là que tombent les points de la ligne du dessous.
+    return !(zone.inU(zone.u(c)) && c.x >= x.min && c.x <= x.min + x.size && c.y >= y.min && c.y <= y.min + y.size * 0.8);
+  });
 };
 
 /** Ce qui reste après un gribouillis. `changed` faux : il n'a rien rayé, c'est un dessin. */
@@ -446,12 +465,15 @@ export const scratchOut = (strokes, textBoxes, scribblePoints) => {
   const zone = scratchZone(scribblePoints);
   const scratchPts = densify(scribblePoints, 4);
   let changed = false;
-  const kept = [];
+  let kept = [];
+  const gone = [];
   strokes.forEach((s) => {
     const left = scratchStroke(s, scratchPts, zone);
     if (left.length !== 1 || left[0] !== s) changed = true;
+    if (!left.length && s.points) gone.push(s);
     kept.push(...left);
   });
+  kept = withoutOrphans(kept, gone, zone);
   const texts = textBoxes.filter((b) => {
     const center = {
       x: b.x + (b.width || Math.max(60, (b.text?.length || 0) * (b.size || 16) * 0.5)) / 2,

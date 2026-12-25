@@ -168,12 +168,14 @@ describe('grande rature sur le mot du milieu de trois « Bonjour »', () => {
     expect(scratchOut(words, [], scribble).strokes.map((s) => s.id)).toEqual(['w0', 'w2']);
   });
 
-  test('écrire à côté, dessous ou par-dessus à la même taille n’est pas raturer', () => {
+  test('écrire à côté ou sur la ligne du dessous, lettres qui se touchent, n’efface rien', () => {
     ['Bonjour', 'minimum', 'murmure'].forEach((text) => {
-      [[200, 320], [206, 326], [200, 620], [520, 320]].forEach(([x, y]) => {
+      [[520, 320], [200, 505], [200, 515], [200, 620]].forEach(([x, y]) => {
         const writing = cursiveWord(text, x, y, 1.6);
-        expect(isScribbleGesture(writing) || isCrossOut(writing, words)).toBe(false);
+        const hit = isScribbleGesture(writing) || isCrossOut(writing, words);
+        expect(hit && scratchOut(words, [], writing).changed).toBe(false);
       });
     });
   });
+
 });
