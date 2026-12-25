@@ -1,12 +1,8 @@
-import { boundsOfStrokes, cleanTranscription, isUnreadable, strokesInRect, textBoxForTranscription } from './handwriting';
+import { boundsOfStrokes, cleanTranscription, isUnreadable, textBoxForTranscription } from './handwriting';
 
 const stroke = (id, x, y, extra = {}) => ({ id, type: 'pen', thickness: 2, points: [{ x, y }, { x: x + 20, y: y + 10 }], ...extra });
 
 describe('écriture → texte', () => {
-  test('le cadre prend l’écriture dont le centre est dedans, pas les formes ni le surligneur', () => {
-    const strokes = [stroke('a', 110, 110), stroke('b', 400, 400), stroke('c', 115, 120, { type: 'highlighter' }), stroke('d', 120, 120, { shape: { type: 'circle', cx: 120, cy: 120, r: 5, rx: 5, ry: 5 } })];
-    expect(strokesInRect(strokes, { x: 100, y: 100, w: 100, h: 100 }).map((s) => s.id)).toEqual(['a']);
-  });
   test('étendue des traits', () => {
     const b = boundsOfStrokes([stroke('a', 10, 10), stroke('b', 100, 50)]);
     expect(b.x).toBeLessThan(11);

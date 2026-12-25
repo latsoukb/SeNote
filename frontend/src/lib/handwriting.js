@@ -5,8 +5,8 @@ import { sendToSenia } from './senia';
 import { QuotaError, SeniaServiceError, ByokError } from './senia/publicProvider';
 
 /**
- * Écriture manuscrite → texte (Notes+). Le cadre choisi est dessiné en image (encre noire sur blanc) et
- * lu par SeNia (compte connecté : quota de SeNia, ou clé personnelle). Rien n'est modifié avant que
+ * Écriture manuscrite → texte (Notes+). Les traits choisis au lasso sont dessinés en image (encre noire sur blanc) et
+ * lus par SeNia (compte connecté : quota de SeNia, ou clé personnelle). Rien n'est modifié avant que
  * l'utilisateur ait relu et accepté le texte.
  */
 export class HandwritingError extends Error {}
@@ -16,17 +16,6 @@ const PROMPT =
   'Réponds uniquement avec le texte recopié : aucun commentaire, aucune phrase d’introduction, aucun guillemet, ' +
   'aucune mise en forme Markdown. Garde les retours à la ligne. ' +
   'Si rien n’est lisible, réponds exactement : [illisible]';
-
-/** Traits d'écriture dont le centre est dans le cadre (les surligneurs et les formes nettes sont laissés). */
-export const strokesInRect = (strokes, rect) =>
-  (strokes || []).filter((s) => {
-    if (s.type === 'highlighter' || s.shape) return false;
-    const b = getStrokeBounds(s);
-    if (!b) return false;
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2;
-    return cx >= rect.x && cx <= rect.x + rect.w && cy >= rect.y && cy <= rect.y + rect.h;
-  });
 
 export const boundsOfStrokes = (strokes) => {
   let minX = Infinity;

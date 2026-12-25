@@ -1,4 +1,4 @@
-import React, { useRef, useLayoutEffect, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useLayoutEffect, useState, useCallback, useEffect, useContext } from 'react';
 import { makeId } from '../lib/id';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { getPageBackground, getPaperZoomStyle } from '../lib/pageTemplates';
@@ -22,7 +22,19 @@ import {
   scratchOut,
 } from '../lib/eraser';
 import { recognizeShape } from '../lib/shapeRecognizer';
-import { emitRegion } from '../lib/regionBus';
+import {
+  lassoSelect,
+  selectionCount,
+  selectionBounds,
+  clampMove,
+  moveSelection,
+  deleteSelection,
+  recolorSelection,
+  copySelection,
+  writingStrokes,
+} from '../lib/lasso';
+import LassoSelection, { LassoContext } from './LassoSelection';
+import { toast } from 'sonner';
 import { useSettings } from '../context/SettingsContext';
 import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
@@ -105,8 +117,14 @@ const PageSheet = ({
   const [editingTextId, setEditingTextId] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [selectedObjectId, setSelectedObjectId] = useState(null);
-  const [region, setRegion] = useState(null); // cadre « écriture → texte », en unités de page
-  const regionStartRef = useRef(null);
+  // Lasso : contour en cours, ce qu'il a attrapé, et le glissement de la sélection.
+  const [selection, setSelection] = useState(null);
+  const [dragBy, setDragBy] = useState(null);
+  const lassoRef = useRef(null);
+  const lassoPathRef = useRef(null);
+  const outsideTapRef = useRef(null);
+  const cancelDragRef = useRef(null);
+  const { onTranscribe } = useContext(LassoContext);
   const [dragFrame, setDragFrame] = useState(0);
   const eraserPathRef = useRef([]);
   const strokesRef = useRef(page.strokes || []);
@@ -170,6 +188,8 @@ const PageSheet = ({
       if (!l || s.id !== l.id) return true;
       if ((s.points?.length ?? 0) !== (l.points?.length ?? 0)) return true;
       if (s.shape?.type !== l.shape?.type) return true;
+      // Déplacé ou recoloré au lasso (ici ou par un autre appareil).
+      if (s.color !== l.color || s.points?.[0]?.x !== l.points?.[0]?.x || s.points?.[0]?.y !== l.points?.[0]?.y) return true;
       return false;
     });
   };
@@ -298,6 +318,8 @@ const PageSheet = ({
     // ni pincement ni déplacement de la page.
     const onInstrument = (t) => Boolean(t.target?.closest?.('[data-instrument]'));
     const onTouchStart = (e) => {
+      // Un doigt sur la sélection la déplace : la page ne bouge pas avec.
+      if (e.touches.length === 1 && e.target?.closest?.('[data-lasso-box]')) return;
       if (instrumentTouchRef.current || [...e.touches].some(onInstrument)) {
         instrumentTouchRef.current = true;
         return;
@@ -667,9 +689,10 @@ const PageSheet = ({
 
   const cancelActiveDraw = (e) => {
     clearHold();
-    if (regionStartRef.current) {
-      regionStartRef.current = null;
-      setRegion(null);
+    cancelDragRef.current?.();
+    if (lassoRef.current) {
+      lassoRef.current = null;
+      lassoPathRef.current?.setAttribute('d', '');
     }
     if (isPanningRef.current) {
       setIsPanning(false);
@@ -718,8 +741,17 @@ const PageSheet = ({
     s.points = arcPoints(s.shape);
   };
 
+  useEffect(() => {
+    setSelection(null);
+    setDragBy(null);
+  }, [tool, page.id, isActive]);
+
   const startDraw = (e) => {
     if (isPalmTouch(e)) return;
+    // Un doigt qui ne dessine pas fait défiler ; s'il ne fait que toucher à côté, il désélectionne.
+    if (tool === 'lasso' && selection && e.pointerType === 'touch' && !isPenSessionActive()) {
+      outsideTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    }
     if (isGestureBlockingDraw(e)) return;
 
     // Zoomé : doigt = pan/pinch uniquement (évite trait avant touchstart)
@@ -780,9 +812,10 @@ const PageSheet = ({
 
     const pos = getPos(e);
 
-    if (tool === 'convert') {
-      regionStartRef.current = { x: pos.x, y: pos.y };
-      setRegion({ x: pos.x, y: pos.y, w: 0, h: 0 });
+    if (tool === 'lasso') {
+      outsideTapRef.current = null;
+      setSelection(null);
+      lassoRef.current = [{ x: pos.x, y: pos.y }];
       setDrawing(true);
       return;
     }
@@ -864,9 +897,11 @@ const PageSheet = ({
     e.preventDefault();
     const pos = getPos(e);
 
-    if (tool === 'convert' && regionStartRef.current) {
-      const s = regionStartRef.current;
-      setRegion({ x: Math.min(s.x, pos.x), y: Math.min(s.y, pos.y), w: Math.abs(pos.x - s.x), h: Math.abs(pos.y - s.y) });
+    if (tool === 'lasso') {
+      const pts = lassoRef.current;
+      if (!pts) return;
+      pts.push({ x: pos.x, y: pos.y });
+      lassoPathRef.current?.setAttribute('d', `M${pts.map((p) => `${p.x} ${p.y}`).join('L')}`);
       return;
     }
 
@@ -989,6 +1024,11 @@ const PageSheet = ({
 
   const endDraw = (e) => {
     clearHold();
+    const tap = outsideTapRef.current;
+    if (tap && e?.pointerId === tap.id) {
+      outsideTapRef.current = null;
+      if (e.type !== 'pointercancel' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 6) setSelection(null);
+    }
     if (tool === 'text' && textTapRef.current) {
       const tap = textTapRef.current;
       textTapRef.current = null;
@@ -1026,11 +1066,17 @@ const PageSheet = ({
     setPenActive(false, type);
     const base = page.strokes !== startPropRef.current ? page.strokes || [] : strokesRef.current;
 
-    if (tool === 'convert') {
-      const r = region;
-      regionStartRef.current = null;
-      setRegion(null);
-      if (r && r.w > 24 && r.h > 16) emitRegion(page.id, r);
+    if (tool === 'lasso') {
+      const pts = lassoRef.current || [];
+      lassoRef.current = null;
+      lassoPathRef.current?.setAttribute('d', '');
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      // Un simple appui ne sélectionne rien : il a déjà désélectionné.
+      if (e?.type === 'pointercancel' || pts.length < 3 || Math.max(...xs) - Math.min(...xs) + (Math.max(...ys) - Math.min(...ys)) < 24) return;
+      const found = lassoSelect({ ...page, strokes: base }, pts);
+      if (selectionCount(found)) setSelection(found);
+      else toast('Rien dans le lasso', { description: 'Entoure des traits, du texte ou une image.', id: 'lasso-none' });
       return;
     }
 
@@ -1157,6 +1203,20 @@ const PageSheet = ({
     setEraserRing({ x: pos.x, y: pos.y, r: radius });
   };
 
+  /* ── Sélection au lasso ── */
+  const selectionPage = { strokes: strokesRef.current || [], textBoxes: page.textBoxes || [], images: page.images || [] };
+  const bounds = tool === 'lasso' ? selectionBounds(selectionPage, selection) : null;
+  const move = bounds && dragBy ? clampMove(bounds, dragBy.dx, dragBy.dy) : null;
+  const moved = move ? moveSelection(selectionPage, selection, move.dx, move.dy) : null;
+
+  const applyPatch = (patch) => {
+    if (!Object.keys(patch).length) return;
+    pushUndo(cloneUndoSnapshot());
+    if (patch.strokes) strokesRef.current = patch.strokes;
+    onChange(patch);
+    bumpInk();
+  };
+
   const bg = getPageBackground(page);
   const bgSrc = usePageImageSrc(bg.type === 'image' ? bg.src : null);
   const cursorClass =
@@ -1166,9 +1226,9 @@ const PageSheet = ({
         ? 'canvas-text'
         : tool === 'view' || tool === 'select'
           ? ''
-          : tool === 'convert'
+          : tool === 'lasso'
             ? 'cursor-crosshair'
-          : 'canvas-pen';
+            : 'canvas-pen';
 
   // Sous 100 %, c'est la vue parente qui rapetisse la page : ici, la page la remplit.
   const effectiveZoom = isActive ? Math.max(1, writeZoom) : 1;
@@ -1183,7 +1243,7 @@ const PageSheet = ({
   const panX = isActive && effectiveZoom > 1 ? writePan.x : 0;
   const panY = isActive && effectiveZoom > 1 ? writePan.y : 0;
   void inkVersion;
-  const inkStrokes = erasePreview?.strokes ?? strokesRef.current ?? [];
+  const inkStrokes = moved?.strokes ?? erasePreview?.strokes ?? strokesRef.current ?? [];
   const isZoomedForPan = isActive && writeZoom > 1.01;
   // Zoomé : pan au doigt en JS + passage auto à la page suivante au bord
   const pageTouchAction =
@@ -1210,7 +1270,7 @@ const PageSheet = ({
           style={paperZoomStyle}
         />
       )}
-      <PageUnderlay page={page} scale={visualScale} />
+      <PageUnderlay page={moved?.images ? { ...page, images: moved.images } : page} scale={visualScale} />
       <InkSvgLayer
         strokes={inkStrokes}
         livePathRef={livePathRef}
@@ -1242,11 +1302,49 @@ const PageSheet = ({
         onCommitStroke={commitInstrumentStroke}
         onMergeLockedArcs={mergeLockedArcs}
       />
-      {region ? (
-        <div
+      {tool === 'lasso' ? (
+        <svg
+          viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}
+          className="pointer-events-none absolute inset-0 h-full w-full text-brand-600"
+          style={{ zIndex: 30 }}
           aria-hidden="true"
-          className="pointer-events-none absolute rounded-md border-2 border-dashed border-brand-600 bg-brand-500/10"
-          style={{ left: region.x * visualScale, top: region.y * visualScale, width: region.w * visualScale, height: region.h * visualScale, zIndex: 30 }}
+        >
+          <path ref={lassoPathRef} fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeWidth="2" strokeDasharray="7 6" strokeLinejoin="round" />
+        </svg>
+      ) : null}
+      {bounds ? (
+        <LassoSelection
+          bounds={move ? { ...bounds, x: bounds.x + move.dx, y: bounds.y + move.dy } : bounds}
+          scale={visualScale}
+          colorable={selection.strokes.length + selection.texts.length > 0}
+          cancelRef={cancelDragRef}
+          onDragStart={(pointerType) => {
+            onRequestActivate?.();
+            setPenActive(true, pointerType);
+          }}
+          onDrag={setDragBy}
+          onDrop={(by, pointerType) => {
+            setDragBy(null);
+            setPenActive(false, pointerType);
+            if (!by) return;
+            const d = clampMove(bounds, by.dx, by.dy);
+            if (d.dx || d.dy) applyPatch(moveSelection(selectionPage, selection, d.dx, d.dy));
+          }}
+          onCopy={() => {
+            const copy = copySelection(selectionPage, selection);
+            applyPatch(copy.patch);
+            setSelection(copy.selection);
+          }}
+          onDelete={() => {
+            applyPatch(deleteSelection(selectionPage, selection));
+            setSelection(null);
+          }}
+          onColor={(c) => applyPatch(recolorSelection(selectionPage, selection, c))}
+          onTranscribe={
+            onTranscribe && writingStrokes(selectionPage, selection).length
+              ? () => onTranscribe(page.id, writingStrokes(selectionPage, selection))
+              : undefined
+          }
         />
       ) : null}
       <PageObjectsOverlay
@@ -1269,7 +1367,7 @@ const PageSheet = ({
           zIndex: 20,
         }}
       >
-        {(displayTextBoxes || []).map((t) => (
+        {(moved?.textBoxes ?? displayTextBoxes ?? []).map((t) => (
           <TextBox
             key={t.id}
             box={{ ...t, scale: visualScale, zoom: 1 }}

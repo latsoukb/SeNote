@@ -73,7 +73,8 @@ const TextBox = ({
 
   return (
     <div
-      className="absolute pointer-events-auto"
+      // Au lasso, un contour peut partir d'un texte : la page reçoit le geste.
+      className={`absolute ${tool === 'lasso' ? 'pointer-events-none' : 'pointer-events-auto'}`}
       style={{
         left: box.x,
         top: box.y,

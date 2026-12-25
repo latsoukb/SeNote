@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import { motion } from 'framer-motion';
-import { Eraser, Highlighter, MousePointer2, Pen, Plus, ScanText, Type } from 'lucide-react';
+import { Eraser, Highlighter, Lasso, MousePointer2, Pen, Plus, Type } from 'lucide-react';
 import { instrumentIcon } from './ui/app-icons';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
@@ -445,12 +445,10 @@ const Toolbar = ({
           )
         )}
         {onInsert ? (
-          <>
-            <IconButton icon={MousePointer2} size="tool" label="Objets : déplacer, redimensionner" active={tool === 'select'} onClick={() => setTool('select')} />
-            <IconButton icon={ScanText} size="tool" label="Écriture en texte : entoure ce que tu as écrit" active={tool === 'convert'} onClick={() => setTool('convert')} />
-            <IconButton icon={Plus} size="tool" label="Insérer : image, sticker, cache, marge" onClick={onInsert} />
-          </>
+          <IconButton icon={MousePointer2} size="tool" label="Objets : déplacer, redimensionner" active={tool === 'select'} onClick={() => setTool('select')} />
         ) : null}
+        <IconButton icon={Lasso} size="tool" label="Lasso : entoure pour déplacer, copier, colorer" active={tool === 'lasso'} onClick={() => setTool('lasso')} />
+        {onInsert ? <IconButton icon={Plus} size="tool" label="Insérer : image, sticker, cache, marge" onClick={onInsert} /> : null}
         <Menu>
           <MenuTrigger asChild>
             <IconButton icon={instrumentIcon(chosenInstrument)} size="tool" label="Instruments de géométrie" active={instrumentsActive} />

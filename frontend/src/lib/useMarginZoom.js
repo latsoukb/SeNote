@@ -72,7 +72,7 @@ export const useDoubleTap = (ref, { onDoubleTap, fingerOnPage = true }) => {
     let lastTap = null;
 
     const ignored = (t) =>
-      Boolean(t?.closest?.('[data-instrument], button, input, textarea, select, [contenteditable="true"]')) ||
+      Boolean(t?.closest?.('[data-instrument], [data-lasso-box], button, input, textarea, select, [contenteditable="true"]')) ||
       (!live.current.fingerOnPage && onPage(t));
 
     const onDown = (e) => {

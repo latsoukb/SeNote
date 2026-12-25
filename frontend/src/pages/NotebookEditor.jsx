@@ -23,8 +23,9 @@ import { prepareImageFile, ImageFileError } from '../lib/imageFile';
 import { stickerToPngDataUrl } from '../lib/stickers';
 import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
 import HandwritingSheet from '../components/editor/HandwritingSheet';
-import { onRegion } from '../lib/regionBus';
-import { HandwritingError, boundsOfStrokes, renderStrokesImage, strokesInRect, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
+import { LassoContext } from '../components/LassoSelection';
+import { SENIA_MODE } from '../lib/senia';
+import { HandwritingError, boundsOfStrokes, renderStrokesImage, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
@@ -98,23 +99,6 @@ const NotebookEditor = () => {
   const [insertOpen, setInsertOpen] = useState(false);
   const [hw, setHw] = useState(null); // écriture → texte : { status, preview, text, message, pageId, ids, bounds, retry }
   const hwAbort = useRef(null);
-  const pagesRef = useRef([]);
-  useEffect(() => {
-    if (!isPublicEdition()) return undefined;
-    return onRegion((pageId, rect) => {
-      const page = pagesRef.current.find((p) => p.id === pageId);
-      if (!page) return;
-      const found = strokesInRect(page.strokes, rect);
-      if (!found.length) {
-        toast('Aucune écriture dans ce cadre', { description: 'Entoure les mots à convertir.', id: 'hw-none' });
-        return;
-      }
-      const img = renderStrokesImage(found);
-      if (!img) return;
-      runTranscription({ pageId, ids: found.map((s) => s.id), bounds: boundsOfStrokes(found), dataUrl: img.dataUrl, preview: img.dataUrl });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   useEffect(() => () => hwAbort.current?.abort(), []);
   const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
@@ -514,8 +498,15 @@ const NotebookEditor = () => {
     setTool('select');
   }
 
-  /* ── Écriture → texte ── */
-  pagesRef.current = pages;
+  /* ── Écriture → texte (depuis la sélection au lasso) ── */
+  const transcribeSelection = (pageId, strokes) => {
+    if (deny()) return;
+    const img = renderStrokesImage(strokes);
+    if (!img) return;
+    runTranscription({ pageId, ids: strokes.map((s) => s.id), bounds: boundsOfStrokes(strokes), dataUrl: img.dataUrl, preview: img.dataUrl });
+  };
+  // Seulement avec le vrai SeNia (l'édition école n'a qu'une démonstration), et jamais en épreuve.
+  const lassoActions = { onTranscribe: SENIA_MODE === 'live' && seniaEnabled ? transcribeSelection : null };
   async function runTranscription(job) {
     hwAbort.current?.abort();
     const ctl = new AbortController();
@@ -760,6 +751,7 @@ const NotebookEditor = () => {
           onDelete={handleDeletePage}
         />
 
+        <LassoContext.Provider value={lassoActions}>
         <Workspace topInset={barsHeight}>
         <div ref={viewAreaRef} className="relative flex-1 flex flex-col min-w-0 min-h-0">
           {tabletView ? (
@@ -826,6 +818,7 @@ const NotebookEditor = () => {
           <PomodoroPill notebookId={id} top={barsHeight} hidden={Boolean(exam)} />
         </div>
         </Workspace>
+        </LassoContext.Provider>
       </div>
 
       <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} />
