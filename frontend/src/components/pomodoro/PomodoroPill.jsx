@@ -26,7 +26,26 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const card = useRef(null);
+  const layer = useRef(null);
   const now = useNow(session?.status === 'running');
+
+  // Le stylet traverse la pastille : il écrit sous elle, jamais contre elle.
+  // Dès qu'un stylet survole ou touche l'écran, la couche devient transparente aux pointeurs ;
+  // un doigt la rend de nouveau cliquable.
+  useEffect(() => {
+    const penMode = (e) => {
+      const el = layer.current;
+      if (!el) return;
+      if (e.pointerType === 'pen') el.setAttribute('data-pen-through', '');
+      else if (e.pointerType === 'touch' || e.pointerType === 'mouse') el.removeAttribute('data-pen-through');
+    };
+    document.addEventListener('pointermove', penMode, true);
+    document.addEventListener('pointerdown', penMode, true);
+    return () => {
+      document.removeEventListener('pointermove', penMode, true);
+      document.removeEventListener('pointerdown', penMode, true);
+    };
+  }, []);
 
   // La session suit le cahier affiché.
   const sessionId = session?.id;
@@ -59,12 +78,13 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
 
   return (
     <>
-      {session && !sheet ? (
+      {!sheet ? (
         // Pastille et carte dans la même case : pendant le fondu, l'une ne pousse pas l'autre.
         // (Pas de mode popLayout : il remplace la `ref` qui distingue la carte du reste de l'écran.)
-        <div className="pointer-events-none absolute right-3 z-30 grid items-start justify-items-end [&>*]:col-start-1 [&>*]:row-start-1" style={{ top: top + 10 }}>
+        // Sans session, une pastille « Pomodoro » permet d'en lancer une depuis le cahier.
+        <div ref={layer} className="pointer-events-none absolute right-3 z-30 grid items-start justify-items-end [&>*]:col-start-1 [&>*]:row-start-1" style={{ top: top + 10 }}>
           <AnimatePresence initial={false}>
-            {open ? (
+            {open && session ? (
               <motion.div
                 key="card"
                 ref={card}
@@ -99,7 +119,7 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
                   Historique et réglages
                 </ActionButton>
               </motion.div>
-            ) : (
+            ) : session ? (
               <motion.button
                 key="pill"
                 type="button"
@@ -118,6 +138,22 @@ const PomodoroPill = ({ notebookId, top = 0, hidden = false }) => {
                   className={session.phase === 'focus' ? 'text-brand-600 dark:text-brand-400' : 'text-emerald-600 dark:text-emerald-400'}
                 />
                 <span className={cn('type-callout font-semibold tabular-nums', status && 'text-ui-label-2')}>{clock}</span>
+              </motion.button>
+            ) : (
+              <motion.button
+                key="idle"
+                type="button"
+                {...MORPH}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => setSheet(true)}
+                aria-label="Ouvrir le Pomodoro"
+                title="Pomodoro"
+                className={cn(
+                  'material-panel pointer-events-auto flex h-11 w-11 origin-top-right select-none items-center justify-center rounded-full text-ui-label outline-none',
+                  'focus-visible:ring-2 focus-visible:ring-brand-500'
+                )}
+              >
+                <Timer size={18} aria-hidden="true" className="text-ui-label-2" />
               </motion.button>
             )}
           </AnimatePresence>

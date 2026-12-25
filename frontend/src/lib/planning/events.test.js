@@ -108,3 +108,25 @@ describe('agendaTopMinute', () => {
     expect(agendaTopMinute([], 10, VISIBLE)).toBe(0);
   });
 });
+
+describe('agendaTopMinute, matin / midi / soir', () => {
+  const ev = (start, end) => ({ start, end });
+  const VISIBLE = 8 * 60;
+  const shows = (top, min) => min >= top && min <= top + VISIBLE;
+
+  it('matin : la grille s’ouvre avant 8 h sans afficher de minutes négatives', () => {
+    const top = agendaTopMinute([ev('08:00', '09:00')], 7 * 60 + 5, VISIBLE);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(shows(top, 7 * 60 + 5)).toBe(true);
+  });
+
+  it('midi : l’événement en cours reste entier dans la vue', () => {
+    const top = agendaTopMinute([ev('12:00', '13:30')], 12 * 60 + 20, VISIBLE);
+    expect(shows(top, 12 * 60) && shows(top, 13 * 60 + 30)).toBe(true);
+  });
+
+  it('soir : le prochain cours du soir est visible sans descendre à la main', () => {
+    const top = agendaTopMinute([ev('18:00', '19:00')], 17 * 60 + 40, VISIBLE);
+    expect(shows(top, 17 * 60 + 40) && shows(top, 18 * 60)).toBe(true);
+  });
+});

@@ -262,3 +262,9 @@ html:not(.dark) .pages-panel {
 html[data-transparency="off"]:not(.dark) .pages-panel {
     background-color: hsl(240 6% 93%);
 }
+
+/* Pastille Pomodoro : le stylet traverse la couche (il écrit dessous). Voir PomodoroPill. */
+[data-pen-through],
+[data-pen-through] * {
+  pointer-events: none !important;
+}
