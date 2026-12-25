@@ -37,7 +37,7 @@ _À éviter_ : Archives, éléments supprimés
 ### Bibliothèque
 
 **Bibliothèque** :
-L'espace où l'élève parcourt, par matière et par niveau, des documents prêts à l'emploi, et les télécharge dans ses cahiers pour les annoter. Elle contient des fascicules, des livres, des devoirs, des annales et des documents.
+L'espace où l'élève parcourt des documents par **niveau** (CFEE, Collège, BFEM, Lycée, Bac, Université), puis matière, puis année : sujets, corrigés, cours, fascicules, articles. Il les ouvre, les télécharge, les met dans un cahier ou passe un sujet en examen. À l'université : filière, puis cycle (Licence, Master, Recherche), puis matière. Seuls les documents d'une source officielle, sous licence libre ou autorisés par écrit y sont hébergés.
 _À éviter_ : Ressources, CDI, médiathèque ; ne désigne plus l'écran des cahiers (voir Mes cahiers)
 
 **Fascicule** :

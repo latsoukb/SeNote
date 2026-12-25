@@ -1,19 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  BookMarked,
-  BookOpen,
   BookPlus,
   Check,
   ChevronDown,
-  ClipboardList,
-  FileText,
   Columns2,
+  Download,
   FolderInput,
-  GraduationCap,
   RefreshCw,
+  Search,
+  Timer,
+  Flag,
+  Upload,
   WifiOff,
 } from 'lucide-react';
 import { LibraryIcon } from '../ui/app-icons';
@@ -24,72 +24,31 @@ import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import { useSplit } from '../../context/SplitContext';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import { useSenia } from '../../context/SeniaContext';
-import { LEVELS, levelInfo } from '../../lib/senia/storage';
-import {
-  coverForColor,
-  DOC_TYPES,
-  folderForSubject,
-  formatSize,
-  licenceLabel,
-  typeLabel,
-  useCatalogue,
-} from '../../lib/bibliotheque/catalogue';
+import { levelInfo } from '../../lib/senia/storage';
+import { coverForColor, folderForSubject, formatSize, licenceLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
+import { filterDocs, genreLabel, groupDocs, rangLabel, RANGS, rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
+import { removeFile, saveToDevice, storedIds } from '../../lib/bibliotheque/files';
+import { report, useShared, withdraw } from '../../lib/bibliotheque/shared';
+import PublishSheet from './PublishSheet';
+import DocumentRow from './DocumentRow';
+import PdfViewer from './PdfViewer';
 import { downloadDocumentPages, originOf } from '../../lib/bibliotheque/download';
 import { SOURCE_DROPPED_MESSAGE } from '../../lib/pdfImport';
 import { flattenPages, getNotebookSections } from '../../lib/notebookSections';
 import { formatRelativeDate } from '../library/LibraryCards';
 import { coverColor, NotebookCover } from '../library/Covers';
-import { LevelPicker } from '../senia/SeniaConversation';
 import ActionButton from '../ui/action-button';
-import BookCard from './BookCard';
-import { isPublicEdition } from '../../lib/edition';
 import BottomSheet from '../ui/bottom-sheet';
 import EmptyState from '../ui/empty-state';
 import Icon from '../ui/icon';
-import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 import { userMessage } from '../../lib/userMessage';
-
-const TYPE_ICONS = {
-  fascicule: BookOpen,
-  livre: BookMarked,
-  devoir: ClipboardList,
-  annale: GraduationCap,
-  document: FileText,
-};
-
-const levelLabel = (id) => levelInfo(id)?.label || id;
 
 const chipClass = (selected) =>
   cn(
-    'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-    selected ? 'bg-ui-label text-ui-canvas' : 'bg-ui-fill/15 text-ui-label active:bg-ui-fill/25'
+    'flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+    selected ? 'bg-ui-label text-ui-canvas' : 'bg-ui-fill/15 text-ui-label active:bg-ui-fill/30'
   );
-
-/** Carte d'un document : bandeau à la couleur de la matière, type, titre, infos. */
-const DocumentCard = ({ doc, matiere, onOpen }) => (
-  <button
-    type="button"
-    onClick={onOpen}
-    className="group flex min-h-[9.5rem] flex-col overflow-hidden rounded-2xl bg-ui-surface text-left shadow-[0_0_0_0.5px_hsl(var(--ui-separator)),0_1px_3px_rgb(0_0_0/0.06)] outline-none transition-transform active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-brand-500"
-  >
-    <span className="flex items-center gap-2 px-4 py-2.5 text-white" style={{ background: matiere?.couleur || '#64748b' }}>
-      <Icon icon={TYPE_ICONS[doc.type] || FileText} size="menu" />
-      <span className="type-caption font-semibold uppercase tracking-wide">{typeLabel(doc.type)}</span>
-      {doc.exemple ? (
-        <span className="ml-auto rounded-full bg-white/25 px-2 type-caption font-semibold">Exemple</span>
-      ) : null}
-    </span>
-    <span className="flex flex-1 flex-col px-4 py-3">
-      <span className="line-clamp-2 type-headline text-ui-label">{doc.titre}</span>
-      <span className="mt-1 type-footnote text-ui-label-2">
-        {matiere?.libelle} · {doc.niveaux.map(levelLabel).join(', ')}
-      </span>
-      <span className="mt-auto pt-2 type-caption text-ui-label-2">
-        {doc.pages} page{doc.pages > 1 ? 's' : ''} · {formatSize(doc.taille)} · {doc.source}
-      </span>
-    </span>
-  </button>
-);
 
 const InfoRow = ({ label, children }) => (
   <div className="flex gap-4 border-b border-ui-separator/60 py-2.5 last:border-b-0">
@@ -210,7 +169,54 @@ const PositionPicker = ({ doc, pages, where, onWhere, afterPageId, onAfterPage, 
 };
 
 /** Fiche d'un document et téléchargement dans les cahiers (décision 6). */
-const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
+/** Document publié par un utilisateur : signaler, ou retirer le sien. */
+const Moderation = ({ doc, onChanged }) => {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('');
+  const run = async (action, done) => {
+    try {
+      await action();
+      toast.success(done);
+      setAsking(false);
+      onChanged();
+    } catch (e) {
+      toast.error(userMessage(e));
+    }
+  };
+  if (doc.mine) {
+    return (
+      <div className="mb-4">
+        <ActionButton onClick={() => run(() => withdraw(doc.submissionId), 'Document retiré de la Bibliothèque')}>Retirer ma publication</ActionButton>
+      </div>
+    );
+  }
+  return asking ? (
+    <form
+      className="mb-4 flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => report(doc.submissionId, reason.trim()), 'Signalement envoyé');
+      }}
+    >
+      <input
+        autoFocus
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={500}
+        aria-label="Raison du signalement"
+        placeholder="Qu’est-ce qui ne va pas ?"
+        className="h-11 min-w-0 flex-1 rounded-xl bg-ui-fill/15 px-3 type-body outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+      />
+      <ActionButton type="submit" variant="primary" disabled={!reason.trim()}>Envoyer</ActionButton>
+    </form>
+  ) : (
+    <div className="mb-4">
+      <ActionButton variant="plain" icon={Flag} onClick={() => setAsking(true)}>Signaler</ActionButton>
+    </div>
+  );
+};
+
+const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead, answerKey, onOpenDoc, onChanged }) => {
   const navigate = useNavigate();
   const { notebooks, folders, importPdfNotebook, updateNotebookMeta, insertPdfSection, canCreateNotebook, isNotebookLocked } = useNotes();
   const { openPremium } = useEntitlement();
@@ -224,6 +230,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   const [afterPageId, setAfterPageId] = useState(null);
   // Un seul téléchargement à la fois : deux appuis rapprochés ne doivent pas créer deux cahiers.
   const runningRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const reducedMotion = useReducedMotion();
   const listRef = useRef(null); // titre + liste des cahiers
   const positionRef = useRef(null); // choix de la place
@@ -353,7 +360,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       open={open}
       onOpenChange={(v) => !busy && onOpenChange(v)}
       title={doc.titre}
-      description={`${typeLabel(doc.type)} · ${matiere?.libelle || ''}`}
+      description={`${genreLabel(doc.genre)} · ${matiere?.libelle || ''}`}
       footer={
         busy ? (
           <div className="flex w-full items-center gap-3" role="status" aria-live="polite">
@@ -373,11 +380,52 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
       }
     >
       {doc.description ? <p className="mb-4 type-body text-ui-label">{doc.description}</p> : null}
+      <div className="mb-4 flex flex-wrap gap-2">
+        <ActionButton variant="primary" onClick={onRead}>Ouvrir</ActionButton>
+        <ActionButton
+          icon={Download}
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              const where = await saveToDevice(doc);
+              onKept();
+              toast.success('Document téléchargé', { description: `Copie dans ${where}` });
+            } catch (e) {
+              toast.error('Téléchargement impossible', { description: userMessage(e) });
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? 'Téléchargement…' : 'Télécharger'}
+        </ActionButton>
+        {doc.genre === 'sujet' && !doc.submissionId ? (
+          <ActionButton icon={Timer} onClick={() => navigate(`/?view=examens&sujet=${encodeURIComponent(doc.id)}`)}>Passer en examen</ActionButton>
+        ) : null}
+        {answerKey ? <ActionButton onClick={() => onOpenDoc(answerKey.id)}>Voir le corrigé</ActionButton> : null}
+      </div>
+      {doc.submissionId ? <Moderation doc={doc} onChanged={onChanged} /> : null}
+      {kept ? (
+        <p className="mb-4 flex items-center justify-between gap-2 type-footnote text-ui-label-2">
+          Disponible hors ligne sur cet appareil.
+          <ActionButton
+            variant="plain"
+            onClick={async () => {
+              await removeFile(doc.id);
+              onKept();
+            }}
+          >
+            Retirer de l’appareil
+          </ActionButton>
+        </p>
+      ) : null}
       <dl className="mb-6 rounded-2xl bg-ui-surface px-4 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
-        <InfoRow label="Niveaux">{doc.niveaux.map(levelLabel).join(', ')}{doc.series?.length ? ` (${doc.series.join(', ')})` : ''}</InfoRow>
-        <InfoRow label="Pages">
-          {doc.pages} · {formatSize(doc.taille)}
-        </InfoRow>
+        <InfoRow label="Niveau">{rangLabel(rankOf(doc))}{doc.niveaux?.length ? ` (${doc.niveaux.map((n) => levelInfo(n)?.label || n).join(', ')})` : ''}{doc.serie ? ` · série ${doc.serie}` : ''}</InfoRow>
+        <InfoRow label="Matière">{matiere?.libelle}</InfoRow>
+        <InfoRow label="Année">{doc.annee || 'Non précisée'}</InfoRow>
+        <InfoRow label="Nature">{genreLabel(doc.genre)}</InfoRow>
+        <InfoRow label="Fichier">{doc.pages ? `${doc.pages} page${doc.pages > 1 ? 's' : ''} · ` : ''}{formatSize(doc.taille)}</InfoRow>
         <InfoRow label="Source">{doc.source}</InfoRow>
         <InfoRow label="Licence">{licenceLabel(doc.licence)}</InfoRow>
         {doc.exemple ? <InfoRow label="Statut">Document d’exemple, écrit pour SeNote</InfoRow> : null}
@@ -475,42 +523,75 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange }) => {
   );
 };
 
-/**
- * Bibliothèque (spec Bibliothèque, section 4) : s'ouvre sur le niveau de
- * l'élève, matières en puces, filtre par type, documents en cartes.
- */
+const PAGE = 60;
+
+/** Une matière repliée : un appui montre ses documents, année par année. */
+const Section = ({ group, open, onToggle, rows }) => (
+  <section className="mb-2 overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+    <h3>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+      >
+        <span className="min-w-0 flex-1 type-headline">{group.titre}</span>
+        <span className="type-footnote tabular-nums text-ui-label-2">{group.count}</span>
+        <Icon icon={ChevronDown} size="menu" className={cn('text-ui-label-2 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} />
+      </button>
+    </h3>
+    {open
+      ? group.years.map((y) => (
+          <div key={y.annee}>
+            <h4 className="border-t border-ui-separator/60 bg-ui-fill/10 px-4 py-1.5 type-caption font-semibold text-ui-label-2">
+              {y.annee || 'Année non précisée'}
+            </h4>
+            <ul>{y.docs.map(rows)}</ul>
+          </div>
+        ))
+      : null}
+  </section>
+);
+
+/** Bibliothèque : par niveau, puis matière, puis année ; recherche par mots et filtres. */
 const BibliothequeView = () => {
   const { status, data, fetchedAt, refresh } = useCatalogue();
-  const { level, setLevel } = useSenia();
-  const [browseLevel, setBrowseLevel] = useState(null); // autre niveau consulté
+  const { level } = useSenia();
+  const shared = useShared();
+  const [publishing, setPublishing] = useState(false);
+  const [rang, setRang] = useState(() => rankForClass(level?.level));
   const [subject, setSubject] = useState('all');
-  const [type, setType] = useState('all');
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState(PAGE);
+  const [opened, setOpened] = useState(() => new Set());
   const [openId, setOpenId] = useState(null);
+  const [reading, setReading] = useState(null);
+  const [kept, setKept] = useState(() => new Set());
+  const [onlyKept, setOnlyKept] = useState(false);
+  const refreshKept = useCallback(() => storedIds().then(setKept), []);
+  useEffect(() => {
+    refreshKept();
+  }, [refreshKept]);
+  useEffect(() => setShown(PAGE), [q, rang, subject, onlyKept]);
+  const closeReader = useCallback(() => setReading(null), []);
 
-  const shownLevel = browseLevel || level?.level || null;
-  const matieres = useMemo(() => new Map((data?.matieres || []).map((m) => [m.id, m])), [data]);
-  const forLevel = useMemo(
-    () => (data?.documents || []).filter((d) => d.niveaux.includes(shownLevel)),
-    [data, shownLevel]
+  const names = useMemo(() => Object.fromEntries((data?.matieres || []).map((m) => [m.id, m.libelle])), [data]);
+  const everything = useMemo(
+    () => [...(data?.documents || []), ...shared.docs.filter((d) => names[d.matiere])],
+    [data, shared.docs, names]
   );
-  const subjects = useMemo(
-    () => (data?.matieres || []).filter((m) => forLevel.some((d) => d.matiere === m.id)),
-    [data, forLevel]
-  );
-  const docs = forLevel.filter((d) => (subject === 'all' || d.matiere === subject) && (type === 'all' || d.type === type));
-  const openDoc = (data?.documents || []).find((d) => d.id === openId) || null;
-
-  if (!level) {
-    return (
-      <div className="max-w-xl">
-        <p className="type-headline text-ui-label">En quelle classe es-tu ?</p>
-        <p className="mb-4 mt-1 type-callout text-ui-label-2">
-          La Bibliothèque s’ouvre sur les documents de ton niveau. Tu pourras le changer dans Réglages.
-        </p>
-        <LevelPicker compact value={null} onChange={setLevel} />
-      </div>
-    );
-  }
+  const byId = useMemo(() => new Map(everything.map((d) => [d.id, d])), [everything]);
+  const all = useMemo(() => {
+    const docs = everything;
+    return onlyKept ? docs.filter((d) => kept.has(d.id)) : docs;
+  }, [everything, kept, onlyKept]);
+  const forRank = useMemo(() => filterDocs(all, names, { rang }), [all, names, rang]);
+  const subjects = useMemo(() => [...new Set(forRank.map((d) => d.matiere))].sort((a, b) => (names[a] || a).localeCompare(names[b] || b, 'fr')), [forRank, names]);
+  const docs = useMemo(() => filterDocs(forRank, names, { q, matiere: subject }), [forRank, names, q, subject]);
+  const groups = useMemo(() => (q.trim() ? [] : groupDocs(docs, names, rang === 'all')), [docs, names, q, rang]);
+  const openDoc = byId.get(openId) || null;
+  const matiereOf = (d) => (data?.matieres || []).find((m) => m.id === d.matiere);
+  const row = (d) => <DocumentRow key={d.id} doc={d} matiere={names[d.matiere]} kept={kept.has(d.id)} onOpen={() => setOpenId(d.id)} />;
 
   if (!data) {
     return status === 'loading' ? (
@@ -532,109 +613,133 @@ const BibliothequeView = () => {
     );
   }
 
+  const pick = (next) => {
+    setRang(next);
+    setSubject('all');
+  };
+
   return (
-    <div>
+    <div className="max-w-3xl">
       {status === 'offline' ? (
-        <p className="mb-4 flex items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2 type-footnote text-amber-800 dark:text-amber-200">
+        <p className="mb-3 flex items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2 type-footnote text-amber-800 dark:text-amber-200">
           <Icon icon={WifiOff} size="menu" />
-          Hors ligne : catalogue du {formatRelativeDate(fetchedAt)}. Le téléchargement demande une connexion.
+          Hors ligne : catalogue du {formatRelativeDate(fetchedAt)}. Les documents déjà ouverts restent disponibles.
         </p>
       ) : null}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Menu>
-          <MenuTrigger asChild>
-            <button type="button" className={cn(chipClass(false), 'bg-brand-500/15 text-brand-700 dark:text-brand-200')}>
-              Niveau : {levelLabel(shownLevel)}
-              {!browseLevel && level.series ? ` ${level.series}` : ''}
-              <Icon icon={ChevronDown} size="menu" />
-            </button>
-          </MenuTrigger>
-          <MenuContent align="start" className="w-[14rem]">
-            <MenuHeader>Voir les documents de</MenuHeader>
-            {LEVELS.map((l) => (
-              <MenuItem
-                key={l.id}
-                icon={shownLevel === l.id ? Check : undefined}
-                onSelect={() => {
-                  setBrowseLevel(l.id === level.level ? null : l.id);
-                  setSubject('all');
-                }}
-              >
-                {l.label}
-                {l.id === level.level ? ' (mon niveau)' : ''}
-              </MenuItem>
-            ))}
-          </MenuContent>
-        </Menu>
-        <Menu>
-          <MenuTrigger asChild>
-            <button type="button" className={chipClass(type !== 'all')}>
-              {type === 'all' ? 'Tous les types' : DOC_TYPES.find((t) => t.id === type)?.plural}
-              <Icon icon={ChevronDown} size="menu" />
-            </button>
-          </MenuTrigger>
-          <MenuContent align="start" className="w-[14rem]">
-            <MenuItem icon={type === 'all' ? Check : undefined} onSelect={() => setType('all')}>
-              Tous les types
-            </MenuItem>
-            <MenuSeparator />
-            {DOC_TYPES.map((t) => (
-              <MenuItem key={t.id} icon={type === t.id ? Check : TYPE_ICONS[t.id]} onSelect={() => setType(t.id)}>
-                {t.plural}
-              </MenuItem>
-            ))}
-          </MenuContent>
-        </Menu>
+      <label className="mb-3 flex min-h-11 items-center gap-2 rounded-full bg-ui-fill/15 px-4 focus-within:ring-2 focus-within:ring-brand-500">
+        <Icon icon={Search} size="menu" className="text-ui-label-2" />
+        <span className="sr-only">Chercher un document</span>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Chercher : maths S2 2026, corrigé philo…"
+          className="min-w-0 flex-1 bg-transparent type-body outline-none placeholder:text-ui-label-2"
+        />
+      </label>
+
+      <div role="radiogroup" aria-label="Niveau" className="thin-scroll -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1">
+        {[...RANGS, { id: 'all', label: 'Tous' }].map((r) => (
+          <button key={r.id} type="button" role="radio" aria-checked={rang === r.id} onClick={() => pick(r.id)} className={chipClass(rang === r.id)}>
+            {r.label}
+          </button>
+        ))}
       </div>
 
-      {subjects.length > 1 ? (
-        <div role="radiogroup" aria-label="Matière" className="thin-scroll -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
-          {[{ id: 'all', libelle: 'Toutes' }, ...subjects].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="radio"
-              aria-checked={subject === m.id}
-              onClick={() => setSubject(m.id)}
-              className={chipClass(subject === m.id)}
-            >
-              {m.couleur ? <span className="h-2.5 w-2.5 rounded-full" style={{ background: m.couleur }} aria-hidden="true" /> : null}
-              {m.libelle}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Menu>
+          <MenuTrigger asChild>
+            <button type="button" className={chipClass(subject !== 'all')}>
+              {subject === 'all' ? 'Toutes les matières' : names[subject]}
+              <Icon icon={ChevronDown} size="menu" />
             </button>
-          ))}
+          </MenuTrigger>
+          <MenuContent align="start" className="max-h-[60dvh] w-[18rem] overflow-y-auto">
+            {['all', ...subjects].map((id) => (
+              <MenuItem key={id} icon={subject === id ? Check : undefined} onSelect={() => setSubject(id)}>
+                {id === 'all' ? 'Toutes les matières' : names[id]}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
+        <button type="button" aria-pressed={onlyKept} onClick={() => setOnlyKept((v) => !v)} className={chipClass(onlyKept)}>
+          Hors ligne
+        </button>
+        <span className="ml-auto type-footnote tabular-nums text-ui-label-2" role="status">
+          {docs.length} document{docs.length > 1 ? 's' : ''}
+        </span>
+      </div>
+
+      {shared.available ? (
+        <div className="mb-4">
+          <ActionButton icon={Upload} onClick={() => setPublishing(true)}>Proposer un document</ActionButton>
+          {shared.mine.length ? (
+            <p className="mt-2 type-footnote text-ui-label-2">
+              {shared.mine.map((d) => `« ${d.titre} » : ${d.status === 'rejected' ? 'refusé' : 'en cours de vérification'}`).join(' · ')}
+            </p>
+          ) : null}
         </div>
-      ) : (
-        <div className="mb-5" />
-      )}
+      ) : null}
 
       {docs.length === 0 ? (
         <EmptyState icon={LibraryIcon} title="Rien pour l’instant" className="py-10">
-          {forLevel.length === 0
-            ? `Pas encore de documents pour la ${levelLabel(shownLevel)}. De nouveaux documents arrivent régulièrement.`
-            : 'Aucun document ne correspond à ces filtres.'}
+          {forRank.length === 0 && !onlyKept
+            ? `Pas encore de document autorisé pour ce niveau (${rangLabel(rang)}).`
+            : onlyKept && forRank.length === 0
+              ? 'Ouvre un document : il restera disponible sans Internet.'
+              : 'Aucun document ne correspond à cette recherche.'}
+          {rang !== 'all' && q.trim() && forRank.length ? (
+            <ActionButton className="mt-3" onClick={() => pick('all')}>Chercher dans tous les niveaux</ActionButton>
+          ) : null}
         </EmptyState>
+      ) : q.trim() ? (
+        <>
+          <ul aria-label="Résultats" className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+            {docs.slice(0, shown).map(row)}
+          </ul>
+          {docs.length > shown ? (
+            <ActionButton className="mt-3" onClick={() => setShown((n) => n + PAGE)}>
+              Afficher plus ({docs.length - shown})
+            </ActionButton>
+          ) : null}
+        </>
       ) : (
-        <div
-          className={cn(
-            'grid',
-            isPublicEdition() ? 'grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-5 gap-y-6' : 'grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4'
-          )}
-        >
-          {docs.map((d) => {
-            const Card = isPublicEdition() ? BookCard : DocumentCard;
-            return <Card key={d.id} doc={d} matiere={matieres.get(d.matiere)} onOpen={() => setOpenId(d.id)} />;
-          })}
-        </div>
+        groups.map((g) => (
+          <Section
+            key={g.key}
+            group={g}
+            rows={row}
+            open={opened.has(g.key) || groups.length === 1}
+            onToggle={() =>
+              setOpened((set) => {
+                const next = new Set(set);
+                if (!next.delete(g.key)) next.add(g.key);
+                return next;
+              })
+            }
+          />
+        ))
       )}
 
       <DocumentSheet
         key={openId || 'none'}
         doc={openDoc}
-        matiere={openDoc ? matieres.get(openDoc.matiere) : null}
-        open={Boolean(openDoc)}
-        onOpenChange={(v) => !v && setOpenId(null)}
+        matiere={openDoc ? matiereOf(openDoc) : null}
+        open={Boolean(openDoc) && !reading}
+        kept={openDoc ? kept.has(openDoc.id) : false}
+        onKept={refreshKept}
+        onRead={() => setReading(openDoc)}
+        answerKey={openDoc?.corrige ? byId.get(openDoc.corrige) : null}
+        onOpenDoc={setOpenId}
+        onChanged={() => {
+          setOpenId(null);
+          shared.refresh();
+        }}
+        onOpenChange={(v) => !v && !reading && setOpenId(null)}
       />
+      {publishing ? <PublishSheet open onOpenChange={setPublishing} matieres={data.matieres} onSent={shared.refresh} /> : null}
+      {reading ? <PdfViewer doc={reading} onClose={closeReader} onKept={refreshKept} /> : null}
     </div>
   );
 };

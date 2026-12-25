@@ -8,24 +8,24 @@ import BottomSheet from '../ui/bottom-sheet';
 import ConfirmDialog from '../ui/confirm-dialog';
 import EmptyState from '../ui/empty-state';
 import IconButton from '../ui/icon-button';
-import BookCard from '../bibliotheque/BookCard';
+import DocumentRow from '../bibliotheque/DocumentRow';
 import { useNotes } from '../../context/NotesContext';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { useSenia } from '../../context/SeniaContext';
 import { coverForColor, useCatalogue } from '../../lib/bibliotheque/catalogue';
+import { rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
 import { getNotebookSections } from '../../lib/notebookSections';
-import { loadExam, originOf, subjectBackgrounds } from '../../lib/exam/prepare';
+import { loadAnswerKey, loadExam, originOf, subjectBackgrounds } from '../../lib/exam/prepare';
 import { enterFullscreen } from '../../lib/exam/fullscreen';
 import { examStore } from '../../lib/exam/correction';
 import { formatDuration, removeResult, saveSession, useExamHistory } from '../../lib/exam/store';
 import ExamResult, { scoreText } from './ExamResult';
 import { userMessage } from '../../lib/userMessage';
 
-const EXAM_TYPES = ['annale', 'devoir'];
 const DEFAULT_DURATION = 60;
 
 /** Fiche avant l'épreuve : ce qui sera montré, la durée, les règles. */
-const SetupSheet = ({ doc, matiere, onClose }) => {
+const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
   const navigate = useNavigate();
   const { importPdfNotebook, updateNotebookMeta, addPage, canCreateNotebook } = useNotes();
   const { openPremium } = useEntitlement();
@@ -67,7 +67,8 @@ const SetupSheet = ({ doc, matiere, onClose }) => {
       updateNotebookMeta(nb.id, { origine: originOf(doc) });
       addPage(nb.id, getNotebookSections(nb)[0].id, 'seyes'); // page de réponse
       const id = `ex-${Date.now().toString(36)}`;
-      await examStore.set(`sujet:${id}`, { subject: exam.subject, correction: exam.correction });
+      const correction = exam.correction || (await loadAnswerKey(answerKey));
+      await examStore.set(`sujet:${id}`, { subject: exam.subject, correction });
       const now = Date.now();
       saveSession({
         id,
@@ -153,11 +154,24 @@ const ExamsView = () => {
   const result = history.find((r) => r.id === resultId);
 
   const matieres = useMemo(() => new Map((catalogue.data?.matieres || []).map((m) => [m.id, m])), [catalogue.data]);
-  // Annales et devoirs, ceux du niveau de l'étudiant d'abord.
+  // Les sujets : ceux du niveau de l'élève, les plus récents d'abord. Les autres se choisissent dans la Bibliothèque.
+  const byId = useMemo(() => new Map((catalogue.data?.documents || []).map((d) => [d.id, d])), [catalogue.data]);
   const docs = useMemo(() => {
-    const mine = (d) => (level?.level && d.niveaux.includes(level.level) ? 0 : 1);
-    return (catalogue.data?.documents || []).filter((d) => EXAM_TYPES.includes(d.type)).sort((a, b) => mine(a) - mine(b));
+    const rang = rankForClass(level?.level);
+    return (catalogue.data?.documents || [])
+      .filter((d) => d.genre === 'sujet' && rankOf(d) === rang)
+      .sort((a, b) => (b.annee || 0) - (a.annee || 0))
+      .slice(0, 12);
   }, [catalogue.data, level]);
+  // « Passer en examen » depuis la Bibliothèque : la fiche s'ouvre sur ce sujet.
+  const asked = params.get('sujet');
+  useEffect(() => {
+    if (asked && byId.has(asked)) setPicked(byId.get(asked));
+  }, [asked, byId]);
+  const closeSetup = () => {
+    setPicked(null);
+    if (asked) setParams({ view: 'examens' }, { replace: true });
+  };
 
   const open = (id) => setParams(id ? { view: 'examens', resultat: id } : { view: 'examens' }, { replace: true });
 
@@ -167,18 +181,21 @@ const ExamsView = () => {
     <div>
       <h2 className="mb-3 type-headline">Choisir une épreuve</h2>
       {docs.length ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-5 gap-y-6">
+        <ul className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
           {docs.map((d) => (
-            <BookCard key={d.id} doc={d} matiere={matieres.get(d.matiere)} onOpen={() => setPicked(d)} />
+            <DocumentRow key={d.id} doc={d} matiere={matieres.get(d.matiere)?.libelle} onOpen={() => setPicked(d)} />
           ))}
-        </div>
+        </ul>
       ) : (
-        <EmptyState title={catalogue.status === 'loading' ? 'Chargement…' : 'Aucune épreuve disponible'}>
+        <EmptyState title={catalogue.status === 'loading' ? 'Chargement…' : 'Aucune épreuve pour ton niveau'}>
           {catalogue.status === 'error'
             ? 'La Bibliothèque est injoignable : vérifie ta connexion.'
-            : 'Les annales et devoirs de la Bibliothèque apparaîtront ici.'}
+            : 'Choisis un sujet dans la Bibliothèque, puis « Passer en examen ».'}
         </EmptyState>
       )}
+      <ActionButton className="mt-3" onClick={() => setParams({ view: 'bibliotheque' }, { replace: true })}>
+        Tous les sujets dans la Bibliothèque
+      </ActionButton>
 
       <h2 className="mb-2 mt-8 type-headline">Mes résultats</h2>
       {history.length ? (
@@ -206,7 +223,7 @@ const ExamsView = () => {
         <p className="type-callout text-ui-label-2">Tes notes apparaîtront ici après ton premier examen.</p>
       )}
 
-      {picked ? <SetupSheet doc={picked} matiere={matieres.get(picked.matiere)} onClose={() => setPicked(null)} /> : null}
+      {picked ? <SetupSheet key={picked.id} doc={picked} matiere={matieres.get(picked.matiere)} answerKey={byId.get(picked.corrige)} onClose={closeSetup} /> : null}
       <ConfirmDialog
         open={Boolean(toDelete)}
         onOpenChange={(o) => !o && setToDelete(null)}

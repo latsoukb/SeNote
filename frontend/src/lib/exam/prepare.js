@@ -1,6 +1,6 @@
 /** Préparation d'une épreuve à partir d'un document de la Bibliothèque. */
-import { documentUrl } from '../bibliotheque/catalogue';
-import { fetchWithProgress, originOf } from '../bibliotheque/download';
+import { originOf } from '../bibliotheque/download';
+import { getDocumentBuffer } from '../bibliotheque/files';
 import { parsePdfArrayBuffer, prepareImportedBackgrounds } from '../pdfImport';
 import { analysePages } from './analyse';
 
@@ -20,14 +20,24 @@ const readTexts = async (buffer) => {
   }
 };
 
-/** Télécharge le PDF et lit le sujet. La durée et le barème du catalogue priment sur ceux du texte. */
+/** Ouvre le PDF (gardé sur l'appareil ou téléchargé) et lit le sujet. */
 export const loadExam = async (doc, onProgress) => {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error('Pas de connexion : le sujet ne peut pas être téléchargé.');
-  }
-  const buffer = await fetchWithProgress(documentUrl(doc), onProgress);
+  const buffer = await getDocumentBuffer(doc, onProgress);
   const info = analysePages(await readTexts(buffer.slice(0)));
   return { buffer, ...info, durationMin: Number(doc.duree) || info.durationMin };
+};
+
+/**
+ * Texte du corrigé publié à part, pour la correction après le rendu. Il n'est jamais montré pendant
+ * l'épreuve. Sans lui (hors ligne, illisible), la correction se fait sur le sujet seul.
+ */
+export const loadAnswerKey = async (doc) => {
+  if (!doc) return '';
+  try {
+    return (await readTexts(await getDocumentBuffer(doc))).join('\n').trim();
+  } catch {
+    return '';
+  }
 };
 
 /** Fonds des seules pages du sujet (le corrigé ne doit pas apparaître pendant l'épreuve). */

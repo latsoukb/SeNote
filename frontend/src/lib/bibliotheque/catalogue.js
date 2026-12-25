@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { COVER_TEMPLATES } from '../../mock/mock';
+import { createStore } from '../idbStore';
 
 /**
  * Catalogue de la Bibliothèque (spec Bibliothèque, section 3) : servi par
@@ -11,7 +12,10 @@ export const BIBLIOTHEQUE_URL = (
   process.env.REACT_APP_BIBLIOTHEQUE_URL || 'https://latsoukb.github.io/SeNote-bibliotheque/'
 ).replace(/\/?$/, '/');
 
-const CACHE_KEY = 'senote-bibliotheque-catalogue';
+/** `catalogue.json` reste celui des anciennes versions de l'application ; le grand catalogue a son propre fichier. */
+const FILE = 'catalogue-v2.json';
+// IndexedDB et non localStorage : des centaines d'entrées ne doivent jamais prendre la place des cahiers.
+const cache = createStore('senote-bibliotheque');
 
 export const DOC_TYPES = [
   { id: 'fascicule', label: 'Fascicule', plural: 'Fascicules' },
@@ -36,32 +40,19 @@ export const formatSize = (bytes) => {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
 };
 
+const COLOURS = ['#2563eb', '#dc2626', '#0891b2', '#b45309', '#16a34a', '#7c3aed', '#475569', '#0f766e', '#be185d', '#64748b'];
+
 /** Garde les documents utilisables : complets, avec source et licence, gratuits. */
-const sanitize = (raw) => {
+export const sanitize = (raw) => {
   if (!raw || !Array.isArray(raw.documents)) return null;
-  const matieres = (raw.matieres || []).filter((m) => m?.id && m.libelle);
+  // Deux formes admises : une liste `{ id, libelle, couleur }`, ou un objet `{ id: libelle }`.
+  const list = Array.isArray(raw.matieres) ? raw.matieres : Object.entries(raw.matieres || {}).map(([id, libelle]) => ({ id, libelle }));
+  const matieres = list.filter((m) => m?.id && m.libelle).map((m, i) => ({ ...m, couleur: m.couleur || COLOURS[i % COLOURS.length] }));
   const known = new Set(matieres.map((m) => m.id));
   const documents = raw.documents.filter(
-    (d) =>
-      d?.id &&
-      d.titre &&
-      d.fichier &&
-      d.source &&
-      LICENCES[d.licence?.type] &&
-      d.prix?.gratuit === true &&
-      known.has(d.matiere) &&
-      Array.isArray(d.niveaux)
+    (d) => d?.id && d.titre && d.fichier && d.source && LICENCES[d.licence?.type] && d.prix?.gratuit === true && known.has(d.matiere)
   );
   return { matieres, documents };
-};
-
-const readCache = () => {
-  try {
-    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    return c?.data ? { data: sanitize(c.data), fetchedAt: c.fetchedAt } : null;
-  } catch {
-    return null;
-  }
 };
 
 /**
@@ -69,26 +60,25 @@ const readCache = () => {
  * `status` : loading | ready | offline (cache seul) | error (ni réseau ni cache).
  */
 export const useCatalogue = () => {
-  const [state, setState] = useState(() => {
-    const cached = readCache();
-    return cached?.data
-      ? { status: 'loading', data: cached.data, fetchedAt: cached.fetchedAt }
-      : { status: 'loading', data: null, fetchedAt: null };
-  });
+  const [state, setState] = useState({ status: 'loading', data: null, fetchedAt: null });
 
   const refresh = useCallback(async () => {
     setState((s) => ({ ...s, status: 'loading' }));
+    const kept = await cache.get(FILE);
+    const cached = sanitize(kept?.data);
+    if (cached) setState((s) => (s.data ? s : { status: 'loading', data: cached, fetchedAt: kept.fetchedAt }));
     try {
-      const res = await fetch(`${BIBLIOTHEQUE_URL}catalogue.json`, { cache: 'no-cache' });
+      const res = await fetch(`${BIBLIOTHEQUE_URL}${FILE}`, { cache: 'no-cache' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const raw = await res.json();
       const data = sanitize(raw);
       if (!data) throw new Error('Catalogue illisible');
       const fetchedAt = Date.now();
+      await cache.set(FILE, { fetchedAt, data: raw });
       try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify({ fetchedAt, data: raw }));
+        localStorage.removeItem('senote-bibliotheque-catalogue'); // ancien cache : on rend la place
       } catch {
-        /* cache non enregistré : la Bibliothèque reste utilisable en ligne */
+        /* rien à rendre */
       }
       setState({ status: 'ready', data, fetchedAt });
     } catch {

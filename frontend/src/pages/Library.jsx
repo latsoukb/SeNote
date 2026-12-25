@@ -370,7 +370,7 @@ const Library = () => {
           : view === 'friends'
             ? 'Messages, demandes d’amis et cahiers reçus'
           : view === 'bibliotheque'
-            ? 'Fascicules, livres, devoirs et annales à télécharger dans tes cahiers'
+            ? 'Sujets, corrigés et cours, par niveau et par matière'
           : view === 'planning'
             ? 'Tes cours et tes programmes, avec des rappels'
           : view === 'examens'

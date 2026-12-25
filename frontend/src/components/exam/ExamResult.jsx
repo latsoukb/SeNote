@@ -9,6 +9,8 @@ import { correctCopy, MAX_SENT_PAGES } from '../../lib/exam/correction';
 import { formatDuration, updateResult } from '../../lib/exam/store';
 import { QuotaError } from '../../lib/senia/publicProvider';
 import { useSeniaEnabled } from '../../lib/senia/access';
+import PdfViewer from '../bibliotheque/PdfViewer';
+import { useCatalogue } from '../../lib/bibliotheque/catalogue';
 import { userMessage } from '../../lib/userMessage';
 
 const Markdown = React.lazy(() => import('../senia/Markdown'));
@@ -34,6 +36,11 @@ const ExamResult = ({ result, level, onBack }) => {
   const [live, setLive] = useState(null); // texte en cours d'écriture
   const [error, setError] = useState(null);
   const abort = useRef(null);
+  // Le corrigé officiel, seulement ici : la copie est rendue.
+  const { data } = useCatalogue();
+  const [reading, setReading] = useState(null);
+  const subject = data?.documents.find((d) => d.id === result.docId);
+  const answerKey = subject?.corrige ? data.documents.find((d) => d.id === subject.corrige) : null;
   useEffect(() => () => abort.current?.abort(), []);
   const hasNotebook = notebooks.some((n) => n.id === result.notebookId);
   const sending = live !== null;
@@ -125,6 +132,13 @@ const ExamResult = ({ result, level, onBack }) => {
           </React.Suspense>
         </section>
       ) : null}
+
+      {answerKey ? (
+        <p className="mt-4">
+          <ActionButton onClick={() => setReading(answerKey)}>Ouvrir le corrigé officiel</ActionButton>
+        </p>
+      ) : null}
+      {reading ? <PdfViewer doc={reading} onClose={() => setReading(null)} /> : null}
 
       {hasNotebook ? (
         <p className="mt-4">

@@ -1,6 +1,5 @@
 import { parsePdfArrayBuffer } from '../pdfImport';
-import { documentUrl } from '../bibliotheque/catalogue';
-import { fetchWithProgress } from '../bibliotheque/download';
+import { getDocumentBuffer } from '../bibliotheque/files';
 
 /**
  * Documents de référence du mode Split. Ils vivent en mémoire seulement : ils n'entrent ni dans
@@ -14,10 +13,7 @@ export const getCachedReference = (id) => cache.get(id) || null;
 export const loadReferenceDoc = async (doc, onStep) => {
   const cached = cache.get(doc.id);
   if (cached) return cached;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error('Pas de connexion : ce document n’a pas encore été ouvert sur cette tablette.');
-  }
-  const buffer = await fetchWithProgress(documentUrl(doc), (p) => onStep?.({ phase: 'download', progress: p }));
+  const buffer = await getDocumentBuffer(doc, (p) => onStep?.({ phase: 'download', progress: p }));
   const { backgrounds } = await parsePdfArrayBuffer(buffer, doc.titre, (i, n) => onStep?.({ phase: 'convert', progress: i / n }));
   const ref = { id: doc.id, titre: doc.titre, pages: backgrounds };
   cache.set(doc.id, ref);

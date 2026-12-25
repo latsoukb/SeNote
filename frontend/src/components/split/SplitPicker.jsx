@@ -5,7 +5,8 @@ import { isPublicEdition } from '../../lib/edition';
 import { isPlayableVideoFile, parseVideoUrl } from '../../lib/split/video';
 import { useSplit } from '../../context/SplitContext';
 import { useNotes } from '../../context/NotesContext';
-import { typeLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
+import { useCatalogue } from '../../lib/bibliotheque/catalogue';
+import { filterDocs, genreLabel } from '../../lib/bibliotheque/rangement';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import ActionButton from '../ui/action-button';
 import BottomSheet from '../ui/bottom-sheet';
@@ -35,7 +36,11 @@ const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
   const q = fold(query);
   const match = (d) => !q || fold(d.titre).includes(q) || fold(matieres.get(d.matiere)?.libelle).includes(q);
   const recentList = recents.filter(match);
-  const others = catalogueDocs.filter((d) => !recentIds.has(d.id) && match(d));
+  // Des centaines de documents : les premiers seulement, la recherche trouve les autres.
+  const names = Object.fromEntries([...matieres].map(([id, m]) => [id, m.libelle]));
+  const others = filterDocs(catalogueDocs, names, { q: query })
+    .filter((d) => !recentIds.has(d.id))
+    .slice(0, 30);
   const busy = Boolean(step);
   // Autre cahier, en lecture seule à côté (le cahier ouvert n'est pas proposé).
   const otherNotebooks = (notebooks || []).filter((n) => n.id !== currentNotebookId && (!q || fold(n.title).includes(q)));
@@ -97,7 +102,7 @@ const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body text-ui-label">{doc.titre}</span>
           <span className="block truncate type-footnote text-ui-label-2">
-            {[matieres.get(doc.matiere)?.libelle, doc.type ? typeLabel(doc.type) : null, doc.pages ? `${doc.pages} p.` : null]
+            {[matieres.get(doc.matiere)?.libelle, doc.genre ? genreLabel(doc.genre) : null, doc.pages ? `${doc.pages} p.` : null]
               .filter(Boolean)
               .join(' · ')}
           </span>
