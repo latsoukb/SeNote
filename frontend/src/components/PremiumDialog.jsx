@@ -18,6 +18,7 @@ const MESSAGES = {
   voice: 'Parle à SeNia au lieu d’écrire : la voix est transcrite pour toi. Réservée aux comptes Premium.',
   audio: 'SeNia peut écouter tes enregistrements et les transcrire. Réservé aux comptes Premium.',
   account: 'Tout SeNote, sans limite et sans publicité.',
+  renew: 'Renouvelle ton abonnement : tes cahiers restent exactement où tu les as laissés.',
 };
 
 /** Écran d'abonnement SeNote Premium. */

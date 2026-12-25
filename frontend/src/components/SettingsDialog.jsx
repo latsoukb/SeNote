@@ -14,12 +14,15 @@ import {
   Eraser,
   GraduationCap,
   Info,
+  LifeBuoy,
   LogOut,
+  Mail,
   Moon,
   Palette,
   PenLine,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   SunMoon,
@@ -59,6 +62,9 @@ import { useSync } from '../context/SyncContext';
 import { syncLabel } from '../lib/sync/labels';
 import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import { LevelPicker } from './senia/SeniaConversation';
+import { APP_BUILD, APP_VERSION } from '../lib/appInfo';
+import { subscriptionSummary } from '../lib/subscription';
+import { FAQ, SUPPORT_EMAIL } from '../lib/support';
 
 /* ── Éléments communs des rubriques ───────────────────────────────────── */
 
@@ -251,25 +257,6 @@ const WritingSection = () => {
           }
         />
       </Group>
-      {isPublicEdition() ? (
-        <Group
-          title="Confidentialité"
-          footer="Seuls ces quatre gestes sont comptés : ouvrir l’app, créer un cahier, voir l’écran Premium, utiliser SeNia. Jamais le contenu de tes cahiers ni tes messages. Les plantages sont signalés sans aucune donnée personnelle."
-        >
-          <Row
-            label="Statistiques anonymes"
-            htmlFor="analytics"
-            description="Aide à améliorer SeNote. Désactive-les quand tu veux."
-            control={
-              <ToggleSwitch
-                id="analytics"
-                checked={settings.analytics !== false}
-                onCheckedChange={(v) => updateSettings({ analytics: v })}
-              />
-            }
-          />
-        </Group>
-      ) : null}
       {isTabletView() ? (
         <Group
           title="Tourner les pages"
@@ -303,6 +290,69 @@ const WritingSection = () => {
         </Group>
       )}
     </>
+  );
+};
+
+const PrivacySection = () => {
+  const { settings, updateSettings } = useSettings();
+  return (
+    <Group
+      footer="Seuls ces quatre gestes sont comptés : ouvrir l’app, créer un cahier, voir l’écran Premium, utiliser SeNia. Jamais le contenu de tes cahiers ni tes messages. Les plantages sont signalés sans aucune donnée personnelle."
+    >
+      <Row
+        label="Statistiques anonymes"
+        htmlFor="analytics"
+        description={settings.analytics !== false ? 'Activées. Aide à améliorer SeNote.' : 'Désactivées. Aucun geste n’est compté.'}
+        control={
+          <ToggleSwitch
+            id="analytics"
+            checked={settings.analytics !== false}
+            onCheckedChange={(v) => updateSettings({ analytics: v })}
+          />
+        }
+      />
+    </Group>
+  );
+};
+
+const HelpSection = () => (
+  <>
+    <Group title="Questions fréquentes">
+      {FAQ.map((item) => (
+        <FaqItem key={item.q} question={item.q} answer={item.a} />
+      ))}
+    </Group>
+    <Group title="Nous contacter" footer={SUPPORT_EMAIL ? null : 'L’adresse de contact n’est pas encore configurée.'}>
+      <Row label="Écrire à l’équipe SeNote" description={SUPPORT_EMAIL || 'Bientôt disponible'}>
+        <ActionButton
+          variant="primary"
+          icon={Mail}
+          disabled={!SUPPORT_EMAIL}
+          onClick={() => window.open(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('SeNote : question')}`, '_self')}
+        >
+          Envoyer un e-mail
+        </ActionButton>
+      </Row>
+    </Group>
+  </>
+);
+
+/** Question repliable : le bouton annonce son état (aria-expanded). */
+const FaqItem = ({ question, answer }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-b border-ui-separator/60 last:border-b-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-14 w-full items-center gap-4 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+      >
+        <span className="min-w-0 flex-1 break-words type-body text-ui-label">{question}</span>
+        <ChevronRight size={18} aria-hidden="true" className={cn('shrink-0 text-ui-label-3 transition-transform', open && 'rotate-90')} />
+      </button>
+      {open ? <p className="px-4 pb-4 type-footnote text-ui-label-2 break-words">{answer}</p> : null}
+    </div>
   );
 };
 
@@ -362,10 +412,19 @@ const AboutSection = ({ onClose }) => {
   const { canInstall, isInstalled, install } = usePWAInstall();
   return (
     <>
-      <div className="mb-7 flex flex-col items-center gap-2 py-4 text-center">
-        <Logo size="lg" />
-        <p className="type-callout text-ui-label-2">Cahier numérique manuscrit pour la classe.</p>
+      <div className="mb-8 flex flex-col items-center gap-3 py-6 text-center">
+        <Logo size="xl" />
+        <p className="max-w-sm type-callout text-ui-label-2">
+          {isSchoolEdition() ? 'Cahier numérique manuscrit pour la classe.' : 'Cahier numérique manuscrit, avec le stylet.'}
+        </p>
+        <p className="type-footnote text-ui-label-3" data-testid="app-version">
+          Version {APP_VERSION} (build {APP_BUILD})
+        </p>
       </div>
+      <Group title="Version">
+        <Row label="Version installée" control={<span className="type-body font-semibold tabular-nums text-ui-label">{APP_VERSION}</span>} />
+        <Row label="Build" control={<span className="type-body tabular-nums text-ui-label-2">{APP_BUILD}</span>} />
+      </Group>
       {isSchoolEdition() && studentSession ? (
         <Group title="Cette tablette" footer="Ce code permet à un autre professeur d’inscrire cette tablette dans sa classe.">
           <Row
@@ -402,13 +461,13 @@ const AboutSection = ({ onClose }) => {
 
 const AccountSection = () => {
   const { user, signOut } = useAuth();
-  const { premium, plan, premiumUntil, openPremium } = useEntitlement();
+  const { plan, premiumUntil, openPremium } = useEntitlement();
   const { notebooks } = useNotes();
   const [confirming, setConfirming] = useState(false);
   const [erasing, setErasing] = useState(false);
   const sync = useSync();
-  if (!user) return null;
-  const { name, email } = accountInfo(user);
+  const info = user ? accountInfo(user) : null;
+  const sub = subscriptionSummary({ plan, premium_until: premiumUntil });
   const syncInfo = syncLabel(sync);
   const erase = async () => {
     const result = await sync.eraseThisDevice();
@@ -422,27 +481,32 @@ const AccountSection = () => {
       });
     }
   };
-  const untilLabel = premiumUntil
-    ? new Date(premiumUntil).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-    : '';
+  const notebookCount = `${Math.min(notebooks.length, FREE_NOTEBOOK_LIMIT)} cahier${notebooks.length > 1 ? 's' : ''} sur ${FREE_NOTEBOOK_LIMIT}`;
   return (
     <>
-    <Group title="SeNote Premium">
+    <Group
+      title="Abonnement"
+      footer={
+        sub.state === 'free'
+          ? `Gratuit : ${FREE_NOTEBOOK_LIMIT} cahiers modifiables.`
+          : sub.canRenew
+            ? 'Le mensuel et l’annuel ne sont pas prélevés automatiquement : renouvelle-les quand tu veux.'
+            : undefined
+      }
+    >
       <Row
-        label={premium ? 'SeNote Premium' : 'Version gratuite'}
-        description={
-          premium
-            ? plan === 'lifetime'
-              ? 'Premium à vie'
-              : `Actif jusqu’au ${untilLabel}`
-            : `${Math.min(notebooks.length, FREE_NOTEBOOK_LIMIT)} cahier${notebooks.length > 1 ? 's' : ''} sur ${FREE_NOTEBOOK_LIMIT}`
-        }
+        label={sub.title}
+        description={[sub.detail, sub.state === 'free' ? notebookCount : null].filter(Boolean).join(' · ') || undefined}
       >
-        {premium ? null : (
+        {sub.canRenew ? (
+          <ActionButton variant={sub.state === 'expired' ? 'primary' : 'plain'} icon={RefreshCw} onClick={() => openPremium('renew')}>
+            {sub.state === 'expired' ? 'Reprendre' : 'Renouveler'}
+          </ActionButton>
+        ) : sub.state === 'free' ? (
           <ActionButton variant="primary" onClick={() => openPremium('account')}>
             Passer à Premium
           </ActionButton>
-        )}
+        ) : null}
       </Row>
     </Group>
     {sync.enabled ? (
@@ -486,8 +550,9 @@ const AccountSection = () => {
         </Row>
       </Group>
     ) : null}
+    {info ? (
     <Group footer="Se déconnecter ne supprime pas tes cahiers : ils restent sur cet appareil, invisibles pour les autres comptes.">
-      <Row label={name} description={email !== name ? email : undefined}>
+      <Row label={info.name} description={info.email !== info.name ? info.email : undefined}>
         {confirming ? (
           <span className="flex gap-2">
             <ActionButton variant="plain" onClick={() => setConfirming(false)}>Annuler</ActionButton>
@@ -498,6 +563,7 @@ const AccountSection = () => {
         )}
       </Row>
     </Group>
+    ) : null}
     </>
   );
 };
@@ -518,6 +584,8 @@ const SECTIONS = [
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
   { id: 'ia', label: 'Connecte ton IA', icon: Sparkles, publicOnly: true, render: () => <AiSection /> },
   { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
+  { id: 'confidentialite', label: 'Confidentialité', icon: ShieldCheck, publicOnly: true, render: () => <PrivacySection /> },
+  { id: 'aide', label: 'Aide', icon: LifeBuoy, render: () => <HelpSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
 ];
 
