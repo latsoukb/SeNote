@@ -42,12 +42,28 @@
 }
 .cc-body.is-held { cursor: grabbing; }
 .cc-body button { touch-action: none; }
-.cc-body > *, .cc-body > .cc-shell::after { position: absolute; }
+/*
+ * Ouverture et fermeture : seules la transparence et l'échelle changent, sur un calque à part. Le navigateur
+ * les anime sans repeindre la coque, et un nouvel appui repart de l'état affiché.
+ */
+/* Fermée : transparente et inerte (attribut inert), mais déjà dessinée ; la première ouverture ne perd aucune image. */
+.cc-body { pointer-events: none; will-change: transform; }
+.cc-body.is-open { pointer-events: auto; }
+.cc-body:not(.is-open) .cc-cursor { animation: none; }
+.cc-pop {
+  position: absolute; inset: 0; transform-origin: 100% 12%; opacity: 0; transform: scale(.92); will-change: transform, opacity;
+  transition: opacity .16s ease-out, transform .2s cubic-bezier(.4, 0, .7, .4);
+}
+.is-open > .cc-pop { opacity: 1; transform: none; transition: opacity .18s ease-out, transform .34s cubic-bezier(.22, 1, .36, 1); }
+.cc-pop > * { position: absolute; }
 
 /* Coque : tranche sombre dessous, arête éclairée en haut, matière légèrement grainée, ombre portée sur la page. */
 .cc-shell {
   inset: 0; border-radius: calc(var(--u) * 108) calc(var(--u) * 108) calc(var(--u) * 118) calc(var(--u) * 118);
+  /* Le grain est fondu dans le fond lui-même : un calque de fusion séparé serait recalculé à chaque image. */
+  background-blend-mode: overlay, normal, normal;
   background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.1'/%3E%3C/svg%3E"),
     linear-gradient(90deg, rgb(0 0 0 / .3), transparent 5%, rgb(255 255 255 / .05) 9%, transparent 16%, transparent 86%, rgb(255 255 255 / .04) 92%, transparent 95%, rgb(0 0 0 / .32)),
     linear-gradient(178deg, var(--body-hi), var(--body) 16%, var(--body) 70%, var(--body-lo));
   box-shadow:
@@ -59,16 +75,12 @@
     0 calc(var(--u) * 38) calc(var(--u) * 46) rgb(0 0 0 / .3),
     0 calc(var(--u) * 80) calc(var(--u) * 130) rgb(0 0 0 / .22);
 }
-.cc-shell::after {
-  content: ''; inset: 0; border-radius: inherit; opacity: .1; mix-blend-mode: overlay;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
-}
 /* Soulevée : une ombre plus large, plus douce, apparaît par fondu. */
-.cc-body::before {
+.cc-pop::before {
   content: ''; position: absolute; inset: calc(var(--u) * 20); border-radius: calc(var(--u) * 110); opacity: 0; transition: opacity .18s ease-out;
   box-shadow: 0 calc(var(--u) * 130) calc(var(--u) * 170) calc(var(--u) * 10) rgb(0 0 0 / .5);
 }
-.cc-body.is-held::before { opacity: 1; }
+.is-held > .cc-pop::before { opacity: 1; }
 
 .cc-brand {
   left: calc(var(--u) * 108); top: calc(var(--u) * 84); color: var(--ink); font-size: calc(var(--u) * 54); font-weight: 700; letter-spacing: -.01em;
@@ -211,13 +223,11 @@
 .cc-close:active { transform: scale(.9); }
 .cc-close:focus-visible, .cc-colors button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 3px; border-radius: 50%; }
 
-.cc-launcher {
-  display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; outline: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-  background: linear-gradient(180deg, #ffe08a, #ffc23d); border: 1.5px solid #8a5a00; box-shadow: 0 1px 0 rgb(255 255 255 / .7) inset, 0 3px 9px rgb(0 0 0 / .28);
-}
-.cc-launcher:focus-visible { box-shadow: 0 0 0 3px #0a84ff; }
+.cc-launcher { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid hsl(var(--ui-label) / .28); border-radius: 50%; outline: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.cc-launcher:focus-visible { outline: 2px solid hsl(var(--ui-label)); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc-cap, .cc-close, .cc-body::before { transition: none; }
+  .cc-cap, .cc-close, .cc-pop::before { transition: none; }
+  .cc-pop, .is-open > .cc-pop { transform: none; transition: opacity .16s ease-out; }
   .cc-cursor { animation: none; }
 }

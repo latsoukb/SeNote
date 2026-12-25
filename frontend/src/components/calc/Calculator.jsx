@@ -1,9 +1,9 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'framer-motion';
+import { Calculator as CalculatorIcon, X } from 'lucide-react';
 import { startPanelDrag } from '@/lib/panelDrag';
-import { FADE, PRESS_SCALE, SPRING, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
+import { FADE, PRESS_SCALE, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
 import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
 import { initialState, press, prefsOf } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
@@ -36,7 +36,8 @@ const keepVisible = (pos, size) => {
     size,
     { width: window.innerWidth - 2 * MARGIN, height: window.innerHeight - 2 * MARGIN }
   );
-  return { x: inside.x + MARGIN, y: inside.y + MARGIN };
+  // Au pixel près : une position fractionnaire rendrait les inscriptions floues.
+  return { x: Math.round(inside.x + MARGIN), y: Math.round(inside.y + MARGIN) };
 };
 
 /** Vibration légère au contact du doigt ou du stylet (sans effet sur les appareils qui ne vibrent pas). */
@@ -164,19 +165,21 @@ const Calculator = ({ open, onOpenChange }) => {
   }, [prefsKey]);
   useEffect(remember, [remember]);
 
-  // SHIFT puis AC (OFF) range la calculatrice ; elle se rallume à la prochaine ouverture.
+  // SHIFT puis AC (OFF) range la calculatrice. Elle ne se rallume qu'à la prochaine ouverture :
+  // rallumé pendant la fermeture, l'écran clignoterait.
   useEffect(() => {
-    if (!state.off) return;
-    onOpenChange(false);
-    setState((s) => ({ ...s, off: false }));
+    if (state.off) onOpenChange(false);
   }, [state.off, onOpenChange]);
+  useLayoutEffect(() => {
+    if (open) setState((s) => (s.off ? { ...s, off: false } : s));
+  }, [open]);
 
   // Ouverture, rotation, fenêtre redimensionnée : toujours à la bonne taille et dans l'écran.
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = () => {
       const next = fitSize();
-      setSize(next);
+      setSize((old) => (old.width === next.width && old.height === next.height ? old : next));
       const at = keepVisible(spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 }, next);
       x.stop();
       y.stop();
@@ -226,93 +229,86 @@ const Calculator = ({ open, onOpenChange }) => {
   const stop = (e) => e.stopPropagation();
 
   return createPortal(
-    <AnimatePresence>
-      {open ? (
-        <motion.div
-          key="calc"
-          ref={panel}
-          role="dialog"
-          aria-label="Calculatrice"
-          tabIndex={-1}
-          data-shell={state.shell}
-          initial={{ opacity: 0, scale: calm ? 1 : 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: calm ? 1 : 0.9, transition: { duration: 0.14 } }}
-          transition={calm ? FADE : SPRING}
-          drag
-          dragListener={false}
-          dragControls={dragControls}
-          dragMomentum={false}
-          onDragStart={() => setHeld(true)}
-          onDragEnd={drop}
-          onPointerDown={(e) => {
-            stop(e);
-            // Rattrapée en plein élan, elle s'arrête sous le doigt.
-            x.stop();
-            y.stop();
-            startPanelDrag(dragControls)(e);
-          }}
-          onTouchStart={stop}
-          onWheel={stop}
-          onClick={stop}
-          // Le focus reste sur la calculatrice : le clavier de l'ordinateur y tape des chiffres.
-          onMouseDown={(e) => {
-            stop(e);
-            if (e.target !== panel.current) {
-              e.preventDefault();
-              panel.current?.focus({ preventScroll: true });
-            }
-          }}
-          onKeyDown={onKeyDown}
-          className={`cc-body${held ? ' is-held' : ''}`}
-          style={{ x, y, width: size.width, height: size.height, originX: 1, originY: 0, '--u': `${size.width / BODY.w}px` }}
-        >
-          <span className="cc-shell" aria-hidden="true" />
-          <span className="cc-brand" aria-hidden="true">SeNote</span>
-          <div className="cc-colors" role="group" aria-label="Couleur de la calculatrice">
-            {SHELLS.map((shell) => (
-              <button
-                key={shell.id}
-                type="button"
-                data-shell={shell.id}
-                aria-label={`Couleur ${shell.label}`}
-                aria-pressed={state.shell === shell.id}
-                onPointerDown={(e) => {
-                  if (e.button > 0) return;
-                  buzz(e);
-                  setState((s) => ({ ...s, shell: shell.id }));
-                }}
-                onClick={(e) => e.detail === 0 && setState((s) => ({ ...s, shell: shell.id }))}
-              />
-            ))}
-          </div>
-          <span className="cc-solar" aria-hidden="true" />
-          <Lcd state={state} />
-          <Keypad onPress={onPress} />
-          <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
-            <X size={15} strokeWidth={2.6} aria-hidden="true" />
-          </button>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>,
+    <motion.div
+      ref={panel}
+      role="dialog"
+      aria-label="Calculatrice"
+      tabIndex={-1}
+      data-shell={state.shell}
+      inert={!open}
+      drag
+      dragListener={false}
+      dragControls={dragControls}
+      dragMomentum={false}
+      onDragStart={() => setHeld(true)}
+      onDragEnd={drop}
+      onPointerDown={(e) => {
+        stop(e);
+        // Rattrapée en plein élan, elle s'arrête sous le doigt.
+        x.stop();
+        y.stop();
+        startPanelDrag(dragControls)(e);
+      }}
+      onTouchStart={stop}
+      onWheel={stop}
+      onClick={stop}
+      // Le focus reste sur la calculatrice : le clavier de l'ordinateur y tape des chiffres.
+      onMouseDown={(e) => {
+        stop(e);
+        if (e.target !== panel.current) {
+          e.preventDefault();
+          panel.current?.focus({ preventScroll: true });
+        }
+      }}
+      onKeyDown={onKeyDown}
+      className={`cc-body${open ? ' is-open' : ''}${held ? ' is-held' : ''}`}
+      style={{ x, y, width: size.width, height: size.height, '--u': `${size.width / BODY.w}px` }}
+    >
+      <div className="cc-pop">
+        <span className="cc-shell" aria-hidden="true" />
+        <span className="cc-brand" aria-hidden="true">SeNote</span>
+        <div className="cc-colors" role="group" aria-label="Couleur de la calculatrice">
+          {SHELLS.map((shell) => (
+            <button
+              key={shell.id}
+              type="button"
+              data-shell={shell.id}
+              aria-label={`Couleur ${shell.label}`}
+              aria-pressed={state.shell === shell.id}
+              onPointerDown={(e) => {
+                if (e.button > 0) return;
+                buzz(e);
+                setState((s) => ({ ...s, shell: shell.id }));
+              }}
+              onClick={(e) => e.detail === 0 && setState((s) => ({ ...s, shell: shell.id }))}
+            />
+          ))}
+        </div>
+        <span className="cc-solar" aria-hidden="true" />
+        <Lcd state={state} />
+        <Keypad onPress={onPress} />
+        <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
+          <X size={15} strokeWidth={2.6} aria-hidden="true" />
+        </button>
+      </div>
+    </motion.div>,
     document.body
   );
 };
 
-/** Petite calculatrice dessinée, lisible sur une page blanche comme sur une page sombre. */
-const LauncherIcon = () => (
-  <svg viewBox="0 0 28 34" width="24" height="29" aria-hidden="true">
-    <rect x="1" y="1" width="26" height="32" rx="5" fill="#303030" stroke="#fff" strokeWidth="1.4" />
-    <rect x="5" y="5" width="18" height="7.5" rx="1.5" fill="#d4e2e3" />
-    {[16, 21, 26].map((cy, r) => [5, 11.5, 18].map((cx, c) => (
-      <rect key={`${cy}-${cx}`} x={cx} y={cy} width="5" height="3.6" rx="1" fill={r === 0 && c === 2 ? '#9dba3c' : '#8f8f8f'} />
-    )))}
-  </svg>
-);
-
 /** Entrée dans l'éditeur : un bouton, et la calculatrice déplaçable qui s'ouvre au-dessus du cahier. */
 export const CalculatorLauncher = () => {
   const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  // Construite d'avance, cachée, dans un moment calme : l'ouverture n'a plus que son animation à faire.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 600));
+    const cancel = window.cancelIdleCallback ?? clearTimeout;
+    const id = idle(() => setReady(true), { timeout: 2500 });
+    return () => cancel(id);
+  }, []);
+
   return (
     <>
       <motion.button
@@ -322,11 +318,11 @@ export const CalculatorLauncher = () => {
         whileTap={{ scale: PRESS_SCALE }}
         transition={SPRING_PRESS}
         onClick={() => setOpen((o) => !o)}
-        className="cc-launcher"
+        className="cc-launcher material-panel text-ui-label"
       >
-        <LauncherIcon />
+        <CalculatorIcon size={20} strokeWidth={1.9} aria-hidden="true" />
       </motion.button>
-      <Calculator open={open} onOpenChange={setOpen} />
+      {ready || open ? <Calculator open={open} onOpenChange={setOpen} /> : null}
     </>
   );
 };
