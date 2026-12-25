@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { getAllNotebookPages } from '../lib/notebookSections';
+import { renderNotebookPage } from '../lib/split/notebookPages';
 import {
   clampPage,
   clampProportion,
@@ -64,6 +66,34 @@ export const SplitProvider = ({ children }) => {
     setPrefs((p) => showAfterOpen(p));
   }, []);
 
+  // Second cahier (lecture seule) : pages dessinées une à une, en arrière-plan, de la première à la dernière.
+  const openNotebook = useCallback((notebook) => {
+    const source = getAllNotebookPages(notebook);
+    const doc = { id: `notebook:${notebook.id}`, titre: notebook.title || 'Cahier', kind: 'notebook' };
+    const saved = prefsRef.current.positions[doc.id];
+    setPageRaw(clampPage(saved?.page ?? 0, source.length));
+    setZoomRaw(clampZoom(saved?.zoom ?? 1));
+    setReference({ doc, pages: source.map(() => ''), source });
+    setFullscreen(false);
+    setPrefs((p) => showAfterOpen(p));
+  }, []);
+
+  const notebookSource = reference?.source;
+  useEffect(() => {
+    if (!notebookSource) return undefined;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < notebookSource.length && !cancelled; i++) {
+        const url = await renderNotebookPage(notebookSource[i]).catch(() => '');
+        if (cancelled) return;
+        setReference((r) => (r && r.source === notebookSource ? { ...r, pages: r.pages.map((p, j) => (j === i ? url : p)) } : r));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [notebookSource]);
+
   const closeReference = useCallback(() => {
     setReference(null);
     setFullscreen(false);
@@ -91,6 +121,7 @@ export const SplitProvider = ({ children }) => {
       recents: prefs.recents,
       openReference,
       openVideo,
+      openNotebook,
       closeReference,
       setPage,
       setZoom,
@@ -106,7 +137,7 @@ export const SplitProvider = ({ children }) => {
       hidePane: () => patchPrefs({ view: 'tab' }),
       showPane: () => patchPrefs({ view: 'docked' }),
     }),
-    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, openNotebook, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

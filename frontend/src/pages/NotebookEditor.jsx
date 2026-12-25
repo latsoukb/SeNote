@@ -827,7 +827,7 @@ const NotebookEditor = () => {
         </LassoContext.Provider>
       </div>
 
-      <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} />
+      <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} currentNotebookId={id} />
 
       <PageTemplateSheet
         open={addPageOpen}

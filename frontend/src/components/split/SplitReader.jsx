@@ -139,21 +139,37 @@ const ReaderBody = () => {
       style={{ touchAction: 'pan-x pan-y' }}
     >
       <div className="mx-auto flex flex-col items-center" style={{ gap: GAP, width: Math.max(pageW + 16, width) }}>
-        {shown.map((i) => (
-          <img
-            key={i}
-            ref={(n) => {
-              pageEls.current[i] = n;
-            }}
-            src={reference.pages[i]}
-            alt={`Page ${i + 1} sur ${total}`}
-            draggable={false}
-            decoding="async"
-            data-split-page={i}
-            className="block shrink-0 bg-white shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
-            style={{ width: pageW, height: pageH }}
-          />
-        ))}
+        {shown.map((i) =>
+          reference.pages[i] ? (
+            <img
+              key={i}
+              ref={(n) => {
+                pageEls.current[i] = n;
+              }}
+              src={reference.pages[i]}
+              alt={`Page ${i + 1} sur ${total}`}
+              draggable={false}
+              decoding="async"
+              data-split-page={i}
+              className="block shrink-0 bg-white shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
+              style={{ width: pageW, height: pageH }}
+            />
+          ) : (
+            // Page pas encore dessinée (second cahier) : blanc en attendant.
+            <div
+              key={i}
+              ref={(n) => {
+                pageEls.current[i] = n;
+              }}
+              role="img"
+              aria-label={`Page ${i + 1} sur ${total}, en cours de préparation`}
+              data-split-page={i}
+              data-split-page-pending=""
+              className="block shrink-0 bg-white shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
+              style={{ width: pageW, height: pageH }}
+            />
+          )
+        )}
       </div>
     </div>
   );
@@ -202,6 +218,11 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
         <p className="min-w-0 flex-1 truncate type-footnote font-semibold" title={reference.doc.titre}>
           {reference.doc.titre}
         </p>
+        {reference.doc.kind === 'notebook' ? (
+          <span className="shrink-0 rounded-md bg-ui-fill/20 px-1.5 py-0.5 type-caption text-ui-label-2" data-split-readonly>
+            Lecture seule
+          </span>
+        ) : null}
         {variant === 'pane' ? <ReaderButton icon={ArrowLeftRight} label="Inverser les côtés" onClick={toggleSwap} /> : null}
         {extraButtons}
         {variant === 'full' ? (

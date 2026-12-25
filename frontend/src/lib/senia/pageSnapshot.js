@@ -7,7 +7,7 @@ import { PAGE_H, PAGE_W } from '../pageDimensions';
  * - `preview` : petite vignette gardée dans la conversation (place limitée sur la tablette).
  * Le texte tapé est dessiné aussi, comme à l'export.
  */
-const render = async (page, width, quality) => {
+export const render = async (page, width, quality) => {
   await seyesLoad;
   await preloadTemplateImages();
   const height = Math.round((width * PAGE_H) / PAGE_W);

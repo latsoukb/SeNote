@@ -1,9 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Clock, FileText, FolderOpen, Play, WifiOff } from 'lucide-react';
+import { BookOpen, Clock, FileText, FolderOpen, Play, WifiOff } from 'lucide-react';
 import { isPublicEdition } from '../../lib/edition';
 import { isPlayableVideoFile, parseVideoUrl } from '../../lib/split/video';
 import { useSplit } from '../../context/SplitContext';
+import { useNotes } from '../../context/NotesContext';
 import { typeLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import ActionButton from '../ui/action-button';
@@ -16,8 +17,9 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
  * Choix du document à lire à côté du cahier (depuis l'éditeur). Les documents viennent de la
  * Bibliothèque ; ceux déjà ouverts sont proposés en premier et se rouvrent à la dernière page lue.
  */
-const SplitPicker = ({ open, onOpenChange }) => {
-  const { reference, recents, openReference, openVideo, closeReference } = useSplit();
+const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
+  const { reference, recents, openReference, openVideo, openNotebook, closeReference } = useSplit();
+  const { notebooks } = useNotes();
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const fileRef = useRef(null);
@@ -34,6 +36,13 @@ const SplitPicker = ({ open, onOpenChange }) => {
   const recentList = recents.filter(match);
   const others = catalogueDocs.filter((d) => !recentIds.has(d.id) && match(d));
   const busy = Boolean(step);
+  // Autre cahier, en lecture seule à côté (le cahier ouvert n'est pas proposé).
+  const otherNotebooks = (notebooks || []).filter((n) => n.id !== currentNotebookId && (!q || fold(n.title).includes(q)));
+
+  const pickNotebook = (nb) => {
+    openNotebook(nb);
+    onOpenChange(false);
+  };
 
   const pick = async (doc) => {
     if (running.current) return;
@@ -174,6 +183,26 @@ const SplitPicker = ({ open, onOpenChange }) => {
           <Icon icon={WifiOff} size="menu" />
           Connecte la tablette à Internet pour charger la Bibliothèque.
         </p>
+      ) : null}
+      {otherNotebooks.length ? (
+        <section aria-label="Mes cahiers">
+          <p className="mb-2 type-footnote font-semibold text-ui-label-2">Mes cahiers · lecture seule</p>
+          <ul className="mb-5 overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+            {otherNotebooks.map((nb) => (
+              <li key={nb.id} className="border-b border-ui-separator/60 last:border-b-0">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => pickNotebook(nb)}
+                  className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 disabled:opacity-50"
+                >
+                  <Icon icon={BookOpen} size="bar" className="text-ui-label-2" />
+                  <span className="min-w-0 flex-1 truncate type-body text-ui-label">{nb.title || 'Cahier sans titre'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {recentList.length ? (
         <>
