@@ -1,47 +1,52 @@
-import React from 'react';
-import { cn } from '@/lib/utils';
-import Logo from '../Logo';
+import React, { useId, useRef } from 'react';
+import EntryScreen from '../entry/EntryScreen';
 import ActionButton from './action-button';
 
 /**
- * Écran de code (accès bêta, verrou de la tablette) : une carte au centre,
- * un champ de code et un bouton. Partagé pour que les deux se ressemblent.
+ * Écran de code (accès de l'école, verrou de la tablette) : un champ et un bouton, sur le même écran d'entrée
+ * que la connexion. Rien n'est signalé en erreur tant qu'un code n'a pas été envoyé.
  */
-const GateScreen = ({ title, description, value, onChange, onSubmit, error, placeholder, submitLabel, inputProps, fixed }) => (
-  <div
-    className={cn(
-      'flex items-center justify-center bg-ui-canvas px-4 text-ui-label',
-      fixed ? 'fixed inset-0 z-[100]' : 'min-h-dvh'
-    )}
-  >
-    <form
-      onSubmit={onSubmit}
-      className="material-panel w-full max-w-sm rounded-3xl p-8 text-center"
-    >
-      <div className="mb-6 flex justify-center">
-        <Logo size="md" />
-      </div>
-      <h1 className="type-title">{title}</h1>
-      <p className="mb-6 mt-1 type-callout text-ui-label-2">{description}</p>
+const GateScreen = ({ title, description, value, onChange, onSubmit, error, label, submitLabel, inputProps, fixed }) => {
+  const id = useId();
+  const field = useRef(null);
+  const submit = (e) => {
+    e.preventDefault();
+    if (!value.trim()) {
+      field.current?.focus();
+      return;
+    }
+    onSubmit(e);
+    field.current?.select();
+  };
+  return (
+    <EntryScreen as="form" fixed={fixed} onSubmit={submit} noValidate>
+      {title ? <h2 className="entry-text type-headline">{title}</h2> : null}
+      {description ? <p className={`${title ? 'mt-1' : 'entry-text'} type-body text-ui-label-2`}>{description}</p> : null}
+      <label htmlFor={id} className="entry-action mb-1.5 block type-footnote font-semibold text-ui-label-2">
+        {label}
+      </label>
       <input
+        ref={field}
+        id={id}
         type="password"
         value={value}
         onChange={onChange}
-        placeholder={placeholder}
         autoFocus
         aria-invalid={error || undefined}
-        className={cn(
-          'mb-3 h-12 w-full rounded-xl bg-ui-fill/10 px-3 text-center text-lg tracking-[0.3em] text-ui-label outline-none placeholder:tracking-normal placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500',
-          error && 'ring-2 ring-ui-destructive'
-        )}
+        aria-describedby={error ? `${id}-erreur` : undefined}
+        className="entry-field"
         {...inputProps}
       />
-      {error ? <p className="mb-3 type-footnote text-ui-destructive">Code incorrect. Réessaie.</p> : null}
-      <ActionButton type="submit" variant="primary" className="w-full">
+      {error ? (
+        <p id={`${id}-erreur`} role="alert" className="mt-2 type-footnote text-ui-destructive">
+          Ce code n’est pas le bon. Vérifie-le, puis réessaie.
+        </p>
+      ) : null}
+      <ActionButton type="submit" variant="primary" className="mt-4 w-full">
         {submitLabel}
       </ActionButton>
-    </form>
-  </div>
-);
+    </EntryScreen>
+  );
+};
 
 export default GateScreen;

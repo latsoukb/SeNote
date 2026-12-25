@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import Logo from './Logo';
+import EntryScreen from './entry/EntryScreen';
 import ActionButton from './ui/action-button';
 import { isPublicEdition } from '../lib/edition';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -14,17 +14,6 @@ const GoogleMark = () => (
   </svg>
 );
 
-const Screen = ({ children }) => (
-  <div className="flex min-h-dvh items-center justify-center bg-ui-canvas px-4 text-ui-label">
-    <div className="material-panel w-full max-w-sm rounded-3xl p-8 text-center">
-      <div className="mb-6 flex justify-center">
-        <Logo size="md" />
-      </div>
-      {children}
-    </div>
-  </div>
-);
-
 const LoginScreen = () => {
   const { signInWithGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -37,23 +26,19 @@ const LoginScreen = () => {
     }
   };
   return (
-    <Screen>
-      <h1 className="type-title">Bienvenue</h1>
-      <p className="mb-6 mt-1 type-callout text-ui-label-2">
-        Connecte-toi pour utiliser SeNote. Une fois connecté, l’app fonctionne aussi sans réseau.
-      </p>
-      <ActionButton variant="secondary" className="w-full" onClick={start} disabled={busy}>
+    <EntryScreen
+      footer={[['confidentialite', 'Confidentialité'], ['conditions', 'Conditions']].map(([page, label]) => (
+        <a key={page} className="type-footnote text-ui-label-2" href={`${process.env.PUBLIC_URL || ''}/${page}.html`} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      ))}
+    >
+      <ActionButton variant="secondary" className="entry-action entry-google w-full" onClick={start} disabled={busy}>
         <GoogleMark />
         Se connecter avec Google
       </ActionButton>
-      <p className="mt-4 type-caption text-ui-label-2">
-        {[['confidentialite', 'Confidentialité'], ['conditions', 'Conditions']].map(([page, label]) => (
-          <a key={page} className="mx-2 underline" href={`${process.env.PUBLIC_URL || ''}/${page}.html`} target="_blank" rel="noreferrer">
-            {label}
-          </a>
-        ))}
-      </p>
-    </Screen>
+      <p className="entry-note type-footnote text-ui-label-2">Une fois connecté, tes cahiers s’ouvrent aussi sans Internet.</p>
+    </EntryScreen>
   );
 };
 
@@ -67,12 +52,12 @@ const isPaymentReturnForApp = () => {
 };
 
 const ReturnToApp = () => (
-  <Screen>
-    <h1 className="type-title">Retourne dans SeNote</h1>
-    <p className="mt-1 type-callout text-ui-label-2">
+  <EntryScreen>
+    <h2 className="entry-text type-headline">Retourne dans SeNote</h2>
+    <p className="mt-1 type-body text-ui-label-2">
       Ferme cette page pour revenir dans l’application : ton paiement y sera vérifié.
     </p>
-  </Screen>
+  </EntryScreen>
 );
 
 /**
@@ -85,12 +70,12 @@ const AuthGate = ({ children }) => {
   if (isPaymentReturnForApp()) return <ReturnToApp />;
   if (!isSupabaseConfigured) {
     return (
-      <Screen>
-        <h1 className="type-title">Connexion indisponible</h1>
-        <p className="mt-1 type-callout text-ui-label-2">
+      <EntryScreen>
+        <h2 className="entry-text type-headline">Connexion indisponible</h2>
+        <p className="mt-1 type-body text-ui-label-2">
           La configuration de la connexion est absente de cette version de l’app.
         </p>
-      </Screen>
+      </EntryScreen>
     );
   }
   if (!ready) return <div className="min-h-dvh bg-ui-canvas" aria-busy="true" />;

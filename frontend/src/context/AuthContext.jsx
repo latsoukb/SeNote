@@ -55,7 +55,7 @@ export const AuthProvider = ({ children }) => {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (error) throw error;
       } catch (e) {
-        toast.error('Connexion impossible', { description: e?.message || 'Réessaie dans un instant.' });
+        toast.error('Connexion impossible', { description: userMessage(e) });
       }
     };
 
@@ -101,7 +101,8 @@ export const AuthProvider = ({ children }) => {
       : `${window.location.origin}${process.env.PUBLIC_URL || ''}/`;
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo, skipBrowserRedirect: native },
+      // Google garde sa propre session : sans cette demande, il reprendrait le dernier compte sans rien proposer.
+      options: { redirectTo, skipBrowserRedirect: native, queryParams: { prompt: 'select_account' } },
     });
     if (error) {
       toast.error('Connexion impossible', { description: userMessage(error) });

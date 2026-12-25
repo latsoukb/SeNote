@@ -36,8 +36,7 @@ const AccessGate = ({ children }) => {
 
   return (
     <GateScreen
-      title="Accès bêta privé"
-      description="Entrez le code fourni par l’équipe SeNote pour tester l’application."
+      description="Écris le code qui t’a été donné."
       value={pin}
       onChange={(e) => {
         setPin(e.target.value);
@@ -45,7 +44,7 @@ const AccessGate = ({ children }) => {
       }}
       onSubmit={submit}
       error={error}
-      placeholder="Code d’accès"
+      label="Code d’accès"
       submitLabel="Entrer"
       inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code' }}
     />

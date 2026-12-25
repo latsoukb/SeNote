@@ -62,7 +62,7 @@ import { useSync } from '../context/SyncContext';
 import { syncLabel } from '../lib/sync/labels';
 import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import { LevelPicker } from './senia/SeniaConversation';
-import { APP_BUILD, APP_VERSION } from '../lib/appInfo';
+import { APP_BUILD, APP_VERSION, SLOGAN } from '../lib/appInfo';
 import { subscriptionSummary } from '../lib/subscription';
 import { FAQ, SUPPORT_EMAIL } from '../lib/support';
 
@@ -415,7 +415,7 @@ const AboutSection = ({ onClose }) => {
       <div className="mb-8 flex flex-col items-center gap-3 py-6 text-center">
         <Logo size="xl" />
         <p className="max-w-sm type-callout text-ui-label-2">
-          Ton cahier intelligent.
+          {SLOGAN}
         </p>
         <p className="type-footnote text-ui-label-3" data-testid="app-version">
           Version {APP_VERSION} (build {APP_BUILD})

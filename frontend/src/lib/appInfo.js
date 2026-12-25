@@ -1,3 +1,5 @@
 /** Version affichée dans « À propos ». À mettre à jour à chaque version (avec versionName/versionCode Android). */
-export const APP_VERSION = '1.97';
-export const APP_BUILD = 97;
+export const APP_VERSION = '1.98';
+export const APP_BUILD = 98;
+/** Slogan, le même partout. */
+export const SLOGAN = 'SeNote, ton cahier intelligent.';

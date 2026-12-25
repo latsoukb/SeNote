@@ -58,7 +58,7 @@ const StudentScreenLockGate = ({ children }) => {
     <GateScreen
       fixed
       title="Tablette verrouillée"
-      description="Entrez votre code pour ouvrir SeNote."
+      description="Écris ton code pour ouvrir SeNote."
       value={pin}
       onChange={(e) => {
         setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
@@ -66,7 +66,7 @@ const StudentScreenLockGate = ({ children }) => {
       }}
       onSubmit={submit}
       error={error}
-      placeholder="Votre code"
+      label="Ton code"
       submitLabel="Déverrouiller"
       inputProps={{ inputMode: 'numeric', autoComplete: 'off' }}
     />

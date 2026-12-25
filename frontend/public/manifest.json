@@ -1,7 +1,7 @@
 {
   "short_name": "SeNote",
-  "name": "SeNote — Cahier numérique",
-  "description": "Prise de notes manuscrites avec papier Seyès, zoom stylet et dossiers",
+  "name": "SeNote",
+  "description": "SeNote, ton cahier intelligent.",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,0 +1,64 @@
+/* Écran d'entrée : un fond uni et doux, le cahier entier posé dessus. */
+.entry {
+  position: relative; display: grid; min-height: 100dvh; place-items: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+  background-color: #edf0f5;
+}
+.dark .entry { background-color: hsl(var(--ui-canvas)); }
+.entry-fixed { position: fixed; inset: 0; z-index: 100; overflow-y: auto; }
+
+.entry-layout { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 48rem; gap: clamp(1.25rem, 5.5dvh, 4rem); }
+
+/*
+ * Le cahier : deux pages du vrai papier Seyès (A4), et les feuilles suivantes qui dépassent un peu plus bas et
+ * vers l'extérieur. Les décalages sont en pourcentage : la tranche garde ses proportions à toutes les tailles.
+ */
+.entry-book {
+  /* Posé un peu de travers, comme sur un bureau. Les marges gardent les coins tournés dans l'écran. */
+  position: relative; display: flex; justify-self: center; width: calc(93.4% + 1.5rem); margin: 3.4% -.75rem; padding: 0 2.4% 1.6%; transform: rotate(-4deg);
+  filter: drop-shadow(0 1px 1px rgb(30 41 66 / .16)) drop-shadow(0 10px 14px rgb(30 41 66 / .13)) drop-shadow(0 30px 40px rgb(30 41 66 / .13));
+}
+.entry-half { position: relative; flex: 1; min-width: 0; aspect-ratio: 595 / 842; }
+.entry-half-1 { --spine: 100%; --edge: url(#entry-left); }
+.entry-half-2 { --spine: 0%; --edge: url(#entry-right); }
+.entry-page, .entry-leaf { position: absolute; inset: 0; clip-path: var(--edge); }
+/* Chaque feuille reçoit l'ombre de celle du dessus : une ligne claire, une ligne plus sombre. */
+.entry-leaf { background: #fbfaf7; transform-origin: var(--spine) 0; transform: translateY(calc(var(--i) * .3%)) scaleX(calc(1 + var(--i) / 100)); }
+.entry-leaf:nth-child(odd) { background: #ccd0d8; }
+.entry-page { background-color: #fff; background-size: 100% 100%; }
+.entry-page img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+/* La feuille se courbe : ombre à la reliure, reflet, puis un voile léger vers le bord. */
+.entry-page::after { content: ''; position: absolute; inset: 0; background: linear-gradient(270deg, rgb(25 35 55 / .26), rgb(25 35 55 / .1) 2.5%, rgb(25 35 55 / .03) 9%, transparent 20%, transparent 82%, rgb(25 35 55 / .045)); }
+.entry-half-2 .entry-page::after { background: linear-gradient(90deg, rgb(25 35 55 / .2), rgb(25 35 55 / .075) 2.5%, rgb(25 35 55 / .025) 9%, transparent 18%, transparent 82%, rgb(25 35 55 / .045)); }
+.dark .entry-book { filter: brightness(.88) drop-shadow(0 24px 34px rgb(0 0 0 / .55)); }
+
+.entry-side { min-width: 0; }
+.entry-panel { width: 100%; max-width: 30rem; text-align: left; }
+.entry-brand { display: flex; flex-direction: column; align-items: flex-start; }
+.entry-logo { font-size: clamp(3rem, 2.4rem + 2.2vw, 6rem); line-height: 1; letter-spacing: -.035em; }
+.entry-slogan { margin-top: .625rem; font-size: clamp(1.1875rem, 1.05rem + .5vw, 1.75rem); line-height: 1.25; letter-spacing: -.012em; font-weight: 400; color: hsl(var(--ui-label-2)); }
+.entry-text { margin-top: 1.25rem; text-wrap: balance; }
+.entry-note { margin-top: .75rem; text-wrap: balance; }
+.entry-action { margin-top: 1.75rem; }
+.entry-footer { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 1rem; }
+.entry-footer a { display: inline-flex; min-height: 44px; align-items: center; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; outline: none; }
+.entry-footer a:focus-visible { box-shadow: 0 0 0 2px hsl(var(--brand-500)); }
+.entry-field { height: 3rem; width: 100%; border: 1px solid hsl(var(--ui-label) / .34); border-radius: 10px; background: hsl(var(--ui-surface)); padding: 0 .875rem; font-size: 1.125rem; color: hsl(var(--ui-label)); outline: none; }
+.entry-field:focus-visible { border-color: hsl(var(--brand-600)); box-shadow: 0 0 0 1px hsl(var(--brand-600)); }
+.entry-field[aria-invalid] { border-color: hsl(var(--ui-destructive)); box-shadow: 0 0 0 1px hsl(var(--ui-destructive)); }
+
+/* Tablette couchée, ordinateur, téléphone couché : cahier à gauche, panneau à droite, centrés ensemble. */
+@media (min-width: 1000px), (min-width: 640px) and (orientation: landscape) {
+  .entry-layout { width: 100%; max-width: min(100%, 156rem, 215dvh); grid-template-columns: minmax(0, 1fr) clamp(16rem, 27vw, 38rem); gap: clamp(1.25rem, 3.4vw, 6rem); align-items: center; }
+  .entry-book { width: min(93.4%, (100dvh - 3rem) * 1.28); margin: 3.4% 0; }
+  .entry-panel, .entry-footer { max-width: clamp(20rem, 24vw, 32rem); }
+}
+@media (max-height: 480px) {
+  .entry-logo { font-size: 2.25rem; }
+  .entry-action { margin-top: 1rem; }
+  .entry-text { margin-top: .75rem; }
+  .entry-footer { margin-top: .25rem; }
+}
+/* Bouton Google : fond blanc et contour net, comme le demande sa charte. */
+.entry-google { border: 1px solid hsl(var(--ui-label) / .3); border-radius: 10px; background: hsl(var(--ui-surface)); min-height: 3rem; }
+.entry-panel button[type="submit"] { border-radius: 10px; min-height: 3rem; }
