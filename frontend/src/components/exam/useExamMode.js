@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isPublicEdition } from '../../lib/edition';
 import { clearSession, useExamSession } from '../../lib/exam/store';
 import { examStore } from '../../lib/exam/correction';
 import { submitExam } from '../../lib/exam/submit';
@@ -9,7 +8,7 @@ import { exitFullscreen } from '../../lib/exam/fullscreen';
 /** L'éditeur est-il en épreuve pour ce cahier, et comment la clore. */
 export const useExamMode = (notebook) => {
   const session = useExamSession();
-  const exam = isPublicEdition() && session && notebook && session.notebookId === notebook.id ? session : null;
+  const exam = session && notebook && session.notebookId === notebook.id ? session : null;
   const navigate = useNavigate();
   const [finishing, setFinishing] = useState(false);
   const live = useRef({});

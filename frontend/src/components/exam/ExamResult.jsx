@@ -8,6 +8,7 @@ import { useNotes } from '../../context/NotesContext';
 import { correctCopy, MAX_SENT_PAGES } from '../../lib/exam/correction';
 import { formatDuration, updateResult } from '../../lib/exam/store';
 import { QuotaError } from '../../lib/senia/publicProvider';
+import { useSeniaEnabled } from '../../lib/senia/access';
 
 const Markdown = React.lazy(() => import('../senia/Markdown'));
 
@@ -35,6 +36,8 @@ const ExamResult = ({ result, level, onBack }) => {
   useEffect(() => () => abort.current?.abort(), []);
   const hasNotebook = notebooks.some((n) => n.id === result.notebookId);
   const sending = live !== null;
+  // École : SeNia reste réservée aux adultes ; sans elle, la copie ne part nulle part.
+  const seniaOn = useSeniaEnabled();
 
   const send = async () => {
     if (abort.current) return;
@@ -82,7 +85,10 @@ const ExamResult = ({ result, level, onBack }) => {
       {result.status === 'saving' && !isStale(result) ? <p role="status" className="mt-4 type-callout">Ta copie est enregistrée pour la correction…</p> : null}
       {result.status === 'lost' || isStale(result) ? <p className="mt-4 type-callout">La copie n’a pas pu être enregistrée pour la correction. Elle reste dans ton cahier.</p> : null}
 
-      {result.status === 'todo' && !sending ? (
+      {result.status === 'todo' && !sending && !seniaOn ? (
+        <p className="mt-4 type-callout text-ui-label-2">SeNia est désactivée sur cette tablette : ta copie reste dans ton cahier.</p>
+      ) : null}
+      {result.status === 'todo' && !sending && seniaOn ? (
         <div className="mt-4 rounded-2xl bg-ui-fill/10 px-4 py-3">
           <p className="type-footnote text-ui-label-2">
             En touchant ce bouton, les pages écrites de ta copie et le texte du sujet sont envoyés à un service d’IA en ligne. Cela compte pour un message SeNia.

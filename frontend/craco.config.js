@@ -1,6 +1,20 @@
 // craco.config.js
+const fs = require("fs");
 const path = require("path");
 require("dotenv").config();
+
+// Worker pdf.js servi comme fichier statique du site (public/pdf.worker.mjs), précédé du
+// complément `.at()` de la page. Il n'est pas découpé par webpack : un worker découpé charge
+// ses morceaux par importScripts() avec un chemin absolu, qui échoue dès que le worker n'a
+// pas d'URL (« The URL '/static/js/508…' is invalid »). Fichier généré, pas versionné.
+const writePdfWorker = () => {
+  const polyfill = fs.readFileSync(path.resolve(__dirname, "src/lib/pdfPolyfills.js"), "utf8");
+  const pdfJs = fs
+    .readFileSync(path.resolve(__dirname, "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"), "utf8")
+    .replace(/^\/\/# sourceMappingURL=.*$/m, "");
+  fs.writeFileSync(path.resolve(__dirname, "public/pdf.worker.mjs"), `{\n${polyfill}\n}\n${pdfJs}`);
+};
+writePdfWorker();
 
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build

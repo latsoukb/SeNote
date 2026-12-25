@@ -53,7 +53,7 @@ function App() {
     <Router>
       {!native && isSchoolEdition() && <StudentNotifications />}
       {isPublicEdition() && native && <AdController />}
-      {isPublicEdition() && <ExamGuard />}
+      <ExamGuard />
       {isPublicEdition() && <PlanningReminders />}
       <PomodoroRunner />
       <Routes>

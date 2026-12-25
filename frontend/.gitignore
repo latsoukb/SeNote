@@ -25,3 +25,6 @@ yarn-error.log*
 .env*
 android/app/build/
 android/.gradle/
+
+# worker pdf.js généré par craco.config.js
+/public/pdf.worker.mjs

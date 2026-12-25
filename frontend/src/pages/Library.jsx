@@ -187,7 +187,7 @@ const Library = () => {
             ? 'friends'
             : viewParam === 'bibliotheque'
               ? 'bibliotheque'
-              : isPublicEdition() && (viewParam === 'planning' || viewParam === 'examens')
+              : viewParam === 'examens' || (isPublicEdition() && viewParam === 'planning')
                 ? viewParam
                 : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
@@ -561,6 +561,7 @@ const Library = () => {
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines'),
     showSenia: seniaEnabled,
     showStudy: isPublicEdition(),
+    showExams: true,
     showFriends: friendsEnabled,
     friendsBadge,
     trashCount,
