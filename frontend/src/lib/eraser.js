@@ -109,7 +109,7 @@ export const eraseSelectedStrokes = (strokes, targetIds, eraserPts, radius) => {
 const boxHitByEraser = (box, eraserPts, radius) => {
   const w = box.width || Math.max(60, (box.text?.length || 0) * (box.size || 16) * 0.5);
   const lines = Math.max(1, (box.text || '').split('\n').length);
-  const h = Math.max((box.size || 16) * 1.4, lines * (box.size || 16) * 1.35);
+  const h = box.height || Math.max((box.size || 16) * 1.4, lines * (box.size || 16) * 1.35);
   const x = box.x;
   const y = box.y;
 
@@ -477,7 +477,7 @@ export const scratchOut = (strokes, textBoxes, scribblePoints) => {
   const texts = textBoxes.filter((b) => {
     const center = {
       x: b.x + (b.width || Math.max(60, (b.text?.length || 0) * (b.size || 16) * 0.5)) / 2,
-      y: b.y + ((b.size || 16) * 1.4) / 2,
+      y: b.y + (b.height || (b.size || 16) * 1.4) / 2,
     };
     return !(zone.inU(zone.u(center)) && zone.inV(zone.v(center)));
   });

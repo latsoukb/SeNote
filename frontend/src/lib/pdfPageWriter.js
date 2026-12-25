@@ -6,8 +6,7 @@ import {
   popGraphicsState,
   pushGraphicsState,
   rgb,
-  setLineJoin,
-} from 'pdf-lib';
+  setLineJoin, scale, translate } from 'pdf-lib';
 import { PAGE_W } from './pageDimensions';
 import { marginBand } from './pageObjects';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
@@ -173,9 +172,24 @@ export const textBoxWidth = (t) => {
 export const drawTextBoxes = (pdfPage, textBoxes = [], font) => {
   textBoxes.forEach((t) => {
     if (!t?.text || !String(t.text).trim()) return;
+    if (t.words) {
+      // Zone transcrite : chaque mot à sa place, resserré à la largeur de l'écriture.
+      t.words.forEach((w) => {
+        const { color, alpha } = parseCssColor(w.color);
+        const natural = font.widthOfTextAtSize(w.t, w.size);
+        pdfPage.pushOperators(
+          pushGraphicsState(),
+          translate((t.x + w.dx) * PDF_SCALE, PDF_H - (t.y + w.by) * PDF_SCALE),
+          scale(natural > w.w ? w.w / natural : 1, 1)
+        );
+        pdfPage.drawText(w.t, { x: 0, y: 0, size: w.size * PDF_SCALE, font, color, opacity: alpha });
+        pdfPage.pushOperators(popGraphicsState());
+      });
+      return;
+    }
     const size = t.size || 16;
     const lineH = size * TEXT_LINE_HEIGHT;
-    const lines = wrapTextLines(t.text, textBoxWidth(t), (s) => font.widthOfTextAtSize(s, size));
+    const lines = t.nowrap ? String(t.text).split('\n') : wrapTextLines(t.text, textBoxWidth(t), (s) => font.widthOfTextAtSize(s, size));
     // Ligne CSS : la zone ascendante + descendante est centrée dans la hauteur de ligne.
     const firstBaseline = t.y + (lineH - (INTER_ASCENT + INTER_DESCENT) * size) / 2 + INTER_ASCENT * size;
     const { color, alpha } = parseCssColor(t.color);

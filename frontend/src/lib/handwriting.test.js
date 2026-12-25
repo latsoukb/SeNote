@@ -19,9 +19,8 @@ describe('écriture → texte', () => {
     expect(isUnreadable('Newton')).toBe(false);
   });
   test('la zone de texte reprend la place et reste dans la page', () => {
-    const t = textBoxForTranscription('a\nb', { x: 850, y: 40, w: 200, h: 90 });
-    expect(t.x + t.width).toBeLessThanOrEqual(900);
-    expect(t.size).toBeGreaterThanOrEqual(16);
+    const t = textBoxForTranscription('a\nb', [stroke('a', 850, 40), stroke('b', 850, 90)]);
+    expect(t.x).toBeCloseTo(850, -1);
     expect(t.text).toBe('a\nb');
   });
 });

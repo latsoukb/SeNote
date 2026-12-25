@@ -25,7 +25,7 @@ import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
 import HandwritingSheet from '../components/editor/HandwritingSheet';
 import { LassoContext } from '../components/LassoSelection';
 import { SENIA_MODE } from '../lib/senia';
-import { HandwritingError, boundsOfStrokes, renderStrokesImage, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
+import { HandwritingError, countLines, renderStrokesImage, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
@@ -50,7 +50,7 @@ import { flattenPages, getNotebookSections, locatePage } from '../lib/notebookSe
 import { clampPageIdx } from '../lib/notebookSession';
 import { createCompass, createProtractor, createRuler, createSetSquare } from '../lib/instrumentSnap';
 import { visibleRectOf } from '../components/InstrumentReach';
-import { PAGE_W } from '../lib/pageDimensions';
+import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import {
   colorForTool,
   loadColorFavorites,
@@ -98,6 +98,8 @@ const NotebookEditor = () => {
   const { enabled: collabEnabled, openInvite, setOpenPage } = useCollab();
   const [insertOpen, setInsertOpen] = useState(false);
   const [hw, setHw] = useState(null); // écriture → texte : { status, preview, text, message, pageId, ids, bounds, retry }
+  // Zone tout juste transcrite : sélectionnée d'office, on la déplace sans changer d'outil.
+  const [focusText, setFocusText] = useState(null);
   const hwAbort = useRef(null);
   useEffect(() => () => hwAbort.current?.abort(), []);
   const { user: authUser } = useAuth();
@@ -503,17 +505,17 @@ const NotebookEditor = () => {
     if (deny()) return;
     const img = renderStrokesImage(strokes);
     if (!img) return;
-    runTranscription({ pageId, ids: strokes.map((s) => s.id), bounds: boundsOfStrokes(strokes), dataUrl: img.dataUrl, preview: img.dataUrl });
+    runTranscription({ pageId, ids: strokes.map((s) => s.id), strokes, lineCount: countLines(strokes), dataUrl: img.dataUrl, preview: img.dataUrl });
   };
   // Seulement avec le vrai SeNia (l'édition école n'a qu'une démonstration), et jamais en épreuve.
-  const lassoActions = { onTranscribe: SENIA_MODE === 'live' && seniaEnabled ? transcribeSelection : null };
+  const lassoActions = { onTranscribe: SENIA_MODE === 'live' && seniaEnabled ? transcribeSelection : null, focusText };
   async function runTranscription(job) {
     hwAbort.current?.abort();
     const ctl = new AbortController();
     hwAbort.current = ctl;
     setHw({ ...job, status: 'working' });
     try {
-      const text = await transcribeHandwriting(job.dataUrl, ctl.signal);
+      const text = await transcribeHandwriting(job.dataUrl, ctl.signal, job.lineCount);
       if (ctl.signal.aborted) return;
       setHw({ ...job, status: 'ready', text });
     } catch (err) {
@@ -529,7 +531,10 @@ const NotebookEditor = () => {
     if (!hw || deny()) return;
     const page = pages.find((p) => p.id === hw.pageId);
     if (!page) return closeHw();
-    const box = textBoxForTranscription(hw.text.trim(), hw.bounds);
+    const box = textBoxForTranscription(hw.text.trim(), hw.strokes);
+    if (!box) return closeHw();
+    // « Ajouter à côté » : sous l'écriture, qui reste lisible.
+    if (!replace) box.y = Math.min(PAGE_H - box.height, box.y + box.height + 12);
     pushUndo(page.id, clonePageSnapshot(page));
     const gone = new Set(hw.ids);
     handlePageUpdate(page.id, {
@@ -539,6 +544,7 @@ const NotebookEditor = () => {
     setPageSyncRevision((r) => r + 1);
     setHw(null);
     setTool('pen');
+    setFocusText({ pageId: page.id, id: box.id });
   };
 
   const handleUndo = () => {

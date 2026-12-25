@@ -36,6 +36,7 @@ const samples = (points) => {
 };
 
 export const textBounds = (t) => {
+  if (t.words) return { x: t.x, y: t.y, w: t.width, h: t.height };
   const size = t.size || 16;
   const lines = (t.text || '').split('\n');
   const longest = Math.max(1, ...lines.map((l) => l.length));
@@ -115,12 +116,15 @@ export const deleteSelection = (page, sel) => {
   return patch;
 };
 
+/** Zone transcrite : la couleur choisie vaut pour tous ses mots. */
+export const recolorText = (t, color) => ({ ...t, color, ...(t.words ? { words: t.words.map((w) => ({ ...w, color })) } : {}) });
+
 /** Traits et textes seulement : une image garde ses couleurs. */
 export const recolorSelection = (page, sel, color) => {
   const p = picked(page, sel);
   const patch = {};
   if (p.strokes.length) patch.strokes = page.strokes.map((e) => (p.s.has(e.id) ? { ...e, color } : e));
-  if (p.texts.length) patch.textBoxes = page.textBoxes.map((e) => (p.t.has(e.id) ? { ...e, color } : e));
+  if (p.texts.length) patch.textBoxes = page.textBoxes.map((e) => (p.t.has(e.id) ? recolorText(e, color) : e));
   return patch;
 };
 

@@ -1,5 +1,7 @@
 import React from 'react';
 import { PEN_COLORS } from '../mock/mock';
+import { MAX_SIZE, scaleWordBox } from '../lib/handwritingLayout';
+import { recolorText } from '../lib/lasso';
 
 export const TEXT_FONTS = [
   { id: 'sans', label: 'Sans', family: 'Inter, system-ui, -apple-system, sans-serif' },
@@ -36,9 +38,12 @@ const TextBoxToolbar = ({ box, onChange, scale = 1 }) => {
       <input
         type="number"
         min={8}
-        max={72}
+        max={MAX_SIZE}
         value={Math.round(box.size || 16)}
-        onChange={(e) => onChange({ size: Math.max(8, Math.min(72, Number(e.target.value) || 16)) })}
+        onChange={(e) => {
+          const size = Math.max(8, Math.min(MAX_SIZE, Number(e.target.value) || 16));
+          onChange(box.words ? scaleWordBox(box, size / box.size) : { size });
+        }}
         className="w-10 h-6 text-[10px] text-center rounded border border-slate-200 dark:border-chrome-700 bg-transparent"
         aria-label="Taille"
       />
@@ -46,7 +51,7 @@ const TextBoxToolbar = ({ box, onChange, scale = 1 }) => {
         {PEN_COLORS.slice(0, 6).map((c) => (
           <button
             key={c}
-            onClick={() => onChange({ color: c })}
+            onClick={() => onChange(recolorText(box, c))}
             className={`w-4 h-4 rounded-full border shrink-0 ${
               box.color === c ? 'border-brand-600 ring-1 ring-brand-400' : 'border-slate-300'
             }`}

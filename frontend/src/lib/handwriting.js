@@ -1,6 +1,6 @@
 import { getStrokeBounds } from './shapeGeometry';
 import { makeId } from './id';
-import { PAGE_W } from './pageDimensions';
+import { layoutTranscription, segmentLines } from './handwritingLayout';
 import { sendToSenia } from './senia';
 import { QuotaError, SeniaServiceError, ByokError } from './senia/publicProvider';
 
@@ -14,7 +14,7 @@ export class HandwritingError extends Error {}
 const PROMPT =
   'Recopie fidèlement l’écriture manuscrite de cette image, dans sa langue d’origine. ' +
   'Réponds uniquement avec le texte recopié : aucun commentaire, aucune phrase d’introduction, aucun guillemet, ' +
-  'aucune mise en forme Markdown. Garde les retours à la ligne. ' +
+  'aucune mise en forme Markdown. ' +
   'Si rien n’est lisible, réponds exactement : [illisible]';
 
 export const boundsOfStrokes = (strokes) => {
@@ -76,10 +76,21 @@ export const cleanTranscription = (raw) => {
 
 export const isUnreadable = (text) => !text || !text.trim() || /^\[?\s*illisible\s*\]?\.?$/i.test(text.trim());
 
-export const transcribeHandwriting = async (dataUrl, signal) => {
+/** Le nombre de lignes vient des traits, pas du modèle : aucun retour à la ligne ajouté. */
+export const promptFor = (lineCount) =>
+  `${PROMPT} ${
+    lineCount > 1
+      ? `L’écriture compte ${lineCount} lignes : réponds avec exactement ${lineCount} lignes, une par ligne manuscrite.`
+      : 'L’écriture tient sur une seule ligne : réponds sur une seule ligne, sans retour à la ligne.'
+  }`;
+
+export const countLines = (strokes) => segmentLines(strokes).length;
+
+export const transcribeHandwriting = async (dataUrl, signal, lineCount = 1) => {
   try {
-    const reply = await sendToSenia({ history: [], text: PROMPT, images: [dataUrl], documents: [], level: null, signal });
-    const text = cleanTranscription(reply?.text);
+    const reply = await sendToSenia({ history: [], text: promptFor(lineCount), images: [dataUrl], documents: [], level: null, signal });
+    let text = cleanTranscription(reply?.text);
+    if (lineCount <= 1) text = text.replace(/\s*\n\s*/g, ' ');
     if (isUnreadable(text)) throw new HandwritingError('Je n’arrive pas à lire cette écriture. Essaie avec un cadre plus serré, ou écris plus gros.');
     return text;
   } catch (err) {
@@ -90,17 +101,8 @@ export const transcribeHandwriting = async (dataUrl, signal) => {
   }
 };
 
-/** Zone de texte posée à l'endroit de l'écriture ; sa taille suit la hauteur des lignes d'origine. */
-export const textBoxForTranscription = (text, bounds, color = '#0F172A') => {
-  const lines = Math.max(1, text.split('\n').length);
-  const size = Math.round(Math.min(40, Math.max(16, (bounds.h / lines) * 0.62)));
-  return {
-    id: makeId('t'),
-    x: Math.max(0, bounds.x),
-    y: Math.max(0, bounds.y),
-    text,
-    color,
-    size,
-    width: Math.min(PAGE_W - Math.max(0, bounds.x) - 8, Math.max(160, bounds.w + 40)),
-  };
+/** Zone de texte posée sur l'écriture : même place, mêmes lignes, taille et couleur de chaque mot. */
+export const textBoxForTranscription = (text, strokes) => {
+  const box = layoutTranscription(text, strokes);
+  return box && { id: makeId('t'), nowrap: true, ...box };
 };

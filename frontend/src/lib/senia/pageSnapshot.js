@@ -23,6 +23,14 @@ const render = async (page, width, quality) => {
     const size = (t.size || 16) * scale;
     ctx.fillStyle = t.color || '#0F172A';
     ctx.font = `${size}px system-ui, sans-serif`;
+    if (t.words) {
+      t.words.forEach((w) => {
+        ctx.fillStyle = w.color;
+        ctx.font = `${w.size * scale}px system-ui, sans-serif`;
+        ctx.fillText(w.t, (t.x + w.dx) * scale, (t.y + w.by) * scale, w.w * scale);
+      });
+      return;
+    }
     (t.text || '').split('\n').forEach((line, i) => {
       ctx.fillText(line, t.x * scale, (t.y + (i + 1) * (t.size || 16) * 1.1) * scale);
     });

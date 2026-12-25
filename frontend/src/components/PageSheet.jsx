@@ -125,7 +125,7 @@ const PageSheet = ({
   const lassoPathRef = useRef(null);
   const outsideTapRef = useRef(null);
   const cancelDragRef = useRef(null);
-  const { onTranscribe } = useContext(LassoContext);
+  const { onTranscribe, focusText } = useContext(LassoContext);
   const [dragFrame, setDragFrame] = useState(0);
   const eraserPathRef = useRef([]);
   const strokesRef = useRef(page.strokes || []);
@@ -324,7 +324,7 @@ const PageSheet = ({
     const onInstrument = (t) => Boolean(t.target?.closest?.('[data-instrument]'));
     const onTouchStart = (e) => {
       // Un doigt sur la sélection la déplace : la page ne bouge pas avec.
-      if (e.touches.length === 1 && e.target?.closest?.('[data-lasso-box], [data-shape-handle]')) return;
+      if (e.touches.length === 1 && e.target?.closest?.('[data-lasso-box], [data-shape-handle], [data-text-grab]')) return;
       if (instrumentTouchRef.current || [...e.touches].some(onInstrument)) {
         instrumentTouchRef.current = true;
         return;
@@ -540,6 +540,13 @@ const PageSheet = ({
 
   const getPos = (e) => getPosFromClient(e.clientX, e.clientY, e.pressure > 0 ? e.pressure : 0.5);
 
+  // Zone qui vient d'être transcrite : sélectionnée, prête à déplacer.
+  useEffect(() => {
+    if (!focusText || focusText.done || focusText.pageId !== page.id) return;
+    focusText.done = true; // une seule fois : revenir sur la page ne resélectionne pas
+    setSelectedTextId(focusText.id);
+  }, [focusText, page.id]);
+
   const bumpInk = useCallback(() => setInkVersion((v) => v + 1), []);
 
   const updateLivePath = useCallback(() => {
@@ -624,6 +631,7 @@ const PageSheet = ({
   };
 
   const getTextBoxBounds = (t, pad = 12) => {
+    if (t.words) return { x: t.x - pad, y: t.y - pad, w: t.width + pad * 2, h: t.height + pad * 2 };
     const w = t.width || Math.max(120, (t.text?.length || 1) * (t.size || 16) * 0.55 + 16);
     const lines = Math.max(1, (t.text || '').split('\n').length);
     const h = Math.max((t.size || 16) * 1.6, lines * (t.size || 16) * 1.4);
@@ -798,6 +806,77 @@ const PageSheet = ({
   };
   const isShapeTap = (tap) => tap.travel <= 8 && Date.now() - tap.at < 500;
 
+  /** Appelle `onTap` si ce contact n'est qu'un appui (ni trait, ni défilement). */
+  const onTapOnly = (e, onTap) => {
+    const tap = { id: e.pointerId, x: e.clientX, y: e.clientY, at: Date.now(), travel: 0 };
+    const move = (ev) => {
+      if (ev.pointerId !== tap.id) return;
+      tap.travel = Math.max(tap.travel, Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y));
+    };
+    const done = (ev) => {
+      if (ev.pointerId !== tap.id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', done);
+      window.removeEventListener('pointercancel', done);
+      if (ev.type === 'pointerup' && isShapeTap(tap)) onTap();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', done);
+    window.addEventListener('pointercancel', done);
+    return tap;
+  };
+
+  const createTextAt = (pos) => {
+    const box = { id: makeId('t'), x: pos.x, y: pos.y, text: '', color, size: Math.max(16, thickness * 6), width: 200 };
+    pushUndo(cloneUndoSnapshot());
+    onChange({ textBoxes: [...(page.textBoxes || []), box] });
+    setEditingTextId(box.id);
+    setSelectedTextId(box.id);
+  };
+
+  /** Appui (stylet ou doigt, à l'identique) sur une zone de texte : elle est sélectionnée. */
+  const watchTextTap = (e) => {
+    if (!['pen', 'highlighter', 'select', 'text'].includes(tool)) return;
+    const finger = e.pointerType === 'touch' && stylusOnly;
+    const at = getPosFromClient(e.clientX, e.clientY);
+    const hit = hitTestTextAt(at, 4);
+    if (tool === 'text') {
+      // Le stylet a son propre chemin ; le doigt fait pareil, sans gêner le défilement.
+      if (finger && !hit && !isPenBusy()) {
+        onTapOnly(e, () => {
+          onRequestActivate?.();
+          if (selectedTextId) {
+            setSelectedTextId(null);
+            setEditingTextId(null);
+          } else createTextAt(at);
+        });
+      }
+      return;
+    }
+    if (hit) {
+      // Comme pour une forme : un appui sélectionne sans poser de point d'encre.
+      const tap = onTapOnly(e, () => {
+        onRequestActivate?.();
+        setShapeId(null);
+        setSelectedTextId(hit.id);
+      });
+      shapeTapRef.current = tap;
+      const note = (ev) => {
+        if (ev.pointerId === tap.id) tap.travel = Math.max(tap.travel, Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y));
+      };
+      window.addEventListener('pointermove', note);
+      window.addEventListener('pointerup', () => window.removeEventListener('pointermove', note), { once: true });
+      return;
+    }
+    if (!selectedTextId) return;
+    const drop = () => {
+      setSelectedTextId(null);
+      setEditingTextId(null);
+    };
+    if (finger) onTapOnly(e, drop);
+    else drop();
+  };
+
   const startDraw = (e) => {
     if (isPalmTouch(e)) return;
     // Un doigt qui ne dessine pas fait défiler ; s'il ne fait que toucher à côté, il désélectionne.
@@ -806,6 +885,7 @@ const PageSheet = ({
     }
     if (isGestureBlockingDraw(e)) return;
     watchShapeTap(e);
+    watchTextTap(e);
 
     // Zoomé : doigt = pan/pinch uniquement (évite trait avant touchstart)
     if (stylusOnly && writeZoomRef.current > 1.01 && e.pointerType === 'touch') return;
@@ -1091,21 +1171,7 @@ const PageSheet = ({
       textTapRef.current = null;
       const moved =
         e && Math.hypot((e.clientX || tap.x) - tap.x, (e.clientY || tap.y) - tap.y) > 6;
-      if (!moved && !hitTestTextAt(tap.pos)) {
-        const newBox = {
-          id: makeId('t'),
-          x: tap.pos.x,
-          y: tap.pos.y,
-          text: '',
-          color,
-          size: Math.max(16, thickness * 6),
-          width: 200,
-        };
-        pushUndo(cloneUndoSnapshot());
-        onChange({ textBoxes: [...(page.textBoxes || []), newBox] });
-        setEditingTextId(newBox.id);
-        setSelectedTextId(newBox.id);
-      }
+      if (!moved && !hitTestTextAt(tap.pos)) createTextAt(tap.pos);
       return;
     }
 
@@ -1472,6 +1538,10 @@ const PageSheet = ({
               }
             }}
             onDragStart={() => pushUndo(cloneUndoSnapshot())}
+            onPointerActive={(on, pointerType) => {
+              if (on) onRequestActivate?.();
+              setPenActive(on, pointerType);
+            }}
             onEdit={() => {
               setEditingTextId(t.id);
               setSelectedTextId(t.id);
