@@ -13,15 +13,17 @@ const MIN_TOUCH = 44;
 /** Sous cette hauteur à l'écran, le menu (sous les barres) passe sous la sélection. */
 const TOP_CLEARANCE = 190;
 
+/** Parts égales de la rangée : le libellé est tronqué plutôt que de dépasser du menu. */
 const Action = ({ icon: Icon, label, onClick, danger, expanded }) => (
   <button
     type="button"
     onClick={onClick}
     aria-expanded={expanded}
-    className={`flex h-12 min-w-[4.25rem] flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-medium outline-none transition-transform duration-100 active:scale-[0.96] active:bg-ui-fill/20 focus-visible:ring-2 focus-visible:ring-brand-500 ${danger ? 'text-red-600' : 'text-ui-label'}`}
+    aria-label={label}
+    className={`flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium outline-none transition-transform duration-100 active:scale-[0.96] active:bg-ui-fill/20 focus-visible:ring-2 focus-visible:ring-brand-500 ${danger ? 'text-red-600' : 'text-ui-label'}`}
   >
     <Icon size={18} aria-hidden="true" />
-    {label}
+    <span className="block max-w-full truncate leading-tight">{label}</span>
   </button>
 );
 
@@ -96,7 +98,8 @@ const LassoSelection = ({ bounds, scale, colorable, onDragStart, onDrag, onDrop,
   const top = (bounds.y + bounds.h / 2) * scale - h / 2;
   const pageW = PAGE_W * scale;
   const pageH = PAGE_H * scale;
-  const menuW = colors ? 264 : 296;
+  // Le menu ne dépasse jamais la page, même sur petit écran.
+  const menuW = Math.min(320, Math.max(200, pageW - 8));
   const menuH = colors ? 116 : 60;
   const center = Math.min(Math.max(left + w / 2, menuW / 2 + 4), Math.max(menuW / 2 + 4, pageW - menuW / 2 - 4));
   let menuTop = menu?.below || top - menuH - 8 < 4 ? top + h + 8 : top - menuH - 8;
@@ -132,7 +135,7 @@ const LassoSelection = ({ bounds, scale, colorable, onDragStart, onDrag, onDrop,
           className="material-panel absolute flex -translate-x-1/2 flex-col items-center gap-1 rounded-2xl p-1.5 shadow-lg duration-150 animate-in fade-in-0 zoom-in-95 motion-reduce:zoom-in-100"
           style={{ left: center, top: menuTop, zIndex: 36, width: menuW, touchAction: 'none' }}
         >
-          <div className="flex justify-center gap-0.5">
+          <div className="flex w-full gap-0.5">
             {onTranscribe ? <Action icon={ScanText} label="Transcrire" onClick={onTranscribe} /> : null}
             <Action icon={Copy} label="Copier" onClick={onCopy} />
             {colorable ? <Action icon={Palette} label="Couleur" expanded={colors} onClick={() => setColors((v) => !v)} /> : null}
