@@ -33,8 +33,10 @@ const LoginScreen = () => {
         </a>
       ))}
     >
-      <ActionButton variant="secondary" className="entry-action entry-google w-full" onClick={start} disabled={busy}>
-        <GoogleMark />
+      <ActionButton variant="secondary" className="entry-action entry-cta w-full" onClick={start} disabled={busy}>
+        <span className="entry-google">
+          <GoogleMark />
+        </span>
         Se connecter avec Google
       </ActionButton>
       <p className="entry-note type-footnote text-ui-label-2">Une fois connecté, tes cahiers s’ouvrent aussi sans Internet.</p>

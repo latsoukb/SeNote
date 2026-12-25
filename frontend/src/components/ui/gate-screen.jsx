@@ -42,7 +42,7 @@ const GateScreen = ({ title, description, value, onChange, onSubmit, error, labe
           Ce code n’est pas le bon. Vérifie-le, puis réessaie.
         </p>
       ) : null}
-      <ActionButton type="submit" variant="primary" className="mt-4 w-full">
+      <ActionButton type="submit" variant="primary" className="entry-cta mt-4 w-full">
         {submitLabel}
       </ActionButton>
     </EntryScreen>

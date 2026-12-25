@@ -3,6 +3,10 @@ const fs = require("fs");
 const path = require("path");
 require("dotenv").config();
 
+// Édition absente = école (voir src/lib/edition.js). Il faut l'écrire ici : sans valeur, le compilateur ne peut pas
+// retirer le code réservé à l'édition publique (PostHog, Sentry) et le laisse, inactif, dans le site école.
+process.env.REACT_APP_EDITION = process.env.REACT_APP_EDITION || 'school';
+
 // Worker pdf.js servi comme fichier statique du site (public/pdf.worker.mjs), précédé du
 // complément `.at()` de la page. Il n'est pas découpé par webpack : un worker découpé charge
 // ses morceaux par importScripts() avec un chemin absolu, qui échoue dès que le worker n'a
