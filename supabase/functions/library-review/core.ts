@@ -32,10 +32,12 @@ ${clean(text)}
   },
 ];
 
-export const decide = async (s: Submission, text: string, pages: number, ask: (m: Message[]) => Promise<string>): Promise<Decision> => {
+export const decide = async (s: Submission, pages: string[], images: boolean, ask: (m: Message[]) => Promise<string>): Promise<Decision> => {
   if (s.licence === "autorisation-ecrite") return { status: "review", reason: "autorisation à vérifier" };
-  // Peu de texte par page : des pages scannées ou des images que l'IA ne voit pas.
-  if (text.trim().length < MIN_TEXT * Math.max(1, pages)) return { status: "review", reason: "texte illisible (document scanné)" };
+  // L'IA ne lit que du texte : une image, ou une page presque sans texte, échappe à son jugement.
+  if (images) return { status: "review", reason: "images à vérifier" };
+  if (!pages.length || pages.some((t) => t.trim().length < MIN_TEXT)) return { status: "review", reason: "texte illisible (document scanné)" };
+  const text = pages.join("\n");
   if (text.length > MAX_TEXT) return { status: "review", reason: "document trop long pour le filtre" };
   let answer = "";
   try {

@@ -14,7 +14,7 @@ export const PUBLISH_LICENCES = [
   { id: 'autorisation-ecrite', label: 'J’ai une autorisation écrite' },
 ];
 
-export const toDoc = (row, userId) => ({
+export const toDoc = (row, mine) => ({
   id: `u-${row.id}`,
   submissionId: row.id,
   titre: row.titre,
@@ -31,7 +31,7 @@ export const toDoc = (row, userId) => ({
   taille: row.size_bytes,
   path: row.file_path,
   status: row.status,
-  mine: row.user_id === userId,
+  mine,
 });
 
 /** `docs` : les publiés. `mine` : mes envois pas encore publiés. `available` : le serveur est installé. */
@@ -43,12 +43,14 @@ export const useShared = () => {
     if (!supabase || !userId) return setState({ available: false, docs: [], mine: [] });
     const { data, error } = await supabase
       .from('library_submissions')
-      .select('id,user_id,titre,niveau,matiere,annee,genre,source,licence,file_path,size_bytes,status')
+      .select('id,titre,niveau,matiere,annee,genre,source,licence,file_path,size_bytes,status')
       .in('status', ['published', 'pending', 'review', 'rejected'])
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) return undefined; // hors ligne ou pas installé : on garde ce qu'on avait
-    const all = data.map((r) => toDoc(r, userId));
+    const own = await supabase.rpc('library_mine');
+    const mine = new Set(own.data || []);
+    const all = data.map((r) => toDoc(r, mine.has(r.id)));
     return setState({
       available: true,
       docs: all.filter((d) => d.status === 'published'),
@@ -68,11 +70,11 @@ export const sharedUrl = async (path) => {
 };
 
 /** Dépose le PDF puis le fait filtrer. Renvoie `published`, `review` ou `rejected`. */
-export const publish = async (userId, file, info) => {
+export const publish = async (file, info) => {
   if (file.size > MAX_SHARED_BYTES) throw new Error('Le PDF dépasse 10 Mo.');
   const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   if (String.fromCharCode(...head) !== '%PDF-') throw new Error('Ce fichier n’est pas un PDF.');
-  const path = `${userId}/${crypto.randomUUID()}.pdf`;
+  const path = `${crypto.randomUUID()}.pdf`; // rien qui désigne la personne
   const up = await supabase.storage.from('library').upload(path, file, { contentType: 'application/pdf' });
   if (up.error) throw new Error('Envoi impossible. Vérifie ta connexion.');
   const { data: id, error } = await supabase.rpc('library_submit', {

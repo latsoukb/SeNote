@@ -41,7 +41,9 @@ alter table public.library_submissions force row level security;
 alter table public.library_reports enable row level security;
 alter table public.library_reports force row level security;
 revoke all on public.library_submissions, public.library_reports from anon, authenticated;
-grant select on public.library_submissions to authenticated;
+-- L'auteur n'est jamais lisible par les autres : ni `user_id`, ni `reason`, et le nom du fichier est tiré au hasard.
+grant select (id, titre, niveau, matiere, annee, genre, source, licence, file_path, size_bytes, status, created_at)
+  on public.library_submissions to authenticated;
 
 drop policy if exists "library_visible" on public.library_submissions;
 create policy "library_visible" on public.library_submissions for select to authenticated
@@ -54,7 +56,10 @@ create or replace function public.library_submit(
 declare me uuid := auth.uid(); new_id uuid;
 begin
   if me is null then raise exception 'not_signed_in'; end if;
-  if p_path !~ ('^' || me::text || '/[0-9a-zA-Z_-]+\.pdf$') then raise exception 'bad_path'; end if;
+  if p_path !~ '^[0-9a-f-]{36}\.pdf$'
+     or not exists (select 1 from storage.objects where bucket_id = 'library' and name = p_path and owner_id = me::text) then
+    raise exception 'bad_path';
+  end if;
   if (select count(*) from library_submissions where user_id = me and created_at > now() - interval '1 day') >= 5 then
     raise exception 'daily_limit';
   end if;
@@ -77,6 +82,12 @@ begin
   end if;
 end $$;
 
+-- Mes envois : la seule façon de savoir qu'un document est le sien.
+create or replace function public.library_mine() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select id from library_submissions where user_id = auth.uid();
+$$;
+
 -- L'auteur retire son document quand il veut.
 create or replace function public.library_withdraw(p_id uuid) returns void
 language sql security definer set search_path = public as $$
@@ -84,9 +95,9 @@ language sql security definer set search_path = public as $$
 $$;
 
 revoke all on function public.library_submit(text,text,text,integer,text,text,text,text,bigint),
-  public.library_report(uuid,text), public.library_withdraw(uuid) from public, anon;
+  public.library_report(uuid,text), public.library_withdraw(uuid), public.library_mine() from public, anon;
 grant execute on function public.library_submit(text,text,text,integer,text,text,text,text,bigint),
-  public.library_report(uuid,text), public.library_withdraw(uuid) to authenticated;
+  public.library_report(uuid,text), public.library_withdraw(uuid), public.library_mine() to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('library', 'library', false, 10485760, array['application/pdf'])
@@ -94,12 +105,12 @@ on conflict (id) do nothing;
 
 drop policy if exists "library_upload" on storage.objects;
 create policy "library_upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'library' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  with check (bucket_id = 'library' and name ~ '^[0-9a-f-]{36}\.pdf$');
 
 -- Un fichier se lit s'il est publié, ou si on l'a déposé soi-même.
 drop policy if exists "library_read" on storage.objects;
 create policy "library_read" on storage.objects for select to authenticated
   using (bucket_id = 'library' and (
-    (storage.foldername(name))[1] = (select auth.uid())::text
+    owner_id = (select auth.uid())::text
     or exists (select 1 from public.library_submissions s where s.file_path = name and s.status = 'published')
   ));

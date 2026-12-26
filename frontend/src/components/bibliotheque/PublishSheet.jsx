@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { toast } from 'sonner';
 import BottomSheet from '../ui/bottom-sheet';
 import ActionButton from '../ui/action-button';
-import { useAuth } from '../../context/AuthContext';
 import { publish, PUBLISH_LICENCES } from '../../lib/bibliotheque/shared';
 import { GENRES, RANGS } from '../../lib/bibliotheque/rangement';
 import { userMessage } from '../../lib/userMessage';
@@ -23,7 +22,6 @@ const RESULTS = {
 
 /** Proposer un PDF : fiche complète, droit confirmé, puis filtre automatique et vérification humaine. */
 const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
-  const { user } = useAuth();
   const [info, setInfo] = useState({ titre: '', niveau: '', matiere: '', annee: '', genre: 'cours', source: '', licence: '' });
   const [file, setFile] = useState(null);
   const [agree, setAgree] = useState(false);
@@ -35,7 +33,7 @@ const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
   const send = async () => {
     setBusy(true);
     try {
-      const status = await publish(user.id, file, info);
+      const status = await publish(file, info);
       const [title, description] = RESULTS[status] || RESULTS.review;
       (status === 'rejected' ? toast.error : toast.success)(title, { description });
       onSent();
