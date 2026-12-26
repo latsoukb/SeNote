@@ -3,7 +3,6 @@ import { getAllNotebookPages } from '../lib/notebookSections';
 import { renderNotebookPage } from '../lib/split/notebookPages';
 import {
   clampPage,
-  clampProportion,
   clampZoom,
   loadSplitPrefs,
   rememberDocument,
@@ -11,10 +10,9 @@ import {
 } from '../lib/split/splitPrefs';
 
 /**
- * Mode Split : un document (ou une vidéo) ouvert à côté du cahier, côte à côte par défaut.
- * Disposition : accrochée (volet), flottante (fenêtre déplaçable) ou rangée (languette sur un bord).
- * L'état vit ici, au-dessus des routes : la page lue, le zoom et la disposition survivent à la
- * rotation, au plein écran et au passage d'un cahier à l'autre. Rien ici n'écrit dans un cahier.
+ * Un document (ou une vidéo) ouvert sur le cahier, dans une fenêtre flottante.
+ * L'état vit ici, au-dessus des routes : la page lue, le zoom, la rotation et la place de la fenêtre
+ * survivent à la rotation de l'écran et au passage d'un cahier à l'autre. Rien ici n'écrit dans un cahier.
  */
 const SplitContext = createContext(null);
 
@@ -23,7 +21,7 @@ export const SplitProvider = ({ children }) => {
   const [reference, setReference] = useState(null); // { doc, pages: string[] } ou { doc, video }
   const [page, setPageRaw] = useState(0);
   const [zoom, setZoomRaw] = useState(1);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [rotation, setRotation] = useState(0);
 
   useEffect(() => {
     saveSplitPrefs(prefs);
@@ -37,33 +35,29 @@ export const SplitProvider = ({ children }) => {
     if (!docId) return;
     setPrefs((p) => {
       const prev = p.positions[docId];
-      if (prev && prev.page === page && prev.zoom === zoom) return p;
-      return { ...p, positions: { ...p.positions, [docId]: { page, zoom } } };
+      if (prev && prev.page === page && prev.zoom === zoom && (prev.rotation || 0) === rotation) return p;
+      return { ...p, positions: { ...p.positions, [docId]: { page, zoom, rotation } } };
     });
-  }, [docId, page, zoom]);
+  }, [docId, page, zoom, rotation]);
 
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-
-  // Ouvrir un document : il s'affiche accroché (à côté), sauf si on l'avait flottant.
-  const showAfterOpen = (p) => (p.view === 'tab' ? { ...p, view: 'docked' } : p);
 
   const openReference = useCallback((doc, pages) => {
     const saved = prefsRef.current.positions[doc.id];
     setPageRaw(clampPage(saved?.page ?? 0, pages.length));
     setZoomRaw(clampZoom(saved?.zoom ?? 1));
-    setReference({ doc: { id: doc.id, titre: doc.titre, fichier: doc.fichier, pages: doc.pages, matiere: doc.matiere }, pages });
-    setFullscreen(false);
-    setPrefs((p) => ({ ...showAfterOpen(p), recents: rememberDocument(p.recents, doc) }));
+    setRotation(saved?.rotation || 0);
+    setReference({ doc: { id: doc.id, titre: doc.titre, fichier: doc.fichier, pages: doc.pages, matiere: doc.matiere, lien: doc.lien }, pages });
+    setPrefs((p) => ({ ...p, recents: rememberDocument(p.recents, doc) }));
   }, []);
 
   // Vidéo : lien YouTube / Vimeo reconnu, ou fichier du téléphone lu sur place (jamais envoyé).
   const openVideo = useCallback((video) => {
     setPageRaw(0);
     setZoomRaw(1);
+    setRotation(0);
     setReference({ doc: { id: `video:${video.id}`, titre: video.titre, kind: 'video' }, pages: [], video });
-    setFullscreen(false);
-    setPrefs((p) => showAfterOpen(p));
   }, []);
 
   // Second cahier (lecture seule) : pages dessinées une à une, en arrière-plan, de la première à la dernière.
@@ -71,9 +65,8 @@ export const SplitProvider = ({ children }) => {
     const saved = prefsRef.current.positions[doc.id];
     setPageRaw(clampPage(saved?.page ?? 0, source.length));
     setZoomRaw(clampZoom(saved?.zoom ?? 1));
+    setRotation(saved?.rotation || 0);
     setReference({ doc, pages: source.map(() => ''), source });
-    setFullscreen(false);
-    setPrefs((p) => showAfterOpen(p));
   }, []);
 
   const openNotebook = useCallback(
@@ -105,10 +98,7 @@ export const SplitProvider = ({ children }) => {
     };
   }, [notebookSource]);
 
-  const closeReference = useCallback(() => {
-    setReference(null);
-    setFullscreen(false);
-  }, []);
+  const closeReference = useCallback(() => setReference(null), []);
 
   // Le fichier local n'est libéré que quand on ferme ou qu'on passe à autre chose.
   const objectUrl = reference?.video?.objectUrl;
@@ -117,17 +107,16 @@ export const SplitProvider = ({ children }) => {
   const count = reference?.pages.length || 0;
   const setPage = useCallback((n) => setPageRaw(clampPage(n, count)), [count]);
   const setZoom = useCallback((z) => setZoomRaw(clampZoom(z)), []);
+  const rotate = useCallback(() => setRotation((r) => (r + 90) % 360), []);
 
   const value = useMemo(
     () => ({
       reference,
       page,
       zoom,
-      fullscreen,
-      proportion: prefs.proportion,
-      swapped: prefs.swapped,
+      rotation,
+      rotate,
       mode: prefs.mode,
-      view: prefs.view,
       float: prefs.float,
       recents: prefs.recents,
       openReference,
@@ -137,19 +126,11 @@ export const SplitProvider = ({ children }) => {
       closeReference,
       setPage,
       setZoom,
-      setFullscreen,
-      setProportion: (p) => patchPrefs({ proportion: clampProportion(p) }),
-      toggleSwap: () => setPrefs((p) => ({ ...p, swapped: !p.swapped })),
       setMode: (mode) => patchPrefs({ mode }),
-      /** Accroché d'un côté (« left » : document à gauche ; « right » : à droite). */
-      dockTo: (side) => patchPrefs({ view: 'docked', swapped: side === 'right' }),
-      /** Fenêtre flottante, à cette position (rectangle en px). */
-      floatAt: (float) => patchPrefs({ view: 'floating', float }),
-      /** Rangé : languette sur le bord du panneau accroché. */
-      hidePane: () => patchPrefs({ view: 'tab' }),
-      showPane: () => patchPrefs({ view: 'docked' }),
+      /** Place de la fenêtre (rectangle en px). */
+      floatAt: (float) => patchPrefs({ float }),
     }),
-    [reference, page, zoom, fullscreen, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, rotation, rotate, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

@@ -23,15 +23,15 @@ import { useEntitlement } from '../../context/EntitlementContext';
 import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import { useSplit } from '../../context/SplitContext';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
-import { useSenia } from '../../context/SeniaContext';
 import { levelInfo } from '../../lib/senia/storage';
 import { coverForColor, folderForSubject, formatSize, licenceLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
-import { filterDocs, genreLabel, groupDocs, rangLabel, RANGS, rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
+import { countByRank, facets, filterDocs, genreLabel, groupDocs, rangLabel, RANGS, rankOf } from '../../lib/bibliotheque/rangement';
 import { removeFile, saveToDevice, storedIds } from '../../lib/bibliotheque/files';
 import { report, useShared, withdraw } from '../../lib/bibliotheque/shared';
 import PublishSheet from './PublishSheet';
 import DocumentRow from './DocumentRow';
 import PdfViewer from './PdfViewer';
+import SourceLink from './SourceLink';
 import { downloadDocumentPages, originOf } from '../../lib/bibliotheque/download';
 import { SOURCE_DROPPED_MESSAGE } from '../../lib/pdfImport';
 import { flattenPages, getNotebookSections } from '../../lib/notebookSections';
@@ -223,7 +223,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
   const { updateNotebookSession, openIds } = useOpenNotebooks();
   const { openReference } = useSplit();
   const [mode, setMode] = useState('new');
-  // Pour « Lire à côté » : le cahier ouvert en dernier, sinon le plus récent.
+  // Pour le document flottant : le cahier ouvert en dernier, sinon le plus récent.
   const [notebookId, setNotebookId] = useState(null);
   const [step, setStep] = useState(null); // { phase, progress } pendant le téléchargement
   const [where, setWhere] = useState('end'); // start | end | after : place dans un cahier existant
@@ -258,7 +258,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
 
   if (!doc) return null;
   const busy = Boolean(step);
-  // Ajouter des pages : jamais dans un cahier verrouillé (lecture seule). Lire à côté : permis.
+  // Ajouter des pages : jamais dans un cahier verrouillé (lecture seule). Le document flottant : permis.
   const sorted = notebooks
     .filter((n) => mode === 'split' || !isNotebookLocked(n.id))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -272,7 +272,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
   // Le bouton dit où on en est : étape manquante, puis l'action exacte.
   const actionLabel =
     mode === 'split'
-      ? 'Ouvrir à côté du cahier'
+      ? 'Ouvrir en document flottant'
       : mode === 'new'
         ? 'Télécharger dans mes cahiers'
         : !notebookId
@@ -300,7 +300,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
         if (!target) throw new Error('Choisis un cahier');
         const ref = await loadReferenceDoc(doc, setStep);
         openReference(doc, ref.pages);
-        toast.success('Document ouvert à côté du cahier', { description: `« ${doc.titre} » · ${target.title}` });
+        toast.success('Document ouvert sur le cahier', { description: `« ${doc.titre} » · ${target.title}` });
         onOpenChange(false);
         navigate(`/notebook/${notebookId}`);
         return;
@@ -371,7 +371,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
           </div>
         ) : (
           <>
-            <ActionButton onClick={() => onOpenChange(false)}>Annuler</ActionButton>
+            <ActionButton onClick={() => onOpenChange(false)}>Fermer</ActionButton>
             <ActionButton variant="primary" onClick={run} disabled={!canDownload}>
               {actionLabel}
             </ActionButton>
@@ -426,9 +426,11 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
         <InfoRow label="Année">{doc.annee || 'Non précisée'}</InfoRow>
         <InfoRow label="Nature">{genreLabel(doc.genre)}</InfoRow>
         <InfoRow label="Fichier">{doc.pages ? `${doc.pages} page${doc.pages > 1 ? 's' : ''} · ` : ''}{formatSize(doc.taille)}</InfoRow>
-        <InfoRow label="Source">{doc.source}</InfoRow>
+        <InfoRow label="Source">
+          {doc.source}
+          <SourceLink doc={doc} className="flex type-footnote" />
+        </InfoRow>
         <InfoRow label="Licence">{licenceLabel(doc.licence)}</InfoRow>
-        {doc.exemple ? <InfoRow label="Statut">Document d’exemple, écrit pour SeNote</InfoRow> : null}
       </dl>
 
       <p className="mb-2 type-footnote font-semibold text-ui-label-2">Où le mettre ?</p>
@@ -436,7 +438,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
         {[
           { id: 'new', label: 'Nouveau cahier', icon: BookPlus },
           { id: 'append', label: 'Cahier existant', icon: FolderInput },
-          { id: 'split', label: 'Lire à côté', icon: Columns2 },
+          { id: 'split', label: 'Flottant', icon: Columns2 },
         ].map((o) => (
           <button
             key={o.id}
@@ -446,7 +448,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
             disabled={busy}
             onClick={() => {
               setMode(o.id);
-              // Pour lire à côté, on propose d'abord le cahier ouvert en dernier.
+              // Pour le document flottant, on propose d'abord le cahier ouvert en dernier.
               if (o.id === 'split' && !notebookId) {
                 const lastOpen = [...(openIds || [])].reverse().find((id) => sorted.some((n) => n.id === id));
                 setNotebookId(lastOpen || sorted[0]?.id || null);
@@ -475,7 +477,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
           <div ref={listRef} data-step="cahiers" className="scroll-mt-1">
           <p className="mb-2 type-callout text-ui-label-2">
             {mode === 'split'
-              ? 'Le document s’ouvre à côté du cahier choisi, en lecture seule : il n’est pas ajouté au cahier.'
+              ? 'Le document flotte sur le cahier choisi, en lecture seule : il n’est pas ajouté au cahier.'
               : `Les pages s’ajoutent dans un nouvel intercalaire « ${doc.titre} ». Choisis le cahier, puis l’endroit.`}
           </p>
           <ul role="radiogroup" aria-label="Cahier" className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
@@ -553,14 +555,35 @@ const Section = ({ group, open, onToggle, rows }) => (
   </section>
 );
 
+/** Un filtre en pastille : « Toutes … » ou la valeur choisie. */
+const FilterMenu = ({ label, allLabel, value, options, onChange, text = String }) => (
+  <Menu>
+    <MenuTrigger asChild>
+      <button type="button" aria-label={`${label} : ${value === 'all' ? allLabel : text(value)}`} className={chipClass(value !== 'all')}>
+        {value === 'all' ? allLabel : text(value)}
+        <Icon icon={ChevronDown} size="menu" />
+      </button>
+    </MenuTrigger>
+    <MenuContent align="start" className="max-h-[60dvh] w-[18rem] overflow-y-auto">
+      {['all', ...options].map((o) => (
+        <MenuItem key={o} icon={value === o ? Check : undefined} onSelect={() => onChange(o)}>
+          {o === 'all' ? allLabel : text(o)}
+        </MenuItem>
+      ))}
+    </MenuContent>
+  </Menu>
+);
+
+const NO_FILTER = { matiere: 'all', annee: 'all', genre: 'all', serie: 'all' };
+
 /** Bibliothèque : par niveau, puis matière, puis année ; recherche par mots et filtres. */
 const BibliothequeView = () => {
   const { status, data, fetchedAt, refresh } = useCatalogue();
-  const { level } = useSenia();
   const shared = useShared();
   const [publishing, setPublishing] = useState(false);
-  const [rang, setRang] = useState(() => rankForClass(level?.level));
-  const [subject, setSubject] = useState('all');
+  const [rang, setRang] = useState('all');
+  const [filters, setFilters] = useState(NO_FILTER);
+  const setFilter = (key) => (value) => setFilters((f) => ({ ...f, [key]: value }));
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [opened, setOpened] = useState(() => new Set());
@@ -572,7 +595,7 @@ const BibliothequeView = () => {
   useEffect(() => {
     refreshKept();
   }, [refreshKept]);
-  useEffect(() => setShown(PAGE), [q, rang, subject, onlyKept]);
+  useEffect(() => setShown(PAGE), [q, rang, filters, onlyKept]);
   const closeReader = useCallback(() => setReading(null), []);
 
   const names = useMemo(() => Object.fromEntries((data?.matieres || []).map((m) => [m.id, m.libelle])), [data]);
@@ -587,7 +610,16 @@ const BibliothequeView = () => {
   }, [everything, kept, onlyKept]);
   const forRank = useMemo(() => filterDocs(all, names, { rang }), [all, names, rang]);
   const subjects = useMemo(() => [...new Set(forRank.map((d) => d.matiere))].sort((a, b) => (names[a] || a).localeCompare(names[b] || b, 'fr')), [forRank, names]);
-  const docs = useMemo(() => filterDocs(forRank, names, { q, matiere: subject }), [forRank, names, q, subject]);
+  const options = useMemo(() => facets(forRank), [forRank]);
+  const docs = useMemo(() => filterDocs(forRank, names, { q, ...filters }), [forRank, names, q, filters]);
+  // Compteurs : ce que chaque niveau montrerait avec la recherche et les filtres communs à tous.
+  const counts = useMemo(
+    () => countByRank(filterDocs(all, names, { q, annee: filters.annee, genre: filters.genre })),
+    [all, names, q, filters.annee, filters.genre]
+  );
+  const filtered = Boolean(q.trim()) || rang !== 'all' || onlyKept || Object.values(filters).some((v) => v !== 'all');
+  // Rien à ce niveau, filtres ou pas : il se remplira.
+  const emptyLevel = rang !== 'all' && !everything.some((d) => rankOf(d) === rang);
   const groups = useMemo(() => (q.trim() ? [] : groupDocs(docs, names, rang === 'all')), [docs, names, q, rang]);
   const openDoc = byId.get(openId) || null;
   const matiereOf = (d) => (data?.matieres || []).find((m) => m.id === d.matiere);
@@ -613,9 +645,16 @@ const BibliothequeView = () => {
     );
   }
 
+  // Matière et série n'ont de sens que dans un niveau : elles repartent à zéro quand il change.
   const pick = (next) => {
     setRang(next);
-    setSubject('all');
+    setFilters((f) => ({ ...f, matiere: 'all', serie: 'all' }));
+  };
+  const reset = () => {
+    setRang('all');
+    setFilters(NO_FILTER);
+    setQ('');
+    setOnlyKept(false);
   };
 
   return (
@@ -643,29 +682,30 @@ const BibliothequeView = () => {
         {[...RANGS, { id: 'all', label: 'Tous' }].map((r) => (
           <button key={r.id} type="button" role="radio" aria-checked={rang === r.id} onClick={() => pick(r.id)} className={chipClass(rang === r.id)}>
             {r.label}
+            <span className="type-caption tabular-nums opacity-70">{counts[r.id] || 0}</span>
           </button>
         ))}
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Menu>
-          <MenuTrigger asChild>
-            <button type="button" className={chipClass(subject !== 'all')}>
-              {subject === 'all' ? 'Toutes les matières' : names[subject]}
-              <Icon icon={ChevronDown} size="menu" />
-            </button>
-          </MenuTrigger>
-          <MenuContent align="start" className="max-h-[60dvh] w-[18rem] overflow-y-auto">
-            {['all', ...subjects].map((id) => (
-              <MenuItem key={id} icon={subject === id ? Check : undefined} onSelect={() => setSubject(id)}>
-                {id === 'all' ? 'Toutes les matières' : names[id]}
-              </MenuItem>
-            ))}
-          </MenuContent>
-        </Menu>
+        <FilterMenu label="Matière" allLabel="Toutes les matières" value={filters.matiere} options={subjects} text={(id) => names[id]} onChange={setFilter('matiere')} />
+        {options.annees.length ? (
+          <FilterMenu label="Année" allLabel="Toutes les années" value={filters.annee} options={options.annees} onChange={setFilter('annee')} />
+        ) : null}
+        {options.genres.length > 1 || filters.genre !== 'all' ? (
+          <FilterMenu label="Type" allLabel="Tous les types" value={filters.genre} options={options.genres} text={genreLabel} onChange={setFilter('genre')} />
+        ) : null}
+        {options.series.length ? (
+          <FilterMenu label="Série" allLabel="Toutes les séries" value={filters.serie} options={options.series} text={(s) => `Série ${s}`} onChange={setFilter('serie')} />
+        ) : null}
         <button type="button" aria-pressed={onlyKept} onClick={() => setOnlyKept((v) => !v)} className={chipClass(onlyKept)}>
           Hors ligne
         </button>
+        {filtered ? (
+          <button type="button" onClick={reset} className="h-11 shrink-0 rounded-full px-3 type-footnote font-semibold text-brand-700 outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300">
+            Réinitialiser les filtres
+          </button>
+        ) : null}
         <span className="ml-auto type-footnote tabular-nums text-ui-label-2" role="status">
           {docs.length} document{docs.length > 1 ? 's' : ''}
         </span>
@@ -683,13 +723,13 @@ const BibliothequeView = () => {
       ) : null}
 
       {docs.length === 0 ? (
-        <EmptyState icon={LibraryIcon} title="Rien pour l’instant" className="py-10">
-          {forRank.length === 0 && !onlyKept
-            ? `Pas encore de document autorisé pour ce niveau (${rangLabel(rang)}).`
-            : onlyKept && forRank.length === 0
+        <EmptyState icon={LibraryIcon} title={emptyLevel ? 'Bientôt disponible' : 'Rien à afficher'} className="py-10">
+          {emptyLevel
+            ? `Les documents du niveau ${rangLabel(rang)} arrivent.`
+            : onlyKept && !kept.size
               ? 'Ouvre un document : il restera disponible sans Internet.'
               : 'Aucun document ne correspond à cette recherche.'}
-          {rang !== 'all' && q.trim() && forRank.length ? (
+          {!emptyLevel && rang !== 'all' && q.trim() && counts.all ? (
             <ActionButton className="mt-3" onClick={() => pick('all')}>Chercher dans tous les niveaux</ActionButton>
           ) : null}
         </EmptyState>

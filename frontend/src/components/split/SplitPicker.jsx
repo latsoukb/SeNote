@@ -118,8 +118,8 @@ const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
     <BottomSheet
       open={open}
       onOpenChange={(v) => !busy && onOpenChange(v)}
-      title="Un document à côté du cahier"
-      description="Il reste en lecture seule : il ne modifie ni ton cahier ni le document d’origine."
+      title="Un document sur le cahier"
+      description="Une fenêtre flottante, en lecture seule : ton cahier n’est pas modifié."
       footer={
         busy ? (
           <p className="w-full text-right type-footnote tabular-nums text-ui-label-2" role="status" aria-live="polite">
@@ -137,7 +137,7 @@ const SplitPicker = ({ open, onOpenChange, currentNotebookId }) => {
                 Fermer le document ouvert
               </ActionButton>
             ) : null}
-            <ActionButton onClick={() => onOpenChange(false)}>Annuler</ActionButton>
+            <ActionButton onClick={() => onOpenChange(false)}>Fermer</ActionButton>
           </>
         )
       }

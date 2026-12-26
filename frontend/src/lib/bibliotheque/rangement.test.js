@@ -1,4 +1,4 @@
-import { filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
+import { countByRank, facets, filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
 import { sanitize } from './catalogue';
 
 const matieres = { maths: 'Mathématiques', 'histoire-geo': 'Histoire-Géographie', lettres: 'Lettres' };
@@ -51,4 +51,19 @@ test('le catalogue écarte tout document sans source, licence, matière connue o
   expect(clean.documents).toEqual([ok]);
   expect(clean.matieres[0]).toMatchObject({ id: 'maths', libelle: 'Mathématiques' });
   expect(sanitize(null)).toBeNull();
+});
+
+test('filtres année, type et série, compteurs par niveau', () => {
+  const docs = [
+    { id: 'a', titre: 'A', niveau: 'bac', matiere: 'maths', annee: 2025, genre: 'sujet', serie: 'S1, S2' },
+    { id: 'b', titre: 'B', niveau: 'bac', matiere: 'maths', annee: 2024, genre: 'corrige', serie: 'S2' },
+    { id: 'c', titre: 'C', niveau: 'bfem', matiere: 'maths', annee: 2024, genre: 'cours' },
+  ];
+  const ids = (f) => filterDocs(docs, {}, f).map((d) => d.id);
+  expect(ids({ annee: 2024 })).toEqual(['b', 'c']);
+  expect(ids({ genre: 'sujet' })).toEqual(['a']);
+  expect(ids({ serie: 'S1' })).toEqual(['a']);
+  expect(ids({ serie: 'S2', annee: 2024 })).toEqual(['b']);
+  expect(facets(docs)).toEqual({ annees: [2025, 2024], genres: ['sujet', 'corrige', 'cours'], series: ['S1', 'S2'] });
+  expect(countByRank(docs)).toEqual({ all: 3, bac: 2, bfem: 1 });
 });

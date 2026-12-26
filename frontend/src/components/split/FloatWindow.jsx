@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useSplit } from '../../context/SplitContext';
-import { clampFloat, defaultFloat, resizeFromLeft, resizeFromTop, settleFloat } from '../../lib/split/geometry';
-import SplitReader, { ReaderButton } from './SplitReader';
+import { clampFloat, defaultFloat, resizeFromCorner, resizeFromLeft, resizeFromTop } from '../../lib/split/geometry';
+import SplitReader from './SplitReader';
 
 /** Taille de l'écran, mise à jour à la rotation. */
 export const useViewport = () => {
@@ -21,105 +20,50 @@ export const useViewport = () => {
 };
 
 /**
- * Document en fenêtre flottante (quand on l'a sorti du volet). On la déplace par son en-tête ;
- * on la redimensionne par le haut et par le bord gauche ; lâchée contre un bord, elle se range.
+ * Le document, en fenêtre flottante. On la déplace par son en-tête ; on la redimensionne par le haut,
+ * par le bord gauche ou par le coin bas droit. Doigt, stylet et souris font pareil.
  * La page lue vit dans le contexte : elle ne se perd pas.
  */
 const FloatWindow = ({ vp }) => {
-  const { reference, page, float: stored, floatAt, dockTo } = useSplit();
+  const { reference, float: stored, floatAt } = useSplit();
   const base = clampFloat(stored || defaultFloat(vp.w, vp.h), vp.w, vp.h);
   const [live, setLive] = useState(null); // rectangle pendant un geste
   const gesture = useRef(null);
   if (!reference) return null;
   const rect = live || base;
 
-  const finish = (r) => {
-    setLive(null);
-    gesture.current = null;
-    floatAt(r);
-  };
-
-  // En-tête : déplacer, ou lâcher contre un bord pour ranger.
-  const headerProps = {
+  // Les quatre gestes se suivent pareil ; seul change le rectangle qu'ils calculent. Le dernier
+  // rectangle est gardé avec le geste : au lever, rien n'est perdu même si l'écran n'a pas suivi.
+  const handle = (compute) => ({
     onPointerDown: (e) => {
       if (e.target.closest('button')) return;
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, r: base };
+      gesture.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, r: base, last: null };
     },
     onPointerMove: (e) => {
       const g = gesture.current;
-      if (g?.kind !== 'move') return;
-      setLive({ ...g.r, x: g.r.x + e.clientX - g.sx, y: g.r.y + e.clientY - g.sy });
+      if (g?.id !== e.pointerId) return;
+      g.last = compute(g.r, e.clientX - g.sx, e.clientY - g.sy);
+      setLive(g.last);
     },
     onPointerUp: (e) => {
       const g = gesture.current;
+      if (g?.id !== e.pointerId) return;
       gesture.current = null;
-      if (g?.kind !== 'move') return;
-      const next = live || base;
       setLive(null);
-      const s = settleFloat(next, e.clientX, vp.w, vp.h);
-      if (s.view === 'docked') dockTo(s.side);
-      else floatAt(s.float);
+      if (g.last) floatAt(g.last);
     },
     onPointerCancel: () => {
       gesture.current = null;
       setLive(null);
     },
-  };
+  });
 
-  // Poignée du haut : redimensionner la hauteur, le bas reste en place.
-  const topProps = {
-    onPointerDown: (e) => {
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      gesture.current = { kind: 'top', sy: e.clientY, r: base };
-    },
-    onPointerMove: (e) => {
-      const g = gesture.current;
-      if (g?.kind !== 'top') return;
-      setLive(resizeFromTop(g.r, e.clientY - g.sy, vp.h));
-    },
-    onPointerUp: () => {
-      const g = gesture.current;
-      if (g?.kind === 'top' && live) finish(live);
-      else {
-        gesture.current = null;
-        setLive(null);
-      }
-    },
-    onPointerCancel: () => {
-      gesture.current = null;
-      setLive(null);
-    },
-  };
-
-  // Poignée gauche : redimensionner la largeur, le bord droit reste en place.
-  const leftProps = {
-    onPointerDown: (e) => {
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      gesture.current = { kind: 'left', sx: e.clientX, r: base };
-    },
-    onPointerMove: (e) => {
-      const g = gesture.current;
-      if (g?.kind !== 'left') return;
-      setLive(resizeFromLeft(g.r, e.clientX - g.sx, vp.w));
-    },
-    onPointerUp: () => {
-      const g = gesture.current;
-      if (g?.kind === 'left' && live) finish(live);
-      else {
-        gesture.current = null;
-        setLive(null);
-      }
-    },
-    onPointerCancel: () => {
-      gesture.current = null;
-      setLive(null);
-    },
-  };
-
-  const nearSide = rect.x + rect.w / 2 > vp.w / 2 ? 'right' : 'left';
+  const headerProps = handle((r, dx, dy) => clampFloat({ ...r, x: r.x + dx, y: r.y + dy }, vp.w, vp.h));
+  const topProps = handle((r, dx, dy) => resizeFromTop(r, dy, vp.h));
+  const leftProps = handle((r, dx) => resizeFromLeft(r, dx, vp.w));
+  const cornerProps = handle((r, dx, dy) => resizeFromCorner(r, dx, dy, vp.w, vp.h));
 
   return (
     <div
@@ -129,17 +73,7 @@ const FloatWindow = ({ vp }) => {
       className="fixed z-[45] overflow-hidden rounded-2xl bg-ui-surface shadow-[0_8px_30px_rgb(0_0_0/0.35),0_0_0_0.5px_rgb(0_0_0/0.2)]"
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
     >
-      <SplitReader
-        variant="pip"
-        headerProps={headerProps}
-        extraButtons={
-          <ReaderButton
-            icon={nearSide === 'right' ? ChevronsRight : ChevronsLeft}
-            label={nearSide === 'right' ? 'Accrocher à droite' : 'Accrocher à gauche'}
-            onClick={() => dockTo(nearSide)}
-          />
-        }
-      />
+      <SplitReader headerProps={headerProps} />
       <div
         {...topProps}
         role="separator"
@@ -156,6 +90,15 @@ const FloatWindow = ({ vp }) => {
         data-split-resize="left"
         className="absolute inset-y-0 left-0 z-10 w-2.5 cursor-ew-resize touch-none"
       />
+      <div
+        {...cornerProps}
+        role="separator"
+        aria-label="Redimensionner par le coin"
+        data-split-resize="corner"
+        className="absolute bottom-0 right-0 z-10 flex h-11 w-11 cursor-nwse-resize touch-none items-end justify-end p-1.5"
+      >
+        <span aria-hidden="true" className="h-4 w-4 rounded-br-lg border-b-[3px] border-r-[3px] border-ui-label-2/70" />
+      </div>
     </div>
   );
 };

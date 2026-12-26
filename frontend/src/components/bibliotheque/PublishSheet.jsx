@@ -52,7 +52,7 @@ const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
       description="Une personne le vérifie avant sa publication. Ton nom n’est pas affiché."
       footer={
         <>
-          <ActionButton onClick={() => onOpenChange(false)} disabled={busy}>Annuler</ActionButton>
+          <ActionButton onClick={() => onOpenChange(false)} disabled={busy}>Fermer</ActionButton>
           <ActionButton variant="primary" onClick={send} disabled={!ready || busy}>{busy ? 'Envoi…' : 'Envoyer'}</ActionButton>
         </>
       }
@@ -81,7 +81,7 @@ const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
         </Field>
         <Field label="Nature">
           <select value={info.genre} onChange={set('genre')} className={field}>
-            {Object.entries(GENRES).filter(([id]) => id !== 'article').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {Object.entries(GENRES).filter(([id]) => id !== 'article' && id !== 'these').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </Field>
       </div>

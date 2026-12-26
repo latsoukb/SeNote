@@ -1,17 +1,12 @@
 /**
  * Géométrie du Split, sans React : fenêtre flottante, redimensionnement par le haut et par le
- * bord gauche, rangement sur un bord de l'écran. Toutes les fonctions sont pures et testées.
+ * bord gauche et par le coin. Toutes les fonctions sont pures et testées.
  */
 
-/** Distance au bord (px) sous laquelle un panneau lâché se range sur ce bord. */
-export const DOCK_EDGE = 28;
 /** Marge minimale à l'écran (px). */
 export const SCREEN_MARGIN = 8;
 export const MIN_FLOAT_W = 240;
 export const MIN_FLOAT_H = 280;
-/** Largeur du panneau (en fraction de l'écran) sous laquelle le séparateur range le panneau. */
-export const COLLAPSE_FRACTION = 0.12;
-
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
 /** Fenêtre flottante par défaut : à droite, pleine hauteur utile, sans recouvrir la barre du haut. */
@@ -47,34 +42,14 @@ export const resizeFromLeft = (r, dx, vw) => {
   return clampFloat({ ...r, x, w: right - x }, vw, Infinity);
 };
 
-/** Bord vers lequel le doigt pousse (null si on est loin des deux bords). */
-export const edgeAt = (x, vw) => {
-  if (x < DOCK_EDGE) return 'left';
-  if (x > vw - DOCK_EDGE) return 'right';
-  return null;
-};
-
-/**
- * Fin d'un glisser de fenêtre flottante. Lâchée contre un bord : rangée sur ce bord.
- * Sinon : elle reste flottante, à l'endroit où on l'a lâchée.
- */
-export const settleFloat = (r, pointerX, vw, vh) => {
-  const side = edgeAt(pointerX, vw);
-  if (side) return { view: 'docked', side };
-  return { view: 'floating', float: clampFloat(r, vw, vh) };
-};
-
-/**
- * Fin d'un glisser de panneau accroché (séparateur, ou en-tête). Le séparateur, tiré jusqu'au
- * bord, range le panneau. `paneFraction` : largeur du panneau en fraction de l'écran.
- */
-export const dividerCollapses = (paneFraction) => paneFraction < COLLAPSE_FRACTION;
-
-/**
- * En-tête d'un panneau accroché, lâché hors du panneau : il devient une fenêtre flottante
- * posée sous le doigt (le point de prise reste sous le doigt).
- */
-export const detachedFloat = (pointer, grab, vw, vh) => {
-  const base = defaultFloat(vw, vh);
-  return clampFloat({ ...base, x: pointer.x - grab.x, y: pointer.y - grab.y }, vw, vh);
-};
+/** Redimensionnement par le coin bas droit : le coin haut gauche reste fixe. */
+export const resizeFromCorner = (r, dx, dy, vw, vh) =>
+  clampFloat(
+    {
+      ...r,
+      w: clamp(r.w + dx, MIN_FLOAT_W, vw - SCREEN_MARGIN - r.x),
+      h: clamp(r.h + dy, MIN_FLOAT_H, vh - SCREEN_MARGIN - r.y),
+    },
+    vw,
+    vh
+  );

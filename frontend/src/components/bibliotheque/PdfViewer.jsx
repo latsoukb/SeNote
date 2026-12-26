@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, X } from 'lucide-react';
 import IconButton from '../ui/icon-button';
+import SourceLink from './SourceLink';
+import { dragToScroll } from '../../lib/penScroll';
 import { getDocumentBuffer } from '../../lib/bibliotheque/files';
 import { userMessage } from '../../lib/userMessage';
 
@@ -60,6 +62,7 @@ const PdfViewer = ({ doc, onClose, onKept }) => {
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const scroller = useRef(null);
+  useEffect(() => dragToScroll(scroller.current), []);
 
   useEffect(() => {
     let alive = true;
@@ -115,6 +118,11 @@ const PdfViewer = ({ doc, onClose, onKept }) => {
           </div>
         )}
       </div>
+      {doc.lien ? (
+        <footer className="shrink-0 border-t border-ui-separator/70 px-3 pb-[env(safe-area-inset-bottom)] text-center">
+          <SourceLink doc={doc} className="type-footnote">Source : {doc.source}</SourceLink>
+        </footer>
+      ) : null}
     </div>,
     document.body
   );

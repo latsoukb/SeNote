@@ -138,7 +138,7 @@ const EditorBars = ({
       {onSplit ? (
         <IconButton
           icon={Columns2}
-          label="Un document à côté du cahier (Split)"
+          label="Un document flottant sur le cahier"
           active={splitOpen}
           onClick={onSplit}
         />

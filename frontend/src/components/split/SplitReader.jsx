@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, Plus, Rows3, Square, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCw, Rows3, Square, X } from 'lucide-react';
+import SourceLink from '../bibliotheque/SourceLink';
+import { dragToScroll } from '../../lib/penScroll';
 import { cn } from '@/lib/utils';
 import { PAGE_H, PAGE_W } from '../../lib/pageDimensions';
 import { useSplit } from '../../context/SplitContext';
@@ -32,7 +34,7 @@ export const ReaderButton = ({ icon: Ico, label, onClick, active = false, disabl
  * avec les boutons, le pincement ou Ctrl + molette. Le cahier n'est jamais touché d'ici.
  */
 const ReaderBody = () => {
-  const { reference, page, setPage, zoom, setZoom, mode } = useSplit();
+  const { reference, page, setPage, zoom, setZoom, mode, rotation } = useSplit();
   const scrollRef = useRef(null);
   const pageEls = useRef([]);
   const ignoreScrollUntil = useRef(0);
@@ -50,7 +52,8 @@ const ReaderBody = () => {
   }, []);
 
   const pageW = Math.max(60, (width - 16) * zoom);
-  const pageH = pageW * (PAGE_H / PAGE_W);
+  const turned = rotation % 180 !== 0;
+  const pageH = pageW * (turned ? PAGE_W / PAGE_H : PAGE_H / PAGE_W);
   const total = reference.pages.length;
 
   const scrollToPage = useCallback((i) => {
@@ -85,6 +88,9 @@ const ReaderBody = () => {
     const idx = Math.min(total - 1, Math.max(0, Math.floor((el.scrollTop + el.clientHeight / 3) / (pageH + GAP))));
     if (idx !== latest.current.page) setPage(idx);
   };
+
+  // Le stylet fait défiler comme le doigt.
+  useEffect(() => dragToScroll(scrollRef.current), []);
 
   // Pincement à deux doigts et Ctrl + molette : zoom du document seulement.
   useEffect(() => {
@@ -134,26 +140,32 @@ const ReaderBody = () => {
       onScroll={onScroll}
       data-split-scroll
       aria-label={`Document : ${reference.doc.titre}`}
-      // Le doigt défile ce document ; le stylet est réservé au cahier (aucun geste n'est partagé).
+      // Doigt ou stylet : on fait défiler ce document, jamais le cahier.
       className="relative min-h-0 flex-1 select-none overflow-auto overscroll-contain bg-slate-300/70 py-2 dark:bg-chrome-900"
       style={{ touchAction: 'pan-x pan-y' }}
     >
       <div className="mx-auto flex flex-col items-center" style={{ gap: GAP, width: Math.max(pageW + 16, width) }}>
         {shown.map((i) =>
           reference.pages[i] ? (
-            <img
+            <div
               key={i}
               ref={(n) => {
                 pageEls.current[i] = n;
               }}
-              src={reference.pages[i]}
-              alt={`Page ${i + 1} sur ${total}`}
-              draggable={false}
-              decoding="async"
               data-split-page={i}
-              className="block shrink-0 bg-white shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
+              data-split-rotation={rotation}
+              className="relative shrink-0 overflow-hidden bg-white shadow-[0_1px_4px_rgb(0_0_0/0.3)]"
               style={{ width: pageW, height: pageH }}
-            />
+            >
+              <img
+                src={reference.pages[i]}
+                alt={`Page ${i + 1} sur ${total}`}
+                draggable={false}
+                decoding="async"
+                className="absolute left-1/2 top-1/2 max-w-none"
+                style={{ width: turned ? pageH : pageW, height: turned ? pageW : pageH, transform: `translate(-50%, -50%) rotate(${rotation}deg)` }}
+              />
+            </div>
           ) : (
             // Page pas encore dessinée (second cahier) : blanc en attendant.
             <div
@@ -195,11 +207,11 @@ const VideoBody = ({ video, title }) => (
 );
 
 /**
- * Lecteur du document de référence, en volet (paysage), fenêtre flottante ou plein écran.
- * `headerProps` : poignée de déplacement de la fenêtre flottante ; `extraButtons` : ses boutons.
+ * Lecteur du document de référence, dans sa fenêtre flottante.
+ * `headerProps` : la poignée de déplacement.
  */
-const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
-  const { reference, page, setPage, zoom, setZoom, mode, setMode, setFullscreen, closeReference, toggleSwap } = useSplit();
+const SplitReader = ({ headerProps }) => {
+  const { reference, page, setPage, zoom, setZoom, mode, setMode, rotate, closeReference } = useSplit();
   if (!reference) return null;
   const video = reference.video;
   const total = reference.pages.length;
@@ -208,7 +220,7 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
   return (
     <section
       aria-label="Document de référence"
-      data-split-reader={variant}
+      data-split-reader="floating"
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-ui-surface text-ui-label"
     >
       <header
@@ -223,13 +235,6 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
             Lecture seule
           </span>
         ) : null}
-        {variant === 'pane' ? <ReaderButton icon={ArrowLeftRight} label="Inverser les côtés" onClick={toggleSwap} /> : null}
-        {extraButtons}
-        {variant === 'full' ? (
-          <ReaderButton icon={Minimize2} label="Revenir au Split" onClick={() => setFullscreen(false)} />
-        ) : (
-          <ReaderButton icon={Maximize2} label="Agrandir en plein écran" onClick={() => setFullscreen(true)} />
-        )}
         <ReaderButton icon={X} label="Fermer le document" onClick={closeReference} />
       </header>
 
@@ -256,10 +261,12 @@ const SplitReader = ({ variant = 'pane', headerProps, extraButtons }) => {
           {Math.round(zoom * 100)} %
         </button>
         <ReaderButton icon={Plus} label="Zoom avant" disabled={zoom >= MAX_ZOOM} onClick={() => step(0.25)} />
+        <ReaderButton icon={RotateCw} label="Faire tourner" onClick={rotate} />
       </div>
       )}
 
       {video ? <VideoBody video={video} title={reference.doc.titre} /> : <ReaderBody />}
+      <SourceLink doc={reference.doc} className="shrink-0 self-start px-3 pr-12 type-caption">Source d’origine</SourceLink>
     </section>
   );
 };

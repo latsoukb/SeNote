@@ -9,7 +9,7 @@ export const RANGS = [
 ];
 export const rangLabel = (id) => RANGS.find((r) => r.id === id)?.label || id;
 
-export const GENRES = { sujet: 'Sujet', corrige: 'Corrigé', cours: 'Cours', fascicule: 'Fascicule', exercices: 'Exercices', article: 'Article de revue' };
+export const GENRES = { sujet: 'Sujet', corrige: 'Corrigé', cours: 'Cours', fascicule: 'Fascicule', exercices: 'Exercices', article: 'Article de revue', these: 'Thèse ou mémoire' };
 export const genreLabel = (id) => GENRES[id] || 'Document';
 
 /** Le rang d'un document : annoncé par le catalogue, sinon déduit de ses classes. */
@@ -43,13 +43,30 @@ const textOf = (doc, matieres) => {
   return t;
 };
 
-/** Tous les mots tapés doivent commencer un mot du document. `rang`, `matiere` : 'all' pour tout voir. */
-export const filterDocs = (docs, matieres, { q = '', rang = 'all', matiere = 'all' } = {}) => {
+/** Les séries d'un document : « S1A, S2A » en compte deux. */
+export const seriesOf = (doc) => String(doc.serie || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+/** Années, natures et séries présentes dans ces documents, pour proposer seulement des filtres utiles. */
+export const facets = (docs) => ({
+  annees: [...new Set(docs.map((d) => d.annee).filter(Boolean))].sort((a, b) => b - a),
+  genres: Object.keys(GENRES).filter((g) => docs.some((d) => d.genre === g)),
+  series: [...new Set(docs.flatMap(seriesOf))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })),
+});
+
+/** Nombre de documents par niveau, et au total (`all`). */
+export const countByRank = (docs) =>
+  docs.reduce((n, d) => ({ ...n, [rankOf(d)]: (n[rankOf(d)] || 0) + 1 }), { all: docs.length });
+
+/** Tous les mots tapés doivent commencer un mot du document. Un filtre à 'all' laisse tout voir. */
+export const filterDocs = (docs, matieres, { q = '', rang = 'all', matiere = 'all', annee = 'all', genre = 'all', serie = 'all' } = {}) => {
   const words = fold(q).split(' ').filter(Boolean);
   return docs.filter(
     (d) =>
       (rang === 'all' || rankOf(d) === rang) &&
       (matiere === 'all' || d.matiere === matiere) &&
+      (annee === 'all' || d.annee === annee) &&
+      (genre === 'all' || d.genre === genre) &&
+      (serie === 'all' || seriesOf(d).includes(serie)) &&
       words.every((w) => textOf(d, matieres).includes(` ${w}`))
   );
 };

@@ -1,16 +1,12 @@
 import {
-  DOCK_EDGE,
   MIN_FLOAT_H,
   MIN_FLOAT_W,
   SCREEN_MARGIN,
   clampFloat,
   defaultFloat,
-  detachedFloat,
-  dividerCollapses,
-  edgeAt,
   resizeFromLeft,
+  resizeFromCorner,
   resizeFromTop,
-  settleFloat,
 } from './geometry';
 
 const VW = 1024;
@@ -73,37 +69,19 @@ describe('redimensionnement par le bord gauche', () => {
   });
 });
 
-describe('rangement sur un bord', () => {
-  it('détecte le bord gauche, le bord droit, et le milieu', () => {
-    expect(edgeAt(DOCK_EDGE - 1, VW)).toBe('left');
-    expect(edgeAt(VW - DOCK_EDGE + 1, VW)).toBe('right');
-    expect(edgeAt(VW / 2, VW)).toBeNull();
-  });
-
-  it('lâchée contre un bord : rangée ; lâchée au milieu : flottante', () => {
-    expect(settleFloat(win, 5, VW, VH)).toEqual({ view: 'docked', side: 'left' });
-    const s = settleFloat(win, 500, VW, VH);
-    expect(s.view).toBe('floating');
-    expect(s.float.w).toBe(win.w);
-  });
-
-  it('le séparateur tiré presque jusqu’au bord range le panneau', () => {
-    expect(dividerCollapses(0.05)).toBe(true);
-    expect(dividerCollapses(0.4)).toBe(false);
-  });
-
-  it('un panneau détaché reste sous le doigt', () => {
-    const r = detachedFloat({ x: 500, y: 300 }, { x: 50, y: 20 }, VW, VH);
-    expect(r.x).toBe(450);
-    expect(r.y + r.h).toBeLessThanOrEqual(VH - SCREEN_MARGIN);
-  });
-});
-
 describe('rotation de l’écran', () => {
   it('une fenêtre trop grande pour le portrait est ramenée dans l’écran', () => {
     const r = clampFloat({ x: 900, y: 600, w: 1000, h: 900 }, 768, 1024);
     expect(r.x + r.w).toBeLessThanOrEqual(768 - SCREEN_MARGIN);
     expect(r.y + r.h).toBeLessThanOrEqual(1024 - SCREEN_MARGIN);
     expect(r.w).toBeGreaterThanOrEqual(MIN_FLOAT_W);
+  });
+});
+
+describe('redimensionnement par le coin', () => {
+  it('change largeur et hauteur, le coin haut gauche ne bouge pas, dans les limites de l’écran', () => {
+    expect(resizeFromCorner(win, 50, 40, VW, VH)).toEqual({ x: 300, y: 200, w: 450, h: 440 });
+    expect(resizeFromCorner(win, -900, -900, VW, VH)).toEqual({ x: 300, y: 200, w: MIN_FLOAT_W, h: MIN_FLOAT_H });
+    expect(resizeFromCorner(win, 900, 900, VW, VH)).toEqual({ x: 300, y: 200, w: VW - SCREEN_MARGIN - 300, h: VH - SCREEN_MARGIN - 200 });
   });
 });

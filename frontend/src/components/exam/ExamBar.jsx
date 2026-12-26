@@ -58,7 +58,7 @@ const ExamBar = ({ session, busy, onFinish, onExpire, onAbandon, subjectOpen = f
           onClick={onToggleSubject}
           data-exam-subject-toggle
         >
-          Sujet à côté
+          Voir le sujet
         </ActionButton>
       ) : null}
       <ActionButton disabled={busy} onClick={() => setConfirm('abandon')}>

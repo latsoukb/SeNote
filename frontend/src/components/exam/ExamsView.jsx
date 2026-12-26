@@ -133,7 +133,7 @@ const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
             <IconButton icon={Plus} label="5 minutes de plus" onClick={() => change(5)} />
           </div>
           <ul className="list-disc space-y-1 pl-5 type-footnote text-ui-label-2">
-            <li>Plein écran, sans SeNia, sans document à côté, sans insertion d’image.</li>
+            <li>Plein écran, sans SeNia, sans autre document, sans insertion d’image.</li>
             <li>Le temps continue même si tu fermes l’application.</li>
             <li>À la fin, tu choisis d’envoyer ou non ta copie à SeNia pour la corriger.</li>
           </ul>
