@@ -37,29 +37,41 @@ self.addEventListener('push', (event) => {
   );
 });
 
+/* Où mène la notification touchée. Gardé aussi dans le cache : l'app le relit à son retour, même si le
+   message s'est perdu (app en veille, rechargée, ou rouverte sur sa dernière page). */
+const remember = async (path, at) => {
+  try {
+    const cache = await caches.open('senote-nav');
+    await cache.put(new URL('__pending-open', self.registration.scope).href, new Response(JSON.stringify({ path, at })));
+  } catch {
+    /* sans cache : le message et l'adresse suffisent le plus souvent */
+  }
+};
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { from, url: path } = event.notification.data || {};
+  const { from, url } = event.notification.data || {};
+  const path = url || `view=friends${from ? `&chat=${encodeURIComponent(from)}` : ''}`;
+  const at = Date.now();
   event.waitUntil(
     (async () => {
+      const saved = remember(path, at);
       const windows = await openWindows();
       const target = windows.find((w) => w.visibilityState === 'visible') || windows[0];
       if (target) {
         try {
           await target.focus();
-          target.postMessage(path ? { type: 'senote-open', url: path } : { type: 'senote-open-chat', from });
+          await saved;
+          target.postMessage({ type: 'senote-open', url: path, at });
           return;
         } catch {
           /* fenêtre disparue : on en ouvre une */
         }
       }
-      const url = new URL(self.registration.scope);
-      if (path) url.search = path;
-      else {
-        url.searchParams.set('view', 'friends');
-        if (from) url.searchParams.set('chat', from);
-      }
-      await self.clients.openWindow(url.href);
+      await saved;
+      const address = new URL(self.registration.scope);
+      address.search = path;
+      await self.clients.openWindow(address.href);
     })()
   );
 });

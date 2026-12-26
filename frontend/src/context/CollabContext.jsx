@@ -5,6 +5,7 @@ import { useNotes } from './NotesContext';
 import { useFriends } from './FriendsContext';
 import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/collab/api';
+import { clearLive, receiveLive, setLiveSender } from '../lib/collab/live';
 import { downloadMissingMedia, mediaKeys, uploadMissingMedia } from '../lib/collab/media';
 import { applyPushResults, applyRows, conflictCopyOfText, notebookFromRows, notebookToItems, planPush, trackInitial } from '../lib/collab/model';
 import { makeId } from '../lib/id';
@@ -19,6 +20,7 @@ const INERT = {
   presence: {},
   inviteCount: 0,
   openInvite: () => {},
+  stopSharing: () => {},
   setOpenPage: () => {},
 };
 const CollabContext = createContext(INERT);
@@ -154,10 +156,10 @@ const PublicCollabProvider = ({ children }) => {
         const results = await api.pushItems(id, plan.items);
         // Sur le cahier tel qu'il est maintenant : d'autres lignes ont pu arriver pendant l'envoi.
         const out = applyPushResults(collabBridge.read(id) || nb, plan.items, results);
-        collabBridge.update(id, (n) => ({ ...n, collab: { ...n.collab, els: out.notebook.collab.els } }));
+        collabBridge.update(id, (n) => (n.collab ? { ...n, collab: { ...n.collab, els: out.notebook.collab.els } } : n));
         if (out.takeServer.length) {
           // Le serveur a gardé une autre version (modification simultanée) : on la reprend.
-          collabBridge.update(id, (n) => applyRows(n, out.takeServer, { keepLocal: false, me: meRef.current, moveCursor: false }).notebook);
+          collabBridge.update(id, (n) => (n.collab ? applyRows(n, out.takeServer, { keepLocal: false, me: meRef.current, moveCursor: false }).notebook : n));
         }
         if (out.textConflicts.length) {
           collabBridge.update(id, (n) => ({
@@ -220,6 +222,55 @@ const PublicCollabProvider = ({ children }) => {
     };
   }, [me, collabBridge, schedulePush]);
 
+  /* ── Fin du partage : chacun garde son cahier ── */
+  const ended = useRef(new Set()); // une liste lue avant la fin ne doit pas le refaire « partagé »
+  const detach = useCallback((id) => serial(id, async () => collabBridge.detach(id)), [collabBridge, serial]);
+  /** Dernières écritures des autres et images, tant qu'on y a encore accès. */
+  const lastRead = useCallback(
+    async (id) => {
+      await pull(id);
+      const nb = collabBridge.read(id);
+      return nb ? downloadMissingMedia(nb) : 0;
+    },
+    [collabBridge, pull]
+  );
+  const stopSharing = useCallback(
+    async (nb) => {
+      const { id } = nb;
+      try {
+        if (nb.collab.role === 'owner') {
+          // Mes derniers traits partent d'abord : les invités les gardent aussi.
+          await pushNow(id);
+          await lastRead(id);
+          await api.endSharing(id);
+          ended.current.add(id);
+          await lastRead(id).catch(() => {});
+        } else {
+          await lastRead(id).catch(() => {}); // hors ligne : je garde ce que j'ai déjà
+          ended.current.add(id);
+          const left = readLeft();
+          left.add(id);
+          writeLeft(left);
+          api.leave(id).then(() => {
+            const rest = readLeft();
+            rest.delete(id);
+            writeLeft(rest);
+          }).catch(() => {}); // réessayé au prochain rafraîchissement
+        }
+      } catch (err) {
+        toast.error('Partage non arrêté', { description: collabError(err, 'Vérifie ta connexion, puis réessaie.') });
+        return;
+      }
+      await detach(id);
+      setRows((r) => r.filter((x) => x.id !== id));
+      setMembers(({ [id]: _gone, ...rest }) => rest);
+      toast.success(nb.collab.role === 'owner' ? 'Partage arrêté' : 'Tu as quitté le partage', {
+        description: `« ${nb.title} » reste dans ta bibliothèque.`,
+      });
+    },
+    [detach, lastRead, pushNow]
+  );
+
   /* ── Liste, invitations, droits ── */
   const refresh = useCallback(async () => {
     if (!meRef.current) return;
@@ -245,18 +296,20 @@ const PublicCollabProvider = ({ children }) => {
     for (const r of list) {
       const local = collabBridge.read(r.id);
       if (r.deleted) {
-        if (local?.collab) {
-          collabBridge.detach(r.id, copyId(r.id));
-          toast(`« ${r.title} » n’est plus partagé`, { description: 'Ta copie reste dans ta bibliothèque.' });
+        if (local?.collab && !ended.current.has(r.id)) {
+          await lastRead(r.id).catch(() => {});
+          await detach(r.id);
+          toast(`« ${r.title} » n’est plus partagé`, { description: 'Il reste dans ta bibliothèque.' });
         }
         continue;
       }
-      if (left.has(r.id)) continue;
+      if (left.has(r.id) || ended.current.has(r.id)) continue;
       const info = { id: r.id, role: r.role, ownerId: r.owner_id, ownerName: r.owner_name || 'un ami' };
       if (!local || !local.collab) {
         try {
           const rowsAll = await api.fetchRows(r.id, 0);
           const built = collabBridge.normalize(notebookFromRows(rowsAll, info, meRef.current));
+          collabBridge.setAside(r.id, copyId(r.id)); // une copie gardée d'un ancien partage n'est pas écrasée
           collabBridge.upsert({ ...built, title: built.title || r.title });
           const missing = await downloadMissingMedia(built);
           if (missing) toast('Des images du cahier n’ont pas encore pu être téléchargées', { description: 'Elles arriveront à la prochaine ouverture.' });
@@ -278,8 +331,8 @@ const PublicCollabProvider = ({ children }) => {
     // Cahiers locaux dont l'accès a été retiré : on garde une copie.
     for (const n of collabBridge.all()) {
       if (!serverIds.has(n.id)) {
-        collabBridge.detach(n.id, copyId(n.id));
-        toast(`Tu n’as plus accès à « ${n.title} »`, { description: 'Ta copie reste dans ta bibliothèque.' });
+        await detach(n.id);
+        toast(`Tu n’as plus accès à « ${n.title} »`, { description: 'Il reste dans ta bibliothèque.' });
       }
     }
 
@@ -288,7 +341,7 @@ const PublicCollabProvider = ({ children }) => {
       list.filter((r) => !r.deleted).map((r) => api.members(r.id).then((m) => [r.id, m]).catch(() => null))
     );
     setMembers((prev) => ({ ...prev, ...Object.fromEntries(entries.filter(Boolean)) }));
-  }, [collabBridge, pull]);
+  }, [collabBridge, detach, lastRead, pull]);
 
   refreshRef.current = refresh;
   useEffect(() => {
@@ -379,14 +432,15 @@ const PublicCollabProvider = ({ children }) => {
   /* ── Présence : qui est dans quel cahier ── */
   const idsKey = rows
     .filter((r) => !r.deleted)
-    .map((r) => r.id)
+    .map((r) => `${r.id}:${r.role}`)
     .sort()
     .join(',');
   useEffect(() => {
     if (!me) return undefined;
-    const wanted = new Set(idsKey ? idsKey.split(',') : []);
+    const roles = new Map(idsKey ? idsKey.split(',').map((k) => k.split(':')) : []);
+    const wanted = new Set(roles.keys());
     channels.current.forEach((ch, id) => {
-      if (!wanted.has(id)) {
+      if (!wanted.has(id) || ch.senoteRole !== roles.get(id)) {
         api.removeChannel(ch);
         channels.current.delete(id);
         setPresence((p) => {
@@ -409,15 +463,23 @@ const PublicCollabProvider = ({ children }) => {
             api.members(id).then((m) => setMembers((prev) => ({ ...prev, [id]: m }))).catch(() => {});
           }
         });
+        ch.on('broadcast', { event: 'live' }, ({ payload }) => {
+          // Le serveur n'accepte la diffusion que d'un rédacteur (collab.sql). Ici en plus : expéditeur connu
+          // comme rédacteur, et page de CE cahier ; dans le doute, rien (la version enregistrée suivra).
+          const role = membersRef.current[id]?.find((m) => m.user_id === payload?.u)?.role;
+          const here = collabBridge.read(id)?.sections?.some((s) => s.pages.some((p) => p.id === payload?.p));
+          if (['owner', 'editor'].includes(role) && here) receiveLive(payload);
+        });
         ch.subscribe((status) => {
           if (status === 'SUBSCRIBED') ch.track({ page: document.visibilityState === 'hidden' ? null : myPage.current.get(id) || null });
         });
+        ch.senoteRole = roles.get(id);
         channels.current.set(id, ch);
       } catch {
         /* présence indisponible : le cahier reste utilisable */
       }
     });
-  }, [me, idsKey]);
+  }, [me, idsKey, collabBridge]);
 
   useEffect(
     () => () => {
@@ -426,6 +488,29 @@ const PublicCollabProvider = ({ children }) => {
     },
     []
   );
+
+  // Écriture en direct : envoyée seulement si quelqu'un d'autre regarde cette page.
+  const presenceRef = useRef(presence);
+  presenceRef.current = presence;
+  useEffect(() => {
+    if (!me) return undefined;
+    setLiveSender((pageId, message) => {
+      for (const [id, people] of Object.entries(presenceRef.current)) {
+        const viewers = people.filter((p) => p.user_id !== me && p.page === pageId).length;
+        if (!viewers) continue;
+        const ch = channels.current.get(id);
+        const role = collabBridge.read(id)?.collab?.role;
+        if (ch?.state !== 'joined' || !['owner', 'editor'].includes(role)) return false;
+        ch.send({ type: 'broadcast', event: 'live', payload: { ...message, u: me } });
+        return viewers;
+      }
+      return false;
+    });
+    return () => {
+      setLiveSender(null);
+      clearLive();
+    };
+  }, [me, collabBridge]);
 
   // App quittée ou écran éteint : je ne suis plus « là » ; au retour, à nouveau.
   useEffect(() => {
@@ -499,6 +584,11 @@ const PublicCollabProvider = ({ children }) => {
       cancelInvite: wrap((inviteId) => api.cancelInvite(inviteId), 'L’invitation n’a pas pu être annulée.'),
       respond: wrap(async (inviteId, accept) => {
         await api.respondInvite(inviteId, accept);
+        if (accept) {
+          // Invité de nouveau sur un cahier quitté : il doit revenir.
+          ended.current.clear();
+          writeLeft(new Set());
+        }
         await refresh();
       }, 'La réponse n’a pas pu être envoyée.'),
       members: async (id) => {
@@ -542,8 +632,9 @@ const PublicCollabProvider = ({ children }) => {
       refresh,
       setOpenPage,
       openInvite: setTarget,
+      stopSharing,
     }),
-    [rows, invites, members, presence, share, actions, pull, refresh, setOpenPage]
+    [rows, invites, members, presence, share, actions, pull, refresh, setOpenPage, stopSharing]
   );
 
   return (

@@ -113,20 +113,22 @@ const EditorBars = ({
     <div className="flex min-w-0 shrink items-center gap-0.5">
       {/* Le bouton Accueil est unique : il vit dans la barre des onglets, pas ici. */}
       <IconButton icon={LayoutGrid} label="Pages" active={pagesOpen} onClick={onTogglePages} />
-      <NotebookTitle
-        key={title}
-        title={title}
-        onRename={onRename}
-        pageIndex={pageIndex}
-        pageCount={pageCount}
-        sectionTitle={sectionTitle}
-      />
+      <div className="hidden min-w-0 min-[480px]:flex">
+        <NotebookTitle
+          key={title}
+          title={title}
+          onRename={onRename}
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          sectionTitle={sectionTitle}
+        />
+      </div>
       {presence}
     </div>
   );
 
   const actions = (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-0.5 max-[479px]:gap-0 max-[479px]:[&_button]:min-w-9">
       <IconButton icon={Undo2} label="Annuler" onClick={onUndo} />
       <IconButton icon={Redo2} label="Rétablir" onClick={onRedo} />
       <IconButton

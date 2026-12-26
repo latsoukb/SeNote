@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Folder,
   Menu as MenuIcon,
+  CheckSquare,
   Search,
   Star,
   Trash2,
@@ -198,7 +199,8 @@ const Library = () => {
   const { user: authUser } = useAuth();
   const { openPremium } = useEntitlement();
   const { enabled: friendsEnabled, badge: friendsRawBadge, openShare } = useFriends();
-  const { enabled: collabEnabled, openInvite, inviteCount } = useCollab();
+  const { enabled: collabEnabled, openInvite, inviteCount, stopSharing } = useCollab();
+  const [endTarget, setEndTarget] = useState(null); // cahier partagé à détacher
   const friendsBadge = friendsRawBadge + (inviteCount || 0);
   const planningBadge = useMissedReminders(usePlanning()).length;
   const mainView =
@@ -255,6 +257,15 @@ const Library = () => {
     }
     scrollerRef.current?.scrollTo({ top: 0 });
   };
+
+  // Rubrique ouverte depuis ailleurs (notification touchée) : rien ne doit la masquer.
+  useEffect(() => {
+    if (!viewParam) return;
+    setDrawerOpen(false);
+    setSearchOpen(false);
+    setSearch('');
+    setSelectMode(false);
+  }, [viewParam]);
 
   // Ouverture directe de la création (?action=new), conservée de l'ancienne bibliothèque.
   useEffect(() => {
@@ -643,6 +654,7 @@ const Library = () => {
     onExportSenote: isPublicEdition() ? handleExportSenote : undefined,
     onShare: friendsEnabled ? (nb) => openShare({ type: 'notebook', notebook: nb }) : undefined,
     onInvite: collabEnabled ? (nb) => openInvite(nb) : undefined,
+    onStopSharing: collabEnabled ? setEndTarget : undefined,
     onDelete: handleDeleteNotebooks,
   };
 
@@ -842,7 +854,7 @@ const Library = () => {
               <>
                 <p
                   className={cn(
-                    'pointer-events-none absolute left-1/2 max-w-[40%] -translate-x-1/2 truncate type-headline transition-opacity duration-200',
+                    'pointer-events-none hidden min-w-0 flex-1 truncate px-1 text-center type-headline transition-opacity duration-200 min-[360px]:block',
                     scrolled ? 'opacity-100' : 'opacity-0'
                   )}
                   aria-hidden={!scrolled}
@@ -854,10 +866,10 @@ const Library = () => {
                     <>
                       <ActionButton
                         variant="plain"
-                        className="px-3"
+                        className="whitespace-nowrap px-2 sm:px-3"
                         onClick={() => setSelected(new Set(gridNotebooks.map((n) => n.id)))}
                       >
-                        Tout sélectionner
+                        Tout<span className="hidden min-[420px]:inline">&nbsp;sélectionner</span>
                       </ActionButton>
                       <ActionButton variant="plain" icon={Check} className="px-3 font-bold" onClick={exitSelectMode}>
                         OK
@@ -887,18 +899,21 @@ const Library = () => {
                         </Menu>
                       ) : null}
                       {canSelect ? (
-                        <ActionButton variant="plain" className="px-3" onClick={() => setSelectMode(true)}>
-                          Sélectionner
-                        </ActionButton>
+                        <>
+                          <IconButton icon={CheckSquare} label="Sélectionner" className="sm:hidden" onClick={() => setSelectMode(true)} />
+                          <ActionButton variant="plain" className="hidden px-3 sm:inline-flex" onClick={() => setSelectMode(true)}>
+                            Sélectionner
+                          </ActionButton>
+                        </>
                       ) : null}
                       {view === 'trash' && trashCount > 0 ? (
                         <ActionButton
                           variant="plain"
                           icon={Trash2}
-                          className="px-3 text-ui-destructive dark:text-ui-destructive"
+                          className="whitespace-nowrap px-2 text-ui-destructive dark:text-ui-destructive sm:px-3"
                           onClick={() => setEmptyTrashOpen(true)}
                         >
-                          Vider la corbeille
+                          Vider<span className="hidden sm:inline">&nbsp;la corbeille</span>
                         </ActionButton>
                       ) : null}
                       <PomodoroButton />
@@ -995,6 +1010,15 @@ const Library = () => {
         fallback={renameTarget?.name}
         confirmLabel="Renommer"
         onConfirm={handleRename}
+      />
+
+      <ConfirmDialog
+        open={Boolean(endTarget)}
+        onOpenChange={(open) => !open && setEndTarget(null)}
+        title={`${endTarget?.collab?.role === 'owner' ? 'Mettre fin au partage' : 'Quitter le partage'} de « ${endTarget?.title || ''} » ?`}
+        description="Chacun garde son cahier. Les prochaines modifications ne seront plus partagées."
+        confirmLabel={endTarget?.collab?.role === 'owner' ? 'Mettre fin au partage' : 'Quitter le partage'}
+        onConfirm={() => stopSharing(endTarget)}
       />
 
       <ConfirmDialog

@@ -96,7 +96,7 @@ const InsertSheet = ({ open, onClose, page, actions }) => {
         </div>
 
         <Title>Réviser</Title>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Tile
             icon={Plus}
             label="Ajouter un cache"

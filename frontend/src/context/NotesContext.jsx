@@ -64,8 +64,9 @@ export const NotesProvider = ({ children }) => {
   const [notebooks, setNotebooksRaw] = useState([]);
   const { limited, openPremium } = useEntitlement();
   // Cahiers verrouillés (gratuit, au-delà de 3) : lecture seule, jamais supprimés.
-  // Les cahiers partagés d'un autre ne comptent pas dans les 3 cahiers gratuits ; en lecture seule, ils sont verrouillés.
-  const countable = useMemo(() => notebooks.filter((n) => !(n.collab && n.collab.role !== 'owner')), [notebooks]);
+  // Les cahiers partagés d'un autre ne comptent pas dans les 3 cahiers gratuits, même gardés après la fin du
+  // partage (`keptShare`) : rien ne passe en lecture seule ; en lecture seule, ils sont verrouillés.
+  const countable = useMemo(() => notebooks.filter((n) => !n.keptShare && !(n.collab && n.collab.role !== 'owner')), [notebooks]);
   const lockedIds = useMemo(() => {
     const ids = lockedNotebookIds(countable, limited);
     notebooks.forEach((n) => {
@@ -817,16 +818,18 @@ export const NotesProvider = ({ children }) => {
       upsert: (nb) => write((list) => (list.some((n) => n.id === nb.id) ? list.map((n) => (n.id === nb.id ? nb : n)) : [nb, ...list])),
       update: (id, fn) => write((list) => list.map((n) => (n.id === id ? fn(n) : n))),
       normalize: migrateNotebook,
-      // Plus de partage : le cahier reste, comme copie ordinaire (nouvel identifiant, pour pouvoir être réinvité).
-      detach: (id, copyId) =>
+      // Fin du partage : le même cahier reste, ordinaire. Même identifiant : il reste ouvert, à sa place.
+      detach: (id) =>
         write((list) =>
           list.map((n) => {
-            if (n.id !== id) return n;
-            // eslint-disable-next-line no-unused-vars
+            if (n.id !== id || !n.collab) return n;
             const { collab, ...plain } = n;
-            return { ...plain, id: copyId, title: `${plain.title} (copie)` };
+            return { ...plain, ...(collab.role !== 'owner' ? { keptShare: true } : {}), updatedAt: Date.now() };
           })
         ),
+      // Invité de nouveau sur le même cahier : la copie gardée prend un autre identifiant avant l'arrivée du partagé.
+      setAside: (id, copyId) =>
+        write((list) => list.map((n) => (n.id === id && !n.collab ? { ...n, id: copyId, title: `${n.title} (copie)` } : n))),
       setHooks: (h) => {
         collabHooksRef.current = h || {};
       },

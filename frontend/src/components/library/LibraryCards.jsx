@@ -17,6 +17,7 @@ import {
   StarOff,
   Trash2,
   Users,
+  UserMinus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
@@ -107,6 +108,7 @@ export const NotebookCard = ({
   onExportSenote,
   onShare,
   onInvite,
+  onStopSharing,
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -234,9 +236,14 @@ export const NotebookCard = ({
                     {notebook.collab && notebook.collab.role !== 'owner' ? 'Membres du cahier' : 'Inviter un ami'}
                   </MenuItem>
                 ) : null}
+                {notebook.collab && onStopSharing ? (
+                  <MenuItem icon={UserMinus} onSelect={() => onStopSharing(notebook)}>
+                    {notebook.collab.role === 'owner' ? 'Mettre fin au partage' : 'Quitter le partage'}
+                  </MenuItem>
+                ) : null}
                 <MenuSeparator />
                 <MenuItem icon={Trash2} destructive onSelect={() => onDelete([notebook.id])}>
-                  {notebook.collab ? (notebook.collab.role === 'owner' ? 'Mettre fin au partage' : 'Quitter le cahier') : 'Supprimer'}
+                  Supprimer
                 </MenuItem>
               </MenuContent>
             </Menu>

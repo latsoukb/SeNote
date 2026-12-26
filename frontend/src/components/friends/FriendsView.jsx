@@ -405,7 +405,7 @@ const FriendsView = ({ initialTab }) => {
     );
   }
   return (
-    <div className="mx-auto h-[calc(100dvh-10rem)] max-w-2xl px-4 pb-4">
+    <div className="mx-auto h-[calc(100dvh-10rem)] w-full min-w-0 max-w-2xl sm:px-4 pb-4">
       {chat ? <div className="h-full">{thread}</div> : <div className="h-full overflow-y-auto overscroll-contain">{list}</div>}
     </div>
   );

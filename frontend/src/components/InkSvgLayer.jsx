@@ -3,6 +3,7 @@ import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { strokeToSvgPath } from '../lib/strokeSvg';
 import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
 import { dashPattern, lineWidthOf } from '../lib/lineStyle';
+import { settleLive, useLive } from '../lib/collab/live';
 
 // Un trait enregistré ne change plus : son chemin n'est calculé qu'une fois (page pleine fluide).
 const StrokePath = React.memo(function StrokePath({ stroke }) {
@@ -28,8 +29,24 @@ const StrokePath = React.memo(function StrokePath({ stroke }) {
   );
 });
 
+/** Traits que les autres sont en train d'écrire (cahier partagé). */
+const RemoteInk = ({ pageId, strokes }) => {
+  const live = useLive(pageId);
+  React.useEffect(() => {
+    live.strokes.forEach((s) => strokes.some((saved) => saved.id === s.id) && settleLive(s.id));
+  }, [live, strokes]);
+  return (
+    <g className="ink-remote">
+      {live.strokes
+        .filter((s) => s.points.length && !strokes.some((saved) => saved.id === s.id))
+        // Copie : le chemin d'un trait enregistré est mis en cache, celui-ci change à chaque envoi.
+        .map((s) => <StrokePath key={`${s.id}:${s.points.length}`} stroke={s} />)}
+    </g>
+  );
+};
+
 const InkSvgLayer = React.forwardRef(function InkSvgLayer(
-  { strokes = [], livePathRef, eraserPreview },
+  { strokes = [], pageId, livePathRef, eraserPreview },
   ref
 ) {
   const hi = strokes.filter((s) => s.type === 'highlighter');
@@ -53,6 +70,7 @@ const InkSvgLayer = React.forwardRef(function InkSvgLayer(
           <StrokePath key={s.id} stroke={s} />
         ))}
       </g>
+      {pageId ? <RemoteInk pageId={pageId} strokes={strokes} /> : null}
       <path
         ref={livePathRef}
         fill="none"

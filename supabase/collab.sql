@@ -440,6 +440,14 @@ $$;
 revoke all on function public._collab_topic_ok(text) from public, anon;
 grant execute on function public._collab_topic_ok(text) to authenticated;
 
+-- Diffusion « en direct » (le trait pendant qu'on l'écrit) : réservée à qui peut modifier le cahier.
+create or replace function public._collab_topic_write(topic text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select topic like 'collab:%' and coalesce(public._collab_role_text(substr(topic, 8), auth.uid()) in ('owner', 'editor'), false);
+$$;
+revoke all on function public._collab_topic_write(text) from public, anon;
+grant execute on function public._collab_topic_write(text) to authenticated;
+
 do $$
 begin
   if to_regclass('realtime.messages') is not null then
@@ -448,6 +456,7 @@ begin
       using (public._collab_topic_ok((select realtime.topic())))';
     execute 'drop policy if exists "collab_presence_write" on realtime.messages';
     execute 'create policy "collab_presence_write" on realtime.messages for insert to authenticated
-      with check (public._collab_topic_ok((select realtime.topic())))';
+      with check (case when extension = ''presence'' then public._collab_topic_ok((select realtime.topic()))
+                       else public._collab_topic_write((select realtime.topic())) end)';
   end if;
 end $$;

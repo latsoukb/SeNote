@@ -39,6 +39,7 @@ import { toast } from 'sonner';
 import { useSettings } from '../context/SettingsContext';
 import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
+import { liveStroke, liveStrokeEnd, liveText, useLive } from '../lib/collab/live';
 import { PageObjectsOverlay, PageUnderlay } from './PageObjects';
 import TextBoxToolbar from './TextBoxToolbar';
 import GeometryInstruments from './GeometryInstruments';
@@ -523,7 +524,12 @@ const PageSheet = ({
   const displayHeight = sheetWidth * (PAGE_H / PAGE_W);
   const scale = sheetWidth / PAGE_W;
   const instruments = erasePreview?.instruments ?? page.instruments ?? [];
-  const displayTextBoxes = erasePreview?.textBoxes ?? page.textBoxes ?? [];
+  const live = useLive(page.id);
+  const savedBoxes = erasePreview?.textBoxes ?? page.textBoxes ?? [];
+  const liveBoxes = live.texts.filter((b) => b.id !== editingTextId);
+  const displayTextBoxes = liveBoxes.length
+    ? [...savedBoxes.map((t) => liveBoxes.find((b) => b.id === t.id) || t), ...liveBoxes.filter((b) => !savedBoxes.some((t) => t.id === b.id))]
+    : savedBoxes;
   const hasSnapInstruments = instruments.some(
     (i) => i.type === 'ruler' || i.type === 'setSquare' || i.type === 'protractor'
   );
@@ -559,6 +565,7 @@ const PageSheet = ({
   const updateLivePath = useCallback(() => {
     const el = livePathRef.current;
     const stroke = currentStrokeRef.current;
+    liveStroke(pageIdRef.current, stroke); // vu en direct par les autres (cahier partagé)
     if (!el) return;
     if (!stroke?.points?.length) {
       el.setAttribute('d', '');
@@ -739,6 +746,7 @@ const PageSheet = ({
     }
 
     currentStrokeRef.current = null;
+    liveStrokeEnd(null);
     instrumentStartRef.current = null;
     instrumentEdgeRef.current = null;
     instrumentCornersRef.current = [];
@@ -1252,7 +1260,10 @@ const PageSheet = ({
     const pending = pendingUndoRef.current;
     pendingUndoRef.current = null;
     // Appui sur une forme : ses points s'affichent, aucun point d'encre n'est posé.
-    if (shapeTap && shapeTap.id === e?.pointerId && e.type !== 'pointercancel' && !snappedRef.current && isShapeTap(shapeTap)) return;
+    if (shapeTap && shapeTap.id === e?.pointerId && e.type !== 'pointercancel' && !snappedRef.current && isShapeTap(shapeTap)) {
+      liveStrokeEnd(null);
+      return;
+    }
     if (pending) pushUndo(pending);
 
     if (stroke.points?.length >= 1) {
@@ -1260,6 +1271,7 @@ const PageSheet = ({
       if (scribbleOn && tool === 'pen' && !snappedRef.current && (isScribbleGesture(stroke.points) || isCrossOut(stroke.points, base))) {
         const left = scratchOut(base, page.textBoxes || [], stroke.points);
         if (left.changed) {
+          liveStrokeEnd(null);
           strokesRef.current = left.strokes;
           onChange({ strokes: left.strokes, textBoxes: left.textBoxes });
           bumpInk();
@@ -1272,6 +1284,7 @@ const PageSheet = ({
         saved = { ...saved, points: [p, { ...p, x: p.x + 0.5, y: p.y + 0.5 }] };
       }
 
+      liveStrokeEnd(saved);
       const nextStrokes = [...base, saved];
       strokesRef.current = nextStrokes;
       onChange({ strokes: nextStrokes });
@@ -1418,7 +1431,8 @@ const PageSheet = ({
       <PageUnderlay page={moved?.images ? { ...page, images: moved.images } : page} scale={visualScale} />
       <InkSvgLayer
         strokes={inkStrokes}
-        livePathRef={livePathRef}
+        pageId={page.id}
+          livePathRef={livePathRef}
         eraserPreview={eraserRing}
       />
       <div
@@ -1555,13 +1569,14 @@ const PageSheet = ({
               setSelectedTextId(t.id);
             }}
             onBlur={() => setEditingTextId(null)}
-            onChange={(patch) =>
+            onChange={(patch) => {
+              liveText(page.id, { ...(page.textBoxes || []).find((b) => b.id === t.id), ...patch });
               onChange({
                 textBoxes: (page.textBoxes || []).map((b) =>
                   b.id === t.id ? { ...b, ...patch } : b
                 ),
-              })
-            }
+              });
+            }}
           />
         ))}
         {tool === 'text' && selectedTextBox && !editingTextId && (

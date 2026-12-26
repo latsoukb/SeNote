@@ -19,7 +19,7 @@ const SelectionBar = ({ visible, count, allFavorites, folders, onMove, onToggleF
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 96, opacity: 0 }}
         transition={SPRING}
-        className="material-panel fixed bottom-4 left-1/2 z-40 flex items-center gap-1 rounded-full p-1.5 pl-5"
+        className="material-panel fixed bottom-4 left-1/2 z-40 flex w-max max-w-[calc(100vw-1rem)] items-center gap-1 rounded-full p-1.5 pl-4 sm:pl-5"
         style={{ x: '-50%' }}
         role="toolbar"
         aria-label="Actions sur la sélection"
@@ -29,8 +29,8 @@ const SelectionBar = ({ visible, count, allFavorites, folders, onMove, onToggleF
         </span>
         <Menu>
           <MenuTrigger asChild>
-            <ActionButton variant="plain" icon={FolderInput} disabled={count === 0}>
-              Déplacer
+            <ActionButton variant="plain" icon={FolderInput} disabled={count === 0} className="px-3">
+              <span className="sr-only sm:not-sr-only">Déplacer</span>
             </ActionButton>
           </MenuTrigger>
           <MenuContent side="top" align="center" className="w-[16rem]">
@@ -42,17 +42,18 @@ const SelectionBar = ({ visible, count, allFavorites, folders, onMove, onToggleF
           icon={allFavorites ? StarOff : Star}
           disabled={count === 0}
           onClick={onToggleFavorites}
+          className="px-3"
         >
-          {allFavorites ? 'Retirer des favoris' : 'Favoris'}
+          <span className="sr-only sm:not-sr-only">{allFavorites ? 'Retirer des favoris' : 'Favoris'}</span>
         </ActionButton>
         <ActionButton
           variant="plain"
           icon={Trash2}
           disabled={count === 0}
           onClick={onDelete}
-          className="text-ui-destructive dark:text-ui-destructive"
+          className="px-3 text-ui-destructive dark:text-ui-destructive"
         >
-          Supprimer
+          <span className="sr-only sm:not-sr-only">Supprimer</span>
         </ActionButton>
       </motion.div>
     ) : null}

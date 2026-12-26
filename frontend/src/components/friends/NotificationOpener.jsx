@@ -1,27 +1,38 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useExamSession } from '../../lib/exam/store';
+import { takePendingOpen } from '../../lib/push/pendingOpen';
 
-/** SeNote déjà ouvert : toucher une notification mène à la discussion (jamais pendant une épreuve). */
+/** Toucher une notification mène à ce qu'elle annonce (jamais pendant une épreuve). */
 const NotificationOpener = () => {
   const navigate = useNavigate();
   const exam = useExamSession();
   const latest = useRef({ navigate, exam });
   latest.current = { navigate, exam };
+  const done = useRef(0); // le message et la destination gardée disent la même chose : une seule fois
 
   useEffect(() => {
-    const worker = navigator.serviceWorker;
-    if (!worker) return undefined;
-    const open = ({ data }) => {
-      if (latest.current.exam) return;
-      if (data?.type === 'senote-open') latest.current.navigate(`/?${data.url}`);
-      if (data?.type !== 'senote-open-chat') return;
-      const chat = data.from ? `&chat=${encodeURIComponent(data.from)}` : '';
-      latest.current.navigate(`/?view=friends${chat}`);
+    const go = (target) => {
+      if (!target?.path || latest.current.exam || (target.at && target.at <= done.current)) return;
+      done.current = target.at || done.current;
+      latest.current.navigate(`/?${target.path}`);
     };
-    worker.addEventListener('message', open);
-    worker.startMessages?.();
-    return () => worker.removeEventListener('message', open);
+    const check = () => {
+      if (document.visibilityState === 'visible' && !latest.current.exam) takePendingOpen().then(go).catch(() => {});
+    };
+    const onMessage = ({ data }) => {
+      if (data?.type === 'senote-open') go({ path: data.url, at: data.at });
+    };
+    const worker = navigator.serviceWorker;
+    worker?.addEventListener('message', onMessage);
+    worker?.startMessages?.();
+    const events = [[document, 'visibilitychange'], [window, 'pageshow'], [window, 'focus']];
+    events.forEach(([on, name]) => on.addEventListener(name, check));
+    check(); // app fermée : elle vient d'être ouverte par la notification
+    return () => {
+      worker?.removeEventListener('message', onMessage);
+      events.forEach(([on, name]) => on.removeEventListener(name, check));
+    };
   }, []);
   return null;
 };
