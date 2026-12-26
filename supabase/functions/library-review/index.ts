@@ -1,8 +1,7 @@
 // Edge Function `library-review` : lit le PDF déposé (côté serveur, jamais le texte envoyé par l'appareil),
 // le soumet au filtre et range le document. Déploiement : supabase functions deploy library-review
 import { createClient } from "npm:@supabase/supabase-js@2";
-import * as unpdf from "npm:unpdf@0.12";
-import { inspect } from "./pdf.ts";
+import { extractText, getDocumentProxy } from "npm:unpdf@0.12";
 import { loadProviders } from "../senia-chat/providers.ts";
 import { decide, type Message } from "./core.ts";
 
@@ -39,14 +38,15 @@ Deno.serve(async (req) => {
     const { id } = await req.json();
     const { data: row } = await admin.from("library_submissions").select("*").eq("id", id).eq("user_id", auth.user.id).eq("status", "pending").single();
     if (!row) return json({ error: "not_found" }, 404);
-    let content = { pages: [] as string[], images: false };
+    let text = "";
     try {
       const { data: file } = await admin.storage.from("library").download(row.file_path);
-      content = await inspect(unpdf, new Uint8Array(await file!.arrayBuffer()));
+      const pdf = await getDocumentProxy(new Uint8Array(await file!.arrayBuffer()));
+      text = String((await extractText(pdf, { mergePages: true })).text);
     } catch (e) {
       console.log(`[library-review] lecture impossible : ${e instanceof Error ? e.message : e}`);
     }
-    const decision = await decide(row, content.pages, content.images, ask);
+    const decision = await decide(row, text, ask);
     await admin.from("library_submissions").update(decision).eq("id", row.id).eq("status", "pending");
     return json({ status: decision.status });
   } catch (e) {

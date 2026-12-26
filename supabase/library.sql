@@ -1,6 +1,6 @@
 -- SeNote : documents publiés par les utilisateurs (édition publique). Rejouable sans danger.
--- Parcours : dépôt du PDF (privé) → `library_submit` → fonction `library-review` (l'IA filtre) →
---   publié, refusé, ou « à vérifier » par une personne. Trois signalements retirent le document
+-- Parcours : dépôt du PDF (privé) → `library_submit` → fonction `library-review` (l'IA trie) →
+--   refusé, ou « à vérifier » : seule une personne publie. Trois signalements retirent le document
 --   en attendant la vérification. Aucune écriture directe par l'application.
 --
 -- Vérification humaine (tableau de bord, SQL Editor) :

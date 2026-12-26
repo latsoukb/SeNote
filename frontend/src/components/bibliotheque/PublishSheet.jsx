@@ -15,12 +15,11 @@ const Field = ({ label, children }) => (
 );
 
 const RESULTS = {
-  published: ['Document publié', 'Il est visible dans la Bibliothèque.'],
   review: ['Document reçu', 'Une personne va le vérifier avant sa publication.'],
   rejected: ['Document refusé', 'Il ne peut pas être publié dans une bibliothèque scolaire.'],
 };
 
-/** Proposer un PDF : fiche complète, droit confirmé, puis filtre automatique et vérification humaine. */
+/** Proposer un PDF : fiche complète, droit confirmé, puis tri automatique puis vérification humaine. */
 const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
   const [info, setInfo] = useState({ titre: '', niveau: '', matiere: '', annee: '', genre: 'cours', source: '', licence: '' });
   const [file, setFile] = useState(null);
@@ -50,7 +49,7 @@ const PublishSheet = ({ open, onOpenChange, matieres, onSent }) => {
       open={open}
       onOpenChange={(v) => !busy && onOpenChange(v)}
       title="Proposer un document"
-      description="Il sera lu par une IA, puis par une personne au moindre doute. Ton nom n’est pas affiché."
+      description="Une personne le vérifie avant sa publication. Ton nom n’est pas affiché."
       footer={
         <>
           <ActionButton onClick={() => onOpenChange(false)} disabled={busy}>Annuler</ActionButton>

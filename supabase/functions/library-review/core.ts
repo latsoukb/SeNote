@@ -1,11 +1,11 @@
-// Premier filtre d'un document proposé : l'IA publie seulement ce qui est clairement scolaire.
-// Au moindre doute (scan sans texte, autorisation à vérifier, IA muette ou réponse floue), une personne décide.
+// Premier filtre d'un document proposé : l'IA écarte ce qui n'a rien à faire là et renseigne le reste.
+// Elle ne publie jamais : ce qu'elle lit (le texte extrait) peut différer de ce que le PDF affiche
+// (images, tracés, polices retouchées). Seule une personne met un document en ligne.
 export type Submission = { titre: string; niveau: string; matiere: string; genre: string; source: string; licence: string };
-export type Decision = { status: "published" | "review" | "rejected"; reason: string };
+export type Decision = { status: "review" | "rejected"; reason: string };
 
 export const MIN_TEXT = 200;
-
-/** Au-delà, l'IA ne lirait qu'une partie du document : une personne décide. */
+/** Ce que l'IA lit d'un document ; le reste est à la charge de la personne. */
 export const MAX_TEXT = 6000;
 export type Message = { role: "system" | "user"; content: string };
 
@@ -32,16 +32,11 @@ ${clean(text)}
   },
 ];
 
-export const decide = async (s: Submission, pages: string[], images: boolean, ask: (m: Message[]) => Promise<string>): Promise<Decision> => {
-  if (s.licence === "autorisation-ecrite") return { status: "review", reason: "autorisation à vérifier" };
-  // L'IA ne lit que du texte : une image, ou une page presque sans texte, échappe à son jugement.
-  if (images) return { status: "review", reason: "images ou dessins à vérifier" };
-  if (!pages.length || pages.some((t) => t.trim().length < MIN_TEXT)) return { status: "review", reason: "texte illisible (document scanné)" };
-  const text = pages.join("\n");
-  if (text.length > MAX_TEXT) return { status: "review", reason: "document trop long pour le filtre" };
+export const decide = async (s: Submission, text: string, ask: (m: Message[]) => Promise<string>): Promise<Decision> => {
+  if (text.trim().length < MIN_TEXT) return { status: "review", reason: "texte illisible (document scanné)" };
   let answer = "";
   try {
-    answer = await ask(prompt(s, text));
+    answer = await ask(prompt(s, text.slice(0, MAX_TEXT)));
   } catch {
     return { status: "review", reason: "filtre indisponible" };
   }
@@ -51,8 +46,6 @@ export const decide = async (s: Submission, pages: string[], images: boolean, as
   } catch {
     return { status: "review", reason: "réponse du filtre illisible" };
   }
-  const reason = String(parsed.raison ?? "").slice(0, 300);
-  if (parsed.verdict === "ok") return { status: "published", reason };
-  if (parsed.verdict === "refus") return { status: "rejected", reason };
-  return { status: "review", reason };
+  const reason = `IA : ${String(parsed.verdict)} · ${String(parsed.raison ?? "")}`.slice(0, 300);
+  return { status: parsed.verdict === "refus" ? "rejected" : "review", reason };
 };

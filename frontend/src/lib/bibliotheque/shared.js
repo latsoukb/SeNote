@@ -69,7 +69,7 @@ export const sharedUrl = async (path) => {
   return data.signedUrl;
 };
 
-/** Dépose le PDF puis le fait filtrer. Renvoie `published`, `review` ou `rejected`. */
+/** Dépose le PDF puis le fait filtrer. Renvoie `review` (attend une personne) ou `rejected`. */
 export const publish = async (file, info) => {
   if (file.size > MAX_SHARED_BYTES) throw new Error('Le PDF dépasse 10 Mo.');
   const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
