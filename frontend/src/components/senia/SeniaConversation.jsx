@@ -354,7 +354,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
 
       {live && ownProvider ? (
         <label className="mx-3 mb-2 flex min-h-11 shrink-0 cursor-pointer items-center justify-between gap-3 rounded-xl bg-ui-fill/10 px-3">
-          <span className="type-footnote font-medium">Utiliser mon IA</span>
+          <span className="type-footnote font-medium">Passer à Gemini</span>
           <ToggleSwitch checked={useOwnAi} onCheckedChange={setUseOwnAi} />
         </label>
       ) : null}

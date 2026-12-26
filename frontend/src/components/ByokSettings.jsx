@@ -63,7 +63,7 @@ const ByokSettings = () => {
       await testByokKey(value);
       await saveByok('gemini', value);
       setValue('');
-      toast.success('Gemini est connecté', { description: 'Active « Utiliser mon IA » dans SeNia pour qu’il réponde.' });
+      toast.success('Gemini est connecté', { description: 'Active « Passer à Gemini » dans SeNia pour qu’il réponde.' });
     } catch (err) {
       setError(err?.message || 'Le test n’a pas abouti. Réessaie.');
     } finally {
@@ -83,7 +83,7 @@ const ByokSettings = () => {
           <Icon icon={CheckCircle2} size="bar" className="text-brand-600 dark:text-brand-400" /> Gemini est connecté
         </p>
         <p className="type-footnote text-ui-label-2">
-          Clé {maskKey(saved.key)}. Dans <SeniaName />, allume « Utiliser mon IA » pour que Gemini réponde avec ta clé. Éteint, SeNia
+          Clé {maskKey(saved.key)}. Dans <SeniaName />, allume « Passer à Gemini » pour que Gemini réponde avec ta clé. Éteint, SeNia
           répond avec son service gratuit, et ta clé prend le relais seulement si ton quota du jour est atteint ou si le service est
           saturé. Une pastille « Gemini » indique quand c’est ta clé.
         </p>

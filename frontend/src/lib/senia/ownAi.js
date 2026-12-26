@@ -1,7 +1,7 @@
 import { scopedKey } from '../accountScope';
 
 /**
- * Interrupteur « Utiliser mon IA » : mémorisé sur l'appareil (par compte). Activé, la clé personnelle répond
+ * Interrupteur « Passer à Gemini » : mémorisé sur l'appareil (par compte). Activé, la clé personnelle répond
  * directement ; désactivé, SeNia répond avec son quota gratuit et la clé ne sert qu'en secours.
  */
 const KEY = () => scopedKey('senote-senia-own-ai');

@@ -284,7 +284,7 @@ export const SeniaProvider = ({ children }) => {
           : Math.max(0, serverQuota.limit - serverQuota.used)
         : Math.max(0, DAILY_QUOTA - quotaUsed),
       usingOwnKey: Boolean(byok),
-      // Fournisseur de la clé connectée (null sans clé) et interrupteur « Utiliser mon IA ».
+      // Fournisseur de la clé connectée (null sans clé) et interrupteur « Passer à Gemini ».
       ownProvider: byok?.provider || null,
       useOwnAi,
       setUseOwnAi,

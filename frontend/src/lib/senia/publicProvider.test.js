@@ -120,7 +120,7 @@ test('mode école : démonstration locale, aucun appel réseau ni clé', async (
   expect(byokChat).not.toHaveBeenCalled();
 });
 
-describe('interrupteur « Utiliser mon IA »', () => {
+describe('interrupteur « Passer à Gemini »', () => {
   const turn = (on) => saveUseOwnAi(on);
 
   test('activé avec une clé : la clé répond, rien ne part chez SeNote', async () => {

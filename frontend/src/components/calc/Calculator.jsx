@@ -1,19 +1,17 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'framer-motion';
-import { Calculator as CalculatorIcon, X } from 'lucide-react';
+import { Calculator as CalculatorIcon, Minus, Palette, Plus, X } from 'lucide-react';
 import { startPanelDrag } from '@/lib/panelDrag';
 import { FADE, PRESS_SCALE, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
 import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
 import { initialState, press, prefsOf, wake } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
+import { dockSide, fitSize, roomForDock, stepScale } from '@/lib/calc/layout';
 import { BODY, FACE } from './faceplate';
 import './calculator.css';
 import { capture } from '../../lib/pointer';
 
-const MAX_WIDTH = 372;
-/** Sous cette largeur, les touches deviennent trop petites pour le doigt : la coque dépasse alors de l'écran et se fait glisser. */
-const MIN_WIDTH = 280;
 /** En haut et à droite, la croix dépasse du coin avec son contour et son ombre : elle garde sa place. */
 const CLOSE_MARGIN = 20;
 /** Marge autour de la coque. */
@@ -26,12 +24,7 @@ const KEYBOARD = {
 
 const u = (n) => `calc(var(--u) * ${n})`;
 
-const fitSize = () => {
-  const { innerWidth: vw, innerHeight: vh } = window;
-  const ideal = Math.min(MAX_WIDTH, vw - MARGIN - CLOSE_MARGIN, ((vh - MARGIN - CLOSE_MARGIN) * BODY.w) / BODY.h);
-  const width = Math.round(Math.max(ideal, Math.min(MIN_WIDTH, vw - MARGIN - CLOSE_MARGIN)));
-  return { width, height: Math.round((width * BODY.h) / BODY.w) };
-};
+const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 const keepVisible = (pos, size) => {
   const inside = clampPosition(
@@ -42,6 +35,8 @@ const keepVisible = (pos, size) => {
   // Au pixel près : une position fractionnaire rendrait les inscriptions floues.
   return { x: Math.round(inside.x + MARGIN), y: Math.round(inside.y + CLOSE_MARGIN) };
 };
+/** Place où se poser : dans l'écran, en laissant si possible un côté libre pour les réglages. */
+const settle = (pos, size) => keepVisible(roomForDock(keepVisible(pos, size), size, screen()), size);
 /** Positions permises pendant le glissement : la croix ne sort jamais de l'écran. */
 const limits = (size) => {
   const min = keepVisible({ x: -1e6, y: -1e6 }, size);
@@ -152,10 +147,54 @@ const Lcd = memo(({ state }) => {
 });
 Lcd.displayName = 'Lcd';
 
+/**
+ * Réglages posés à côté de la coque, jamais dessus : taille et couleur. Les couleurs ne s'affichent
+ * que le temps d'en choisir une. Sur un écran sans aucune place, ils tiennent sur l'arête du haut.
+ */
+const Dock = ({ side, top, size, shell, onScale, onShell }) => {
+  const [choosing, setChoosing] = useState(false);
+  return (
+    <div className={`cc-dock cc-dock-${side}`} style={side === 'below' || side === 'above' ? undefined : { top }} role="group" aria-label="Réglages de la calculatrice">
+      {choosing ? (
+        SHELLS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            data-shell={s.id}
+            className="cc-swatch"
+            aria-label={`Couleur ${s.label}`}
+            aria-pressed={shell === s.id}
+            onClick={() => {
+              onShell(s.id);
+              setChoosing(false);
+            }}
+          />
+        ))
+      ) : (
+        <>
+          <button type="button" className="cc-tool" aria-label="Couleur de la calculatrice" aria-expanded={false} onClick={() => setChoosing(true)}>
+            <Palette aria-hidden="true" />
+          </button>
+          <button type="button" className="cc-tool" aria-label="Réduire la calculatrice" disabled={!size.canShrink} onClick={() => onScale(-1)}>
+            <Minus aria-hidden="true" />
+          </button>
+          <button type="button" className="cc-tool" aria-label="Agrandir la calculatrice" disabled={!size.canGrow} onClick={() => onScale(1)}>
+            <Plus aria-hidden="true" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+};
+
 const Calculator = ({ open, onOpenChange }) => {
   const [saved] = useState(loadPrefs);
   const [state, setState] = useState(() => initialState(saved));
-  const [size, setSize] = useState(fitSize);
+  const [scale, setScale] = useState(saved.scale);
+  const [size, setSize] = useState(() => fitSize(screen(), saved.scale));
+  const [dock, setDock] = useState({ side: 'left', top: 40 });
+  /** La taille et le côté affichés, pour garder les boutons sous le doigt quand la taille change. */
+  const shown = useRef({ size: null, side: null });
   const [held, setHeld] = useState(false);
   const spot = useRef(saved.x === null || saved.y === null ? null : { x: saved.x, y: saved.y });
   const x = useMotionValue(0);
@@ -170,8 +209,8 @@ const Calculator = ({ open, onOpenChange }) => {
   const prefs = prefsOf(state);
   const prefsKey = JSON.stringify(prefs);
   const remember = useCallback(() => {
-    savePrefs({ ...JSON.parse(prefsKey), x: spot.current?.x ?? null, y: spot.current?.y ?? null });
-  }, [prefsKey]);
+    savePrefs({ ...JSON.parse(prefsKey), scale, x: spot.current?.x ?? null, y: spot.current?.y ?? null });
+  }, [prefsKey, scale]);
   useEffect(remember, [remember]);
 
   // SHIFT puis AC (OFF) range la calculatrice. Elle ne se rallume qu'à la prochaine ouverture :
@@ -183,22 +222,44 @@ const Calculator = ({ open, onOpenChange }) => {
     if (open) setState(wake);
   }, [open]);
 
-  // Ouverture, rotation, fenêtre redimensionnée : toujours à la bonne taille et dans l'écran.
+  /** Choisit le côté des réglages pour la coque posée en `at`. */
+  const park = useCallback((at, next) => {
+    const side = dockSide(at, next, screen(), shown.current.side);
+    shown.current.side = side;
+    // Coque plus haute que l'écran et remontée : les réglages restent visibles.
+    setDock({ side, top: side === 'corner' ? Math.max(-9, 4 - at.y) : Math.max(40, 12 - at.y) });
+  }, []);
+
+  // Ouverture, changement de taille, rotation : toujours à la bonne taille et dans l'écran.
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = () => {
-      const next = fitSize();
-      setSize((old) => (old.width === next.width && old.height === next.height ? old : next));
-      const at = keepVisible(spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 }, next);
+      const next = fitSize(screen(), scale);
+      setSize(next);
+      const old = shown.current.size;
+      shown.current.size = next;
+      let from = spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 };
+      // Changement de taille : le bord qui porte les réglages ne bouge pas.
+      if (old && old.width !== next.width) {
+        from = {
+          x: x.get() + (shown.current.side === 'right' ? old.width - next.width : 0),
+          y: y.get() + (shown.current.side === 'below' ? old.height - next.height : 0),
+        };
+      }
+      const at = settle(from, next);
+      if (old && old.width !== next.width) spot.current = at;
       x.stop();
       y.stop();
       x.set(at.x);
       y.set(at.y);
+      park(at, next);
     };
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [open, x, y]);
+  }, [open, scale, x, y, park]);
+
+  const rescale = (direction) => setScale(stepScale(size.scale, direction));
 
   useEffect(() => {
     if (!open) return undefined;
@@ -223,12 +284,13 @@ const Calculator = ({ open, onOpenChange }) => {
   const drop = (_, info) => {
     setHeld(false);
     const glide = calm ? 0 : 1;
-    const target = keepVisible(
+    const target = settle(
       { x: x.get() + glide * project(info.velocity.x, 0.99), y: y.get() + glide * project(info.velocity.y, 0.99) },
       size
     );
     spot.current = target;
     remember();
+    park(target, size);
     const { left, right, top, bottom } = limits(size);
     // Lancée contre un bord, elle s'y pose sans le dépasser.
     const slide = (value, to, velocity, min, max) =>
@@ -289,29 +351,21 @@ const Calculator = ({ open, onOpenChange }) => {
       <div className="cc-pop">
         <span className="cc-shell" aria-hidden="true" />
         <span className="cc-brand" aria-hidden="true">SeNote</span>
-        <div className="cc-colors" role="group" aria-label="Couleur de la calculatrice">
-          {SHELLS.map((shell) => (
-            <button
-              key={shell.id}
-              type="button"
-              data-shell={shell.id}
-              aria-label={`Couleur ${shell.label}`}
-              aria-pressed={state.shell === shell.id}
-              onPointerDown={(e) => {
-                if (e.button > 0) return;
-                buzz(e);
-                setState((s) => ({ ...s, shell: shell.id }));
-              }}
-              onClick={(e) => e.detail === 0 && setState((s) => ({ ...s, shell: shell.id }))}
-            />
-          ))}
-        </div>
         <span className="cc-solar" aria-hidden="true" />
         <Lcd state={state} />
         <Keypad onPress={onPress} />
         <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
           <X size={15} strokeWidth={2.6} aria-hidden="true" />
         </button>
+        <Dock
+          key={open ? 'open' : 'closed'}
+          side={dock.side}
+          top={dock.top}
+          size={size}
+          shell={state.shell}
+          onScale={rescale}
+          onShell={(id) => setState((st) => ({ ...st, shell: id }))}
+        />
       </div>
     </motion.div>,
     document.body
@@ -319,8 +373,13 @@ const Calculator = ({ open, onOpenChange }) => {
 };
 
 /** Entrée dans l'éditeur : un bouton, et la calculatrice déplaçable qui s'ouvre au-dessus du cahier. */
-export const CalculatorLauncher = () => {
+export const CalculatorLauncher = ({ hidden = false }) => {
   const [open, setOpen] = useState(false);
+
+  // SeNia ouverte : la calculatrice se range et son bouton laisse la place.
+  useEffect(() => {
+    if (hidden) setOpen(false);
+  }, [hidden]);
   const [ready, setReady] = useState(false);
 
   // Construite d'avance, cachée, dans un moment calme : l'ouverture n'a plus que son animation à faire.
@@ -333,18 +392,20 @@ export const CalculatorLauncher = () => {
 
   return (
     <>
-      <motion.button
-        type="button"
-        aria-label="Calculatrice"
-        aria-expanded={open}
-        whileTap={{ scale: PRESS_SCALE }}
-        transition={SPRING_PRESS}
-        onClick={() => setOpen((o) => !o)}
-        className="cc-launcher material-panel text-ui-label"
-      >
-        <CalculatorIcon size={20} strokeWidth={1.9} aria-hidden="true" />
-      </motion.button>
-      {ready || open ? <Calculator open={open} onOpenChange={setOpen} /> : null}
+      {hidden ? null : (
+        <motion.button
+          type="button"
+          aria-label="Calculatrice"
+          aria-expanded={open}
+          whileTap={{ scale: PRESS_SCALE }}
+          transition={SPRING_PRESS}
+          onClick={() => setOpen((o) => !o)}
+          className="cc-launcher material-panel text-ui-label"
+        >
+          <CalculatorIcon size={20} strokeWidth={1.9} aria-hidden="true" />
+        </motion.button>
+      )}
+      {ready || open ? <Calculator open={open && !hidden} onOpenChange={setOpen} /> : null}
     </>
   );
 };

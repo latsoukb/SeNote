@@ -4,7 +4,7 @@ import { loadUseOwnAi } from './ownAi';
 
 /**
  * Vrai SeNia :
- * - si « Utiliser mon IA » est activé et qu'une clé est connectée : la clé répond, sans passer par nous ;
+ * - si « Passer à Gemini » est activé et qu'une clé est connectée : la clé répond, sans passer par nous ;
  * - sinon, d'abord la fonction Supabase `senia-chat` (fournisseurs gratuits côté serveur), avec quota par jour ;
  * - si elle ne peut pas répondre (tout est saturé, quota atteint, panne) et que l'utilisateur a connecté
  *   sa clé : appel direct à son fournisseur, signalé « via ton IA ». La clé ne passe jamais par nous.
