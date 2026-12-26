@@ -93,7 +93,7 @@ interdisent ce palier pour des utilisateurs de l'EEE, de Suisse ou du Royaume-Un
 
 Quota (défini dans `senia.sql`, fonction `senia_daily_limit`) : 20 messages par jour en gratuit, 100 pour un compte
 Premium actif ou à vie. Le jour est en UTC (heure de Dakar). Aucune conversation n'est stockée côté serveur.
-Avec sa propre clé (Réglages → Connecte ton IA), l'app passe d'abord par la fonction ; la clé ne sert qu'en secours
+Avec sa propre clé (Réglages → Connecte Gemini), l'app passe d'abord par la fonction ; la clé ne sert qu'en secours
 (saturation, quota atteint, panne) et ne quitte jamais l'appareil.
 Tests : `node --test supabase/functions/senia-chat/*.test.ts` ; côté app : `CI=true npx craco test --watchAll=false`.
 

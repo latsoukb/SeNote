@@ -1,19 +1,14 @@
 import React from 'react';
+import GeminiLogo from './GeminiLogo';
 
-const NAMES = { gemini: 'Gemini', openai: 'ChatGPT', anthropic: 'Claude' };
-
-/** Pastille à côté de SeNia : la réponse vient de la clé personnelle, chez ce fournisseur. */
+/** Pastille à côté de SeNia : la réponse vient de la clé personnelle. Avec Gemini, son logo. */
 const ProviderPill = ({ provider }) => {
-  const name = Object.prototype.hasOwnProperty.call(NAMES, provider) ? NAMES[provider] : null;
-  // Anciens messages, sans fournisseur enregistré.
-  if (!name) return <span className="font-normal text-ui-label-2"> · via ton IA</span>;
+  // Anciens messages, sans fournisseur enregistré ou d'un fournisseur retiré.
+  if (provider !== 'gemini') return <span className="font-normal text-ui-label-2"> · via ton IA</span>;
   return (
-    <span
-      className="ml-1.5 inline-block rounded-full bg-ui-fill/15 px-2 align-middle type-caption font-medium text-ui-label-2"
-      title={`Réponse via ton IA : ${name}`}
-    >
-      <span className="sr-only">via ton IA : </span>
-      {name}
+    <span className="ml-1.5 inline-block align-[-0.15em] text-[#1f1f1f] dark:text-white" title="Réponse via ton IA : Gemini">
+      <span className="sr-only">via ton IA : Gemini</span>
+      <GeminiLogo className="h-3.5 w-auto" />
     </span>
   );
 };

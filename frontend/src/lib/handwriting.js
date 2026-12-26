@@ -95,7 +95,7 @@ export const transcribeHandwriting = async (dataUrl, signal, lineCount = 1) => {
     return text;
   } catch (err) {
     if (err instanceof HandwritingError || err?.name === 'AbortError') throw err;
-    if (err instanceof QuotaError) throw new HandwritingError('Tu as utilisé tous tes messages SeNia du jour. Réessaie demain, ou connecte ta clé personnelle dans les réglages de SeNia.');
+    if (err instanceof QuotaError) throw new HandwritingError('Tu as utilisé tous tes messages SeNia du jour. Réessaie demain, ou connecte Gemini dans les Réglages.');
     if (err instanceof SeniaServiceError || err instanceof ByokError) throw new HandwritingError(err.message);
     throw new HandwritingError('La conversion n’a pas pu se faire. Réessaie.');
   }

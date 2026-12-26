@@ -9,7 +9,7 @@ import { loadUseOwnAi } from './ownAi';
  * - si elle ne peut pas répondre (tout est saturé, quota atteint, panne) et que l'utilisateur a connecté
  *   sa clé : appel direct à son fournisseur, signalé « via ton IA ». La clé ne passe jamais par nous.
  */
-export const SATURATED_MESSAGE = 'SeNia se repose, reviens demain ou connecte ton IA';
+export const SATURATED_MESSAGE = 'SeNia se repose, reviens demain ou connecte Gemini';
 export class QuotaError extends Error {
   constructor(used, limit) {
     super('quota');
@@ -115,7 +115,7 @@ const callServer = async ({ messages, images, documents, level, onDelta, signal 
 };
 
 const askOwnAi = async (byok, { messages, images, documents, level, onDelta, signal }) => {
-  const text = await byokChat({ provider: byok.provider, key: byok.key, messages, images, documents, level, signal });
+  const text = await byokChat({ key: byok.key, messages, images, documents, level, signal });
   onDelta?.(text);
   return { text, via: 'byok', provider: byok.provider };
 };

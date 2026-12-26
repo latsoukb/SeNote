@@ -1,33 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { CheckCircle2, ClipboardPaste, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import ActionButton from './ui/action-button';
 import Icon from './ui/icon';
 import SeniaName from './SeniaName';
 import { cn } from '@/lib/utils';
-import {
-  PROVIDERS,
-  clearByok,
-  detectProvider,
-  loadByok,
-  maskKey,
-  onByokChange,
-  saveByok,
-  testByokKey,
-} from '../lib/senia/byok';
+import { PROVIDERS, clearByok, detectProvider, loadByok, maskKey, onByokChange, saveByok, testByokKey } from '../lib/senia/byok';
 
-const STEPS = [
-  'Crée une clé API chez ton fournisseur d’IA (lien ci-dessous).',
-  'Copie la clé.',
-  'Colle-la ici : SeNia reconnaît le fournisseur tout seul.',
-];
+const Step = ({ n, title, children }) => (
+  <li className="flex gap-3">
+    <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500/15 type-footnote font-semibold text-brand-700 dark:text-brand-200">
+      {n}
+    </span>
+    <div className="min-w-0 flex-1 space-y-2">
+      <p className="type-body font-semibold leading-7 text-ui-label">{title}</p>
+      {children}
+    </div>
+  </li>
+);
 
-/** Rubrique « Connecte ton IA » : la clé reste sur cet appareil et n'est jamais envoyée à SeNote. */
+/** Rubrique « Connecte Gemini » : la clé reste sur cet appareil et n'est jamais envoyée à SeNote. */
 const ByokSettings = () => {
   const [saved, setSaved] = useState(null);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [guide, setGuide] = useState('gemini');
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -40,20 +37,35 @@ const ByokSettings = () => {
     };
   }, []);
 
-  const detected = detectProvider(value);
-  const provider = detected ? PROVIDERS[detected] : null;
+  const valid = Boolean(detectProvider(value));
+
+  const change = (text) => {
+    setValue(text);
+    setError('');
+  };
+
+  const paste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) return change(text);
+    } catch {
+      /* lecture du presse-papiers refusée ou absente : on explique comment coller à la main */
+    }
+    setError('Impossible de coller automatiquement : appuie longuement dans la case, puis choisis « Coller ».');
+  };
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!detected || busy) return;
+    if (!valid || busy) return;
     setBusy(true);
+    setError('');
     try {
-      await testByokKey(detected, value.trim());
-      await saveByok(detected, value);
+      await testByokKey(value);
+      await saveByok('gemini', value);
       setValue('');
-      toast.success(`${PROVIDERS[detected].name} connecté`, { description: 'Active « Utiliser mon IA » dans SeNia pour qu’elle réponde.' });
+      toast.success('Gemini est connecté', { description: 'Active « Utiliser mon IA » dans SeNia pour qu’il réponde.' });
     } catch (err) {
-      toast.error('Clé non enregistrée', { description: err?.message || 'Réessaie.' });
+      setError(err?.message || 'Le test n’a pas abouti. Réessaie.');
     } finally {
       setBusy(false);
     }
@@ -65,14 +77,15 @@ const ByokSettings = () => {
   };
 
   if (saved) {
-    const p = PROVIDERS[saved.provider];
     return (
       <div className="space-y-3">
-        <p className="type-body font-semibold text-ui-label">{p.name} est connecté</p>
+        <p className="flex items-center gap-2 type-body font-semibold text-ui-label">
+          <Icon icon={CheckCircle2} size="bar" className="text-brand-600 dark:text-brand-400" /> Gemini est connecté
+        </p>
         <p className="type-footnote text-ui-label-2">
-          Clé {maskKey(saved.key)}. Dans <SeniaName />, l’interrupteur « Utiliser mon IA » fait répondre ta clé. Éteint, SeNia répond
-          avec son service gratuit, et ta clé ne prend le relais que si ton quota du jour est atteint ou s’il est saturé. Une pastille
-          indique quand c’est ta clé. Les frais éventuels sont facturés par {p.name}.
+          Clé {maskKey(saved.key)}. Dans <SeniaName />, allume « Utiliser mon IA » pour que Gemini réponde avec ta clé. Éteint, SeNia
+          répond avec son service gratuit, et ta clé prend le relais seulement si ton quota du jour est atteint ou si le service est
+          saturé. Une pastille « Gemini » indique quand c’est ta clé.
         </p>
         <ActionButton variant="destructive" onClick={remove}>
           Supprimer la clé
@@ -84,76 +97,75 @@ const ByokSettings = () => {
     );
   }
 
-  const g = PROVIDERS[guide];
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <p className="type-footnote text-ui-label-2">
-        Utilise ton propre compte d’IA : à la demande (interrupteur dans <SeniaName />), ou en secours quand ton quota du jour est atteint
-        ou que le service est saturé. Tes messages partent alors directement chez ton fournisseur.
+        Gemini est l’IA de Google. Avec ta clé gratuite, <SeniaName /> continue de répondre quand ton quota du jour est atteint. Il te faut
+        un compte Google.
       </p>
-      <ol className="space-y-1.5">
-        {STEPS.map((s, i) => (
-          <li key={s} className="flex gap-2 type-footnote text-ui-label">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-500/15 type-caption font-semibold text-brand-700 dark:text-brand-200">
-              {i + 1}
-            </span>
-            {s}
-          </li>
-        ))}
+
+      <ol className="space-y-5">
+        <Step n={1} title="Crée ta clé">
+          <p className="type-footnote text-ui-label-2">
+            Ouvre Google AI Studio, connecte-toi avec Google et accepte les conditions. Touche « Create API key » (Créer une clé API). Si une
+            clé est déjà affichée, garde-la. Ne mets pas de carte bancaire.
+          </p>
+          <a
+            href={PROVIDERS.gemini.keyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-500/15 px-4 type-footnote font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-200"
+          >
+            Ouvrir Google AI Studio <Icon icon={ExternalLink} size="menu" />
+          </a>
+        </Step>
+        <Step n={2} title="Copie la clé">
+          <p className="type-footnote text-ui-label-2">
+            Touche le bouton de copie à côté de la clé. Elle commence par « AQ. » ou « AIza ». Puis reviens ici.
+          </p>
+        </Step>
+        <Step n={3} title="Colle-la ici">
+          <div className="flex gap-2">
+            <input
+              type="password"
+              form="byok-form"
+              aria-label="Ta clé Gemini"
+              value={value}
+              onChange={(e) => change(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="Ta clé Gemini"
+              className="field-input h-12 min-w-0 flex-1 rounded-xl bg-ui-fill/10 px-3 font-mono text-sm text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+            />
+            <ActionButton variant="secondary" onClick={paste}>
+              <Icon icon={ClipboardPaste} size="menu" /> Coller
+            </ActionButton>
+          </div>
+          {value.trim() ? (
+            <p className={cn('type-footnote', valid ? 'text-ui-label' : 'text-ui-destructive')} role="status">
+              {valid ? 'C’est bien une clé Gemini.' : 'Ce n’est pas une clé Gemini complète. Recopie-la : elle commence par « AQ. » ou « AIza ».'}
+            </p>
+          ) : null}
+        </Step>
+        <Step n={4} title="Teste">
+          <form id="byok-form" onSubmit={submit} className="space-y-2">
+            <ActionButton type="submit" variant="primary" disabled={!valid || busy}>
+              {busy ? 'Test en cours…' : 'Tester ma clé'}
+            </ActionButton>
+            {error ? (
+              <p className="type-footnote text-ui-destructive" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </form>
+          <p className="type-footnote text-ui-label-2">Si le test réussit, la clé est enregistrée. C’est fini.</p>
+        </Step>
       </ol>
 
-      <div role="radiogroup" aria-label="Fournisseur" className="grid grid-cols-3 gap-1 rounded-2xl bg-ui-fill/15 p-1">
-        {Object.values(PROVIDERS).map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            role="radio"
-            aria-checked={guide === p.id}
-            onClick={() => setGuide(p.id)}
-            className={cn(
-              'min-h-11 rounded-xl px-1 type-footnote font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-              guide === p.id ? 'bg-ui-surface text-ui-label shadow-sm' : 'text-ui-label-2'
-            )}
-          >
-            {p.name}
-          </button>
-        ))}
-      </div>
-      <p className="type-footnote text-ui-label-2">{g.keyHint}</p>
-      <a
-        href={g.keyUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-1.5 type-footnote font-semibold text-brand-600 dark:text-brand-400"
-      >
-        Créer ma clé {g.name} <Icon icon={ExternalLink} size="menu" />
-      </a>
-
-      <form onSubmit={submit} className="space-y-2">
-        <label className="block">
-          <span className="mb-1 block type-footnote text-ui-label-2">Ta clé</span>
-          <input
-            type="password"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            placeholder="Colle ta clé ici"
-            className="field-input h-12 w-full rounded-xl bg-ui-fill/10 px-3 font-mono text-sm text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
-          />
-        </label>
-        {value.trim() ? (
-          <p className={cn('type-footnote', provider ? 'text-ui-label' : 'text-ui-destructive')} role="status">
-            {provider ? `Clé ${provider.name} reconnue.` : 'Clé non reconnue : elle doit venir de Gemini, ChatGPT (OpenAI) ou Claude.'}
-          </p>
-        ) : null}
-        <ActionButton type="submit" variant="primary" disabled={!provider || busy}>
-          {busy ? 'Vérification…' : 'Tester et enregistrer'}
-        </ActionButton>
-      </form>
       <p className="type-caption text-ui-label-3">
-        La clé est gardée sur cet appareil seulement et n’est jamais envoyée à SeNote. Le fournisseur te facture ce que tu utilises (Gemini a un palier gratuit).
+        La clé est gardée sur cet appareil seulement et n’est jamais envoyée à SeNote. Google réserve ces clés aux 18 ans et plus, et peut
+        relire et réutiliser ce que tu envoies avec une clé gratuite : n’écris rien de personnel.
       </p>
     </div>
   );

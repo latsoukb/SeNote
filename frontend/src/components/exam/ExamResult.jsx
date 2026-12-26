@@ -59,7 +59,7 @@ const ExamResult = ({ result, level, onBack }) => {
       if (e?.name === 'AbortError') return;
       setError(
         e instanceof QuotaError
-          ? `Tu as utilisé tes ${e.limit} messages SeNia d’aujourd’hui. Ta copie est gardée : reviens demain ou connecte ton IA.`
+          ? `Tu as utilisé tes ${e.limit} messages SeNia d’aujourd’hui. Ta copie est gardée : reviens demain ou connecte Gemini.`
           : `${userMessage(e, 'SeNia ne répond pas pour le moment')}. Ta copie est gardée.`
       );
     } finally {
@@ -106,7 +106,7 @@ const ExamResult = ({ result, level, onBack }) => {
             <ActionButton variant="primary" onClick={send}>
               Envoyer à SeNia pour correction
             </ActionButton>
-            {error ? <ActionButton onClick={() => openSettings('ia')}>Connecte ton IA</ActionButton> : null}
+            {error ? <ActionButton onClick={() => openSettings('ia')}>Connecte Gemini</ActionButton> : null}
           </div>
         </div>
       ) : null}

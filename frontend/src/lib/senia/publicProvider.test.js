@@ -44,7 +44,7 @@ test('réponse gratuite : la clé connectée n’est pas utilisée', async () =>
 test('saturation sans clé : message exact', async () => {
   fetch.mockResolvedValue(saturatedRes());
   await expect(send()).rejects.toMatchObject({ code: 'saturated', message: SATURATED_MESSAGE });
-  expect(SATURATED_MESSAGE).toBe('SeNia se repose, reviens demain ou connecte ton IA');
+  expect(SATURATED_MESSAGE).toBe('SeNia se repose, reviens demain ou connecte Gemini');
 });
 
 test.each([500, 502, 503, 404, 429])('panne %s du serveur : même message, aucune erreur technique', async (status) => {
@@ -59,7 +59,7 @@ test('saturation avec clé : bascule, « via ton IA », pièces jointes transmis
   const onDelta = jest.fn();
   const documents = [{ name: 'a', text: 'b' }];
   expect(await send({ images: ['img'], documents, onDelta })).toEqual({ text: 'Via clé', quota: null, via: 'byok', provider: 'gemini', fallback: true });
-  expect(byokChat).toHaveBeenCalledWith(expect.objectContaining({ images: ['img'], documents, provider: 'gemini' }));
+  expect(byokChat).toHaveBeenCalledWith(expect.objectContaining({ images: ['img'], documents, key: 'k' }));
   expect(onDelta).toHaveBeenLastCalledWith('Via clé');
 });
 

@@ -4,10 +4,10 @@ import { buildSystemPrompt } from './prompt';
 import { formatDocuments } from './documents';
 
 /**
- * « Connecte ton IA » : l'utilisateur colle sa propre clé Gemini, ChatGPT (OpenAI) ou Claude.
+ * « Connecte Gemini » : l'utilisateur colle sa propre clé Gemini (palier gratuit).
  * La clé reste sur l'appareil (localStorage sur le web, préférences Capacitor en natif) et
- * n'est JAMAIS envoyée à notre serveur : l'app appelle directement le fournisseur.
- * Avec sa clé, il n'y a pas de quota SeNia (le fournisseur facture l'utilisateur).
+ * n'est JAMAIS envoyée à notre serveur : l'app appelle directement Google.
+ * Avec sa clé, il n'y a pas de quota SeNia.
  */
 export const PROVIDERS = {
   gemini: {
@@ -17,33 +17,11 @@ export const PROVIDERS = {
     // Si Google retire un modèle (erreur 404), les suivants sont essayés dans l'ordre.
     fallbackModels: ['gemini-3.8-flash', 'gemini-2.5-flash-lite'],
     keyUrl: 'https://aistudio.google.com/apikey',
-    keyHint: 'Google AI Studio → « Créer une clé API ». Gemini propose un palier gratuit.',
-  },
-  openai: {
-    id: 'openai',
-    name: 'ChatGPT (OpenAI)',
-    model: 'gpt-4o-mini',
-    keyUrl: 'https://platform.openai.com/api-keys',
-    keyHint: 'Plateforme OpenAI → « Create new secret key ». Attention : un abonnement ChatGPT Plus n’est pas une clé API, qui est facturée à part.',
-  },
-  anthropic: {
-    id: 'anthropic',
-    name: 'Claude',
-    model: 'claude-haiku-5-5',
-    keyUrl: 'https://console.anthropic.com/settings/keys',
-    keyHint: 'Console Anthropic → « Create Key ». Un abonnement Claude Pro n’est pas une clé API, qui est facturée à part.',
   },
 };
 
-/** Détecte le fournisseur d'après le début de la clé (Claude avant OpenAI : même préfixe « sk- »). */
-export const detectProvider = (rawKey) => {
-  const key = (rawKey || '').trim();
-  if (/^sk-ant-/.test(key)) return 'anthropic';
-  // Clés Gemini : « AIza… » (anciennes) et « AQ.… » (nouvelles, Google Cloud / AI Studio).
-  if (/^(AIza|AQ\.)[0-9A-Za-z_-]{20,}$/.test(key)) return 'gemini';
-  if (/^sk-[0-9A-Za-z_-]{20,}$/.test(key)) return 'openai';
-  return null;
-};
+/** 'gemini' si le texte a la forme d'une clé Gemini : « AIza… » (anciennes) ou « AQ.… » (nouvelles). */
+export const detectProvider = (rawKey) => (/^(AIza|AQ\.)[0-9A-Za-z_-]{20,}$/.test((rawKey || '').trim()) ? 'gemini' : null);
 
 /* ── Stockage sur l'appareil ──────────────────────────────────────────── */
 
@@ -118,7 +96,7 @@ const parseDataUrl = (url) => {
 };
 
 /** `messages` : [{ role: 'user' | 'assistant', content }] ; `image` (data URL) joint au dernier message. */
-export const buildRequest = (provider, key, { messages, image, images, documents = [], level, maxTokens = 1500, model }) => {
+export const buildRequest = (key, { messages, image, images, documents = [], level, maxTokens = 1500, model }) => {
   const system = buildSystemPrompt(level);
   const urls = (images || (image ? [image] : [])).filter((u) => parseDataUrl(u));
   const imgs = urls.map((u) => ({ url: u, ...parseDataUrl(u) }));
@@ -132,84 +110,29 @@ export const buildRequest = (provider, key, { messages, image, images, documents
   };
   const withImages = (i, m) => imgs.length > 0 && i === lastIdx && m.role === 'user';
 
-  if (provider === 'gemini') {
-    const contents = messages.map((m, i) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [
-        { text: text(m, i) },
-        ...(withImages(i, m) ? imgs.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })) : []),
-      ],
-    }));
-    return {
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${model || PROVIDERS.gemini.model}:generateContent`,
-      init: {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { maxOutputTokens: maxTokens },
-        }),
-      },
-    };
-  }
-
-  if (provider === 'anthropic') {
-    const msgs = messages.map((m, i) => ({
-      role: m.role,
-      content: [
-        ...(withImages(i, m)
-          ? imgs.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }))
-          : []),
-        { type: 'text', text: text(m, i) },
-      ],
-    }));
-    return {
-      url: 'https://api.anthropic.com/v1/messages',
-      init: {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': key,
-          'anthropic-version': '2023-06-01',
-          // Obligatoire pour un appel direct depuis un navigateur ou une WebView.
-          'anthropic-dangerous-direct-browser-access': 'true',
-        },
-        body: JSON.stringify({ model: PROVIDERS.anthropic.model, max_tokens: maxTokens, system, messages: msgs }),
-      },
-    };
-  }
-
-  // openai
-  const msgs = messages.map((m, i) => ({
-    role: m.role,
-    content: withImages(i, m)
-      ? [{ type: 'text', text: text(m, i) }, ...imgs.map((img) => ({ type: 'image_url', image_url: { url: img.url } }))]
-      : text(m, i),
+  const contents = messages.map((m, i) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [
+      { text: text(m, i) },
+      ...(withImages(i, m) ? imgs.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })) : []),
+    ],
   }));
   return {
-    url: 'https://api.openai.com/v1/chat/completions',
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${model || PROVIDERS.gemini.model}:generateContent`,
     init: {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        model: PROVIDERS.openai.model,
-        messages: [{ role: 'system', content: system }, ...msgs],
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        generationConfig: { maxOutputTokens: maxTokens },
       }),
     },
   };
 };
 
-/** Extrait le texte de la réponse du fournisseur. */
-export const parseResponse = (provider, json) => {
-  if (provider === 'gemini') {
-    return (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-  }
-  if (provider === 'anthropic') {
-    return (json?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
-  }
-  return (json?.choices?.[0]?.message?.content || '').trim();
-};
+/** Extrait le texte de la réponse de Gemini. */
+export const parseResponse = (json) => (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
 
 export class ByokError extends Error {
   constructor(code, message) {
@@ -220,33 +143,42 @@ export class ByokError extends Error {
 
 const explain = (status) =>
   status === 401 || status === 403 || status === 400
-    ? new ByokError('bad_key', 'Le fournisseur refuse cette clé. Vérifie qu’elle est complète et active.')
+    ? new ByokError('bad_key', 'Gemini refuse cette clé. Vérifie que tu l’as copiée en entier. Si tu viens de la créer, attends une minute puis réessaie.')
     : status === 429
-      ? new ByokError('rate_limit', 'Ta limite chez le fournisseur est atteinte (quota ou crédit). Réessaie plus tard.')
+      ? new ByokError('rate_limit', 'Tu as atteint la limite gratuite de Gemini. Réessaie plus tard.')
       : status === 404
-        ? new ByokError('provider', 'Aucun modèle du fournisseur n’est disponible pour cette clé. Vérifie qu’elle est bien activée pour Gemini.')
-        : new ByokError('provider', `Le fournisseur a répondu une erreur (${status}).`);
+        ? new ByokError('provider', 'Aucun modèle Gemini n’est disponible pour cette clé. Crée une nouvelle clé dans Google AI Studio.')
+        : new ByokError('provider', `Gemini a répondu une erreur (${status}). Réessaie.`);
 
-/** Envoie la conversation directement au fournisseur de l'utilisateur. Renvoie le texte. */
-export const byokChat = async ({ provider, key, messages, image, images, documents, level, maxTokens, signal }) => {
-  const models = provider === 'gemini' ? [PROVIDERS.gemini.model, ...PROVIDERS.gemini.fallbackModels] : [undefined];
+/** Envoie la requête à Gemini ; lève une ByokError si elle n'aboutit pas. */
+const askGemini = async (key, { signal, ...options }) => {
   let res;
-  for (const model of models) {
-    const { url, init } = buildRequest(provider, key, { messages, image, images, documents, level, maxTokens, model });
+  for (const model of [PROVIDERS.gemini.model, ...PROVIDERS.gemini.fallbackModels]) {
+    const { url, init } = buildRequest(key, { ...options, model });
     try {
       res = await fetch(url, { ...init, signal });
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
-      throw new ByokError('offline', 'Pas de connexion au fournisseur. Vérifie ton réseau.');
+      throw new ByokError('offline', 'Pas de connexion à Gemini. Vérifie ton réseau.');
     }
     if (res.status !== 404) break; // modèle retiré ou indisponible pour cette clé : on essaie le suivant
   }
   if (!res.ok) throw explain(res.status);
-  const text = parseResponse(provider, await res.json().catch(() => null));
-  if (!text) throw new ByokError('provider', 'Le fournisseur n’a renvoyé aucune réponse.');
+  return res;
+};
+
+/** Envoie la conversation directement à Gemini avec la clé de l'utilisateur. Renvoie le texte. */
+export const byokChat = async ({ key, ...options }) => {
+  const res = await askGemini(key, options);
+  const text = parseResponse(await res.json().catch(() => null));
+  if (!text) throw new ByokError('provider', 'Gemini n’a renvoyé aucune réponse.');
   return text;
 };
 
-/** Teste une clé avec une toute petite requête, avant de l'enregistrer. */
-export const testByokKey = (provider, key) =>
-  byokChat({ provider, key, messages: [{ role: 'user', content: 'Réponds seulement : OK' }], maxTokens: 16 });
+/**
+ * Teste une clé avec une toute petite requête, avant de l'enregistrer. Seul compte le fait que Google
+ * l'accepte : un modèle qui réfléchit peut ne rien écrire sur une réponse aussi courte.
+ */
+export const testByokKey = async (key) => {
+  await askGemini(key.trim(), { messages: [{ role: 'user', content: 'Réponds seulement : OK' }], maxTokens: 16 });
+};

@@ -173,24 +173,26 @@ const SaturatedActions = () => {
   return (
     <div className="mt-2">
       <ActionButton variant="primary" onClick={() => openSettings('ia')}>
-        Connecte ton IA
+        Connecte Gemini
       </ActionButton>
       {settingsDialog}
     </div>
   );
 };
 
-/** Boutons sous le message « quota atteint » (édition publique). */
-const QuotaActions = () => {
+/** Boutons sous le message « quota atteint » ; Premium n’existe que dans l’édition publique. */
+const QuotaActions = ({ premium }) => {
   const { openPremium } = useEntitlement();
   const { openSettings, settingsDialog } = useSettingsLauncher();
   return (
     <div className="mt-2 flex flex-wrap gap-2">
-      <ActionButton variant="primary" onClick={() => openPremium('account')}>
-        Passer à Premium
-      </ActionButton>
-      <ActionButton variant="secondary" onClick={() => openSettings('ia')}>
-        Connecter mon IA
+      {premium ? (
+        <ActionButton variant="primary" onClick={() => openPremium('account')}>
+          Passer à Premium
+        </ActionButton>
+      ) : null}
+      <ActionButton variant={premium ? 'secondary' : 'primary'} onClick={() => openSettings('ia')}>
+        Connecter Gemini
       </ActionButton>
       {settingsDialog}
     </div>
@@ -446,8 +448,8 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                         />
                       </p>
                     )}
-                    {publicEdition && m.kind === 'quota' ? <QuotaActions /> : null}
-                    {publicEdition && m.kind === 'saturated' ? <SaturatedActions /> : null}
+                    {live && m.kind === 'quota' ? <QuotaActions premium={publicEdition} /> : null}
+                    {live && m.kind === 'saturated' ? <SaturatedActions /> : null}
                   </div>
                 </div>
               )

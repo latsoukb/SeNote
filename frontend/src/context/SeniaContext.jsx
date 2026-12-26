@@ -220,8 +220,8 @@ export const SeniaProvider = ({ children }) => {
             setServerQuota({ used: err.used, limit: err.limit });
             upsert(
               isPublicEdition()
-                ? `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, passe à Premium (plus de messages par jour) ou connecte ta propre IA dans les Réglages : sans limite de notre côté.`
-                : `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, ou connecte ta propre IA dans les Réglages.`,
+                ? `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, passe à Premium (plus de messages par jour) ou connecte Gemini dans les Réglages : sans limite de notre côté.`
+                : `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, ou connecte Gemini dans les Réglages.`,
               { kind: 'quota' }
             );
           } else if (err?.code === 'saturated') {
