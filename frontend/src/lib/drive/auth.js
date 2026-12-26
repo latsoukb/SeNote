@@ -78,7 +78,8 @@ export const connectDrive = async ({ userId, email }) => {
     response_type: 'code',
     scope: DRIVE_SCOPE,
     access_type: 'offline',
-    prompt: 'consent',
+    // Toujours le choix du compte : Google ne doit pas reprendre seul celui d'avant.
+    prompt: 'consent select_account',
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state: base64url(new TextEncoder().encode(JSON.stringify({ r: returnUrl, n: nonce }))),

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import GateScreen from './ui/gate-screen';
+import { LegalLinks } from './entry/EntryScreen';
 import { isKioskApp } from '../lib/platform';
 
 const BETA_PIN = process.env.REACT_APP_BETA_PIN || '';
@@ -44,7 +45,8 @@ const AccessGate = ({ children }) => {
       }}
       onSubmit={submit}
       error={error}
-      label="Code d’accès"
+      label="Code école"
+      footer={<LegalLinks />}
       submitLabel="Entrer"
       inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code' }}
     />

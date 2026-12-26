@@ -6,7 +6,7 @@ import ActionButton from './action-button';
  * Écran de code (accès de l'école, verrou de la tablette) : un champ et un bouton, sur le même écran d'entrée
  * que la connexion. Rien n'est signalé en erreur tant qu'un code n'a pas été envoyé.
  */
-const GateScreen = ({ title, description, value, onChange, onSubmit, error, label, submitLabel, inputProps, fixed }) => {
+const GateScreen = ({ title, description, value, onChange, onSubmit, error, label, submitLabel, inputProps, fixed, footer }) => {
   const id = useId();
   const field = useRef(null);
   const submit = (e) => {
@@ -19,7 +19,7 @@ const GateScreen = ({ title, description, value, onChange, onSubmit, error, labe
     field.current?.select();
   };
   return (
-    <EntryScreen as="form" fixed={fixed} onSubmit={submit} noValidate>
+    <EntryScreen as="form" fixed={fixed} footer={footer} onSubmit={submit} noValidate>
       {title ? <h2 className="entry-text type-headline">{title}</h2> : null}
       {description ? <p className={`${title ? 'mt-1' : 'entry-text'} type-body text-ui-label-2`}>{description}</p> : null}
       <label htmlFor={id} className="entry-action mb-1.5 block type-footnote font-semibold text-ui-label-2">

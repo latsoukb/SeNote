@@ -363,7 +363,8 @@ const signInWebGoogleDrive = async ({ onBeforeNavigate } = {}) => {
     scope: DRIVE_SCOPE_STRING,
     include_granted_scopes: 'true',
     access_type: 'offline',
-    prompt: 'consent',
+    // Toujours le choix du compte : Google ne doit pas reprendre seul celui d'avant.
+    prompt: 'consent select_account',
     state: OAUTH_STATE,
     code_challenge: challenge,
     code_challenge_method: 'S256',

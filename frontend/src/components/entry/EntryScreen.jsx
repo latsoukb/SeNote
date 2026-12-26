@@ -2,8 +2,11 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import { getTemplateImageUrl } from '@/lib/pageDimensions';
 import Logo from '../Logo';
+import { SLOGAN } from '../../lib/appInfo';
 import './entry.css';
 
+// « SeNote, » peut passer seul à la ligne, jamais le reste.
+const [SLOGAN_NAME, SLOGAN_REST] = SLOGAN.split(', ');
 const lesson = (n) => `${process.env.PUBLIC_URL || ''}/entry/cours-${n}.svg`;
 
 /** Débord des feuilles sous la page (% de sa largeur), de la plus basse à la plus haute : irrégulier, comme une vraie tranche. */
@@ -114,6 +117,14 @@ const Stylus = () => (
   </svg>
 );
 
+/** Les deux pages légales, sous la connexion comme sous le code école. */
+export const LegalLinks = () =>
+  [['confidentialite', 'Confidentialité'], ['conditions', 'Conditions']].map(([page, label]) => (
+    <a key={page} className="type-footnote text-ui-label-2" href={`${process.env.PUBLIC_URL || ''}/${page}.html`} target="_blank" rel="noreferrer">
+      {label}
+    </a>
+  ));
+
 /**
  * Écran d'entrée (connexion, code d'accès, verrou de la tablette) : entre des vagues bleues, un cahier ouvert sur
  * un cours, un stylet blanc au bout de la dernière ligne, puis le logo et l'action alignés à gauche. Le papier est
@@ -151,7 +162,9 @@ const EntryScreen = ({ as: Tag = 'div', fixed = false, children, footer, ...prop
           <Tag className="entry-panel" {...props}>
             <h1 className="entry-brand">
               <Logo className="entry-logo" />
-              <span className="entry-slogan">Ton cahier intelligent.</span>
+              <span className="entry-slogan">
+                {SLOGAN_NAME}, <span className="whitespace-nowrap">{SLOGAN_REST}</span>
+              </span>
             </h1>
             {children}
           </Tag>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import EntryScreen from './entry/EntryScreen';
+import EntryScreen, { LegalLinks } from './entry/EntryScreen';
 import ActionButton from './ui/action-button';
 import { isPublicEdition } from '../lib/edition';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -26,13 +26,7 @@ const LoginScreen = () => {
     }
   };
   return (
-    <EntryScreen
-      footer={[['confidentialite', 'Confidentialité'], ['conditions', 'Conditions']].map(([page, label]) => (
-        <a key={page} className="type-footnote text-ui-label-2" href={`${process.env.PUBLIC_URL || ''}/${page}.html`} target="_blank" rel="noreferrer">
-          {label}
-        </a>
-      ))}
-    >
+    <EntryScreen footer={<LegalLinks />}>
       <ActionButton variant="secondary" className="entry-action entry-cta w-full" onClick={start} disabled={busy}>
         <span className="entry-google">
           <GoogleMark />
