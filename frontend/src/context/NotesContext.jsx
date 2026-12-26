@@ -28,18 +28,21 @@ import { isPenSessionActive } from '../lib/pointerInput';
 import { useEntitlement } from './EntitlementContext';
 import { canCreateNotebook, lockedNotebookIds } from '../lib/freemium';
 import { userMessage } from '../lib/userMessage';
+import { repairStrokeIds } from '../lib/eraser';
 
 const NotesContext = createContext(null);
 
 const emptyTrash = () => ({ notebooks: [], pages: [] });
 
 const migrateNotebook = (nb) =>
-  ensureNotebookSections({
-    ...nb,
-    folderId: nb.folderId ?? null,
-    pinned: nb.pinned ?? false,
-    pageTemplate: nb.pageTemplate ?? 'seyes',
-  });
+  repairStrokeIds(
+    ensureNotebookSections({
+      ...nb,
+      folderId: nb.folderId ?? null,
+      pinned: nb.pinned ?? false,
+      pageTemplate: nb.pageTemplate ?? 'seyes',
+    })
+  );
 
 const mapSection = (nb, sectionId, fn) => {
   const migrated = migrateNotebook(nb);

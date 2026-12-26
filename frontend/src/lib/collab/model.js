@@ -122,6 +122,12 @@ export const planPush = (nb, now = Date.now(), present = null) => {
   return { items, lost, keys: new Set(cur.keys()) };
 };
 
+/**
+ * Clés « vues ici » à retenir après un envoi préparé. Un effacement pas encore confirmé par le serveur
+ * (envoi échoué, hors ligne) reste « vu » : sinon il passerait pour une perte et le trait reviendrait.
+ */
+export const seenAfter = (keys, before, els = {}) => new Set([...keys, ...[...(before || [])].filter((k) => els[k])]);
+
 export const diffNotebook = (nb, now = Date.now(), present = null) => planPush(nb, now, present).items;
 
 /** L'élément est-il de moi (écrit ici, ou envoyé par moi) ? Sert à limiter « Annuler » à mes propres actions. */

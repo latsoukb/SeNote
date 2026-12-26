@@ -7,7 +7,7 @@ import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/collab/api';
 import { clearLive, receiveLive, setLiveSender } from '../lib/collab/live';
 import { downloadMissingMedia, mediaKeys, uploadMissingMedia } from '../lib/collab/media';
-import { applyPushResults, applyRows, conflictCopyOfText, notebookFromRows, notebookToItems, planPush, trackInitial } from '../lib/collab/model';
+import { applyPushResults, applyRows, conflictCopyOfText, notebookFromRows, notebookToItems, planPush, seenAfter, trackInitial } from '../lib/collab/model';
 import { makeId } from '../lib/id';
 import { collabError } from '../lib/collab/errors';
 import InviteSheet from '../components/collab/InviteSheet';
@@ -144,7 +144,7 @@ const PublicCollabProvider = ({ children }) => {
         const nb = collabBridge.read(id);
         if (!nb?.collab || !['owner', 'editor'].includes(nb.collab.role)) return;
         const plan = planPush(nb, Date.now(), present.current.get(id) || null);
-        present.current.set(id, plan.keys);
+        present.current.set(id, seenAfter(plan.keys, present.current.get(id), nb.collab.els));
         if (plan.lost.length) {
           // Écrasés ici par une écriture périmée : on les restaure, on ne les efface pas chez les autres.
           const wanted = new Set(plan.lost);

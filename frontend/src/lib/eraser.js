@@ -1,3 +1,4 @@
+import { makeId } from './id';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 const pointNearEraser = (p, eraserPts, radius) => {
@@ -54,13 +55,16 @@ const fragmentStroke = (stroke, eraserPts, radius) => {
   if (!stroke.points?.length) return [stroke];
 
   const pointKept = stroke.points.map((p) => !pointNearEraser(p, eraserPts, radius));
+  // Pas touché : le même trait, avec le même identifiant (la gomme repasse à chaque mouvement).
+  if (pointKept.every(Boolean)) return [stroke];
   const fragments = [];
   let current = [];
 
   // Plume, Pinceau : un bout coupé par la gomme n'est pas effilé.
   let startIdx = 0;
   const fragment = (pts, from, to) => {
-    const f = { ...stroke, id: `${stroke.id}-f${fragments.length}`, points: pts };
+    // Identifiant neuf et court : le serveur refuse au-delà de 80 caractères.
+    const f = { ...stroke, id: makeId('s'), points: pts };
     if (stroke.pen) {
       if (from > 0) f.cutStart = true;
       if (to < stroke.points.length - 1) f.cutEnd = true;
@@ -482,4 +486,17 @@ export const scratchOut = (strokes, textBoxes, scribblePoints) => {
     return !(zone.inU(zone.u(center)) && zone.inV(zone.v(center)));
   });
   return { strokes: kept, textBoxes: texts, changed: changed || texts.length !== textBoxes.length };
+};
+
+/** Traits découpés par une ancienne version (identifiant trop long pour le serveur) : identifiant neuf. */
+export const repairStrokeIds = (nb) => {
+  const long = (s) => s.id?.length > 80;
+  if (!nb.sections?.some((sec) => sec.pages?.some((p) => p.strokes?.some(long)))) return nb;
+  return {
+    ...nb,
+    sections: nb.sections.map((sec) => ({
+      ...sec,
+      pages: sec.pages.map((p) => (p.strokes?.some(long) ? { ...p, strokes: p.strokes.map((s) => (long(s) ? { ...s, id: makeId('s') } : s)) } : p)),
+    })),
+  };
 };
