@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, Navigate } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
@@ -73,6 +73,7 @@ const NotebookEditor = () => {
   const { id } = useParams();
   const { settings } = useSettings();
   const {
+    movedIds,
     getNotebook,
     updateNotebook,
     addPage,
@@ -359,6 +360,8 @@ const NotebookEditor = () => {
     subjectShownFor.current = exam.id;
     openSubject(notebook, subjectPages);
   }, [exam, notebook, subjectPages, openSubject]);
+
+  if (!notebook && movedIds?.[id]) return <Navigate replace to={`/notebook/${movedIds[id]}`} />;
 
   if (!notebook) {
     return (

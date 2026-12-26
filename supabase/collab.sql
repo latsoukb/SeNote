@@ -458,5 +458,14 @@ begin
     execute 'create policy "collab_presence_write" on realtime.messages for insert to authenticated
       with check (case when extension = ''presence'' then public._collab_topic_ok((select realtime.topic()))
                        else public._collab_topic_write((select realtime.topic())) end)';
+    -- Le projet n'accepte que des canaux privés : mes mises à jour et mes amis, à moi seul.
+    execute 'drop policy if exists "senote_perso_read" on realtime.messages';
+    execute 'create policy "senote_perso_read" on realtime.messages for select to authenticated
+      using ((select realtime.topic()) in (''collab-feed:'' || (select auth.uid())::text, ''friends:'' || (select auth.uid())::text))';
+  end if;
+  -- Une ancienne règle d'accès (collab_channel_*) est restée en production : sans ce droit, son évaluation
+  -- échoue et refuse TOUS les canaux (ni présence, ni écriture en direct). Pour un canal actuel elle dit « non ».
+  if to_regprocedure('public._collab_channel_ok(text,boolean)') is not null then
+    execute 'grant execute on function public._collab_channel_ok(text, boolean) to authenticated';
   end if;
 end $$;

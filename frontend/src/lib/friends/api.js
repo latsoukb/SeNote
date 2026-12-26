@@ -112,7 +112,7 @@ export const cleanOwnShares = async () => {
 export const subscribeRealtime = (me, handlers) => {
   const client = need();
   const channel = client
-    .channel(`friends:${me}`)
+    .channel(`friends:${me}`, { config: { private: true } })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `recipient_id=eq.${me}` }, (p) =>
       handlers.onMessage?.(p.new)
     )

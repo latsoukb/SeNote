@@ -39,7 +39,8 @@ import { toast } from 'sonner';
 import { useSettings } from '../context/SettingsContext';
 import { isPublicEdition } from '../lib/edition';
 import TextBox from './TextBox';
-import { liveStroke, liveStrokeEnd, liveText, useLive } from '../lib/collab/live';
+import { liveStroke, liveStrokeEnd, liveText, useLiveTexts } from '../lib/collab/live';
+import { paintStroke } from '../lib/paintStroke';
 import { PageObjectsOverlay, PageUnderlay } from './PageObjects';
 import TextBoxToolbar from './TextBoxToolbar';
 import GeometryInstruments from './GeometryInstruments';
@@ -70,6 +71,12 @@ import { MAX_ZOOM } from './NoteCanvas';
 import InstrumentReach from './InstrumentReach';
 import { wheelZoomFactor } from '../lib/zoomRange';
 import { capture, release } from '../lib/pointer';
+
+/** Heure (horloge du monde) d'un contact : sert à mesurer le délai vu par les autres. */
+const eventTime = (e) => {
+  const at = performance.timeOrigin + (e?.timeStamp || 0);
+  return e?.timeStamp && Math.abs(Date.now() - at) < 5000 ? at : Date.now();
+};
 
 const PageSheet = ({
   page,
@@ -132,6 +139,8 @@ const PageSheet = ({
   const eraserPathRef = useRef([]);
   const strokesRef = useRef(page.strokes || []);
   const liveStrokesRef = useRef(null);
+  const writtenAtRef = useRef(null); // heure du contact le plus ancien pas encore diffusé
+  const liveEraseRef = useRef(null);
   const liveTextBoxesRef = useRef(null);
   const liveInstrumentsRef = useRef(null);
   const [erasePreview, setErasePreview] = useState(null);
@@ -524,9 +533,9 @@ const PageSheet = ({
   const displayHeight = sheetWidth * (PAGE_H / PAGE_W);
   const scale = sheetWidth / PAGE_W;
   const instruments = erasePreview?.instruments ?? page.instruments ?? [];
-  const live = useLive(page.id);
+  const liveTexts = useLiveTexts(page.id);
   const savedBoxes = erasePreview?.textBoxes ?? page.textBoxes ?? [];
-  const liveBoxes = live.texts.filter((b) => b.id !== editingTextId);
+  const liveBoxes = liveTexts.filter((b) => b.id !== editingTextId);
   const displayTextBoxes = liveBoxes.length
     ? [...savedBoxes.map((t) => liveBoxes.find((b) => b.id === t.id) || t), ...liveBoxes.filter((b) => !savedBoxes.some((t) => t.id === b.id))]
     : savedBoxes;
@@ -565,32 +574,9 @@ const PageSheet = ({
   const updateLivePath = useCallback(() => {
     const el = livePathRef.current;
     const stroke = currentStrokeRef.current;
-    liveStroke(pageIdRef.current, stroke); // vu en direct par les autres (cahier partagé)
-    if (!el) return;
-    if (!stroke?.points?.length) {
-      el.setAttribute('d', '');
-      return;
-    }
-    if (isVariableStroke(stroke)) {
-      el.setAttribute('d', variableStrokePath(stroke, { live: true }));
-      el.removeAttribute('stroke-dasharray');
-      el.setAttribute('fill', stroke.color);
-      el.setAttribute('stroke', 'none');
-      el.setAttribute('opacity', '1');
-      el.style.mixBlendMode = '';
-      return;
-    }
-    const isHi = stroke.type === 'highlighter';
-    el.setAttribute('fill', 'none');
-    el.setAttribute('d', strokeToSvgPath(stroke));
-    el.setAttribute('stroke', stroke.color);
-    el.setAttribute('stroke-width', String(lineWidthOf(stroke)));
-    el.setAttribute('stroke-linecap', isHi ? 'butt' : 'round');
-    const dash = dashPattern(stroke);
-    if (dash) el.setAttribute('stroke-dasharray', dash.join(' '));
-    else el.removeAttribute('stroke-dasharray');
-    el.setAttribute('opacity', isHi ? '0.5' : '1');
-    el.style.mixBlendMode = isHi ? 'multiply' : '';
+    liveStroke(pageIdRef.current, stroke, writtenAtRef.current); // vu en direct par les autres (cahier partagé)
+    writtenAtRef.current = null;
+    if (el) paintStroke(el, stroke);
   }, []);
 
   const scheduleRender = useCallback(() => {
@@ -598,6 +584,10 @@ const PageSheet = ({
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
       if (tool === 'eraser' && liveStrokesRef.current) {
+        if (liveEraseRef.current) {
+          liveStroke(pageIdRef.current, { ...liveEraseRef.current, points: eraserPathRef.current }, writtenAtRef.current);
+          writtenAtRef.current = null;
+        }
         bumpInk();
         const last = eraserPathRef.current[eraserPathRef.current.length - 1];
         if (last) {
@@ -894,6 +884,7 @@ const PageSheet = ({
   };
 
   const startDraw = (e) => {
+    writtenAtRef.current = eventTime(e);
     if (isPalmTouch(e)) return;
     // Un doigt qui ne dessine pas fait défiler ; s'il ne fait que toucher à côté, il désélectionne.
     if (tool === 'lasso' && selection && e.pointerType === 'touch' && !isPenSessionActive()) {
@@ -975,6 +966,7 @@ const PageSheet = ({
       liveTextBoxesRef.current = [...(page.textBoxes || [])];
       liveInstrumentsRef.current = [...(page.instruments || [])];
       eraserPathRef.current = [pos];
+      liveEraseRef.current = { id: makeId('e'), type: 'erase', radius: eraserRadius() };
       setErasePreview(null);
       setDrawing(true);
       eraseAt(pos);
@@ -1047,6 +1039,7 @@ const PageSheet = ({
     }
     if (!mine) return;
     e.preventDefault();
+    writtenAtRef.current = writtenAtRef.current ?? eventTime(e);
     const pos = getPos(e);
 
     if (tool === 'lasso') {
@@ -1227,6 +1220,8 @@ const PageSheet = ({
       const path = eraserPathRef.current;
       const erasedStrokes = eraseStrokes(liveStrokesRef.current || strokesRef.current || [], path, radius);
       strokesRef.current = erasedStrokes;
+      if (liveEraseRef.current) liveStrokeEnd({ ...liveEraseRef.current, points: path });
+      liveEraseRef.current = null;
       onChange({
         strokes: erasedStrokes,
         textBoxes: eraseTextBoxes(liveTextBoxesRef.current || page.textBoxes || [], path, radius),

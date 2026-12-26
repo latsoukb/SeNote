@@ -27,6 +27,10 @@ const CollabContext = createContext(INERT);
 export const useCollab = () => useContext(CollabContext);
 
 const REFRESH_MS = 60_000;
+/** Format des lots en direct : changé avec lui, pour que les anciennes versions l'ignorent. */
+const LIVE_EVENT = 'live2';
+/** Cet appareil, pour ne pas compter ses propres connexions parmi les spectateurs. */
+const DEVICE = Math.random().toString(36).slice(2, 10);
 /** Délai d'envoi après une modification : regroupé, jamais repoussé par les suivantes. */
 const PUSH_MS = 100;
 /** Filet de sécurité : le cahier ouvert est relu à ce rythme même si le temps réel se tait. */
@@ -61,7 +65,7 @@ const debounced = (ref, fn, ms) => {
 const PublicCollabProvider = ({ children }) => {
   const { user } = useAuth();
   const me = user?.id || null;
-  const { collabBridge, deleteNotebook, notebooks } = useNotes();
+  const { collabBridge, notebooks } = useNotes();
   const { friends } = useFriends();
   const [rows, setRows] = useState([]);
   const [invites, setInvites] = useState([]);
@@ -86,6 +90,7 @@ const PublicCollabProvider = ({ children }) => {
   }, []);
 
   const present = useRef(new Map());
+  const audience = useRef(new Map()); // cahier → appareils des autres (ou autres appareils à moi) qui le montrent
 
   /* ── Lecture : ce que les autres ont écrit ── */
   /** Applique des lignes du serveur au cahier local ; renvoie les pages apparues. */
@@ -389,7 +394,7 @@ const PublicCollabProvider = ({ children }) => {
       debounced(refreshTimer, refresh, 100);
     };
     try {
-      ch = api.openChannel(`collab-feed:${me}`);
+      ch = api.openChannel(`collab-feed:${me}`, { config: { private: true } });
       ch.on('postgres_changes', { event: '*', schema: 'public', table: 'collab_elements' }, (p) => {
         const row = p.new;
         const id = row?.notebook_id || p.old?.notebook_id;
@@ -443,6 +448,7 @@ const PublicCollabProvider = ({ children }) => {
       if (!wanted.has(id) || ch.senoteRole !== roles.get(id)) {
         api.removeChannel(ch);
         channels.current.delete(id);
+        audience.current.delete(id);
         setPresence((p) => {
           const { [id]: gone, ...rest } = p; // eslint-disable-line no-unused-vars
           return rest;
@@ -458,20 +464,21 @@ const PublicCollabProvider = ({ children }) => {
           // Une personne peut avoir deux onglets ou appareils : elle est là si l'un d'eux montre une page.
           const who = Object.entries(state).map(([userId, metas]) => ({ user_id: userId, page: metas.find((m) => m.page)?.page || null }));
           setPresence((p) => ({ ...p, [id]: who }));
+          audience.current.set(id, Object.values(state).flat().filter((m) => m.page && m.d !== DEVICE).length);
           // Quelqu'un que la liste des membres ne connaît pas encore (il vient d'accepter) : on la relit.
           if (who.some((w) => !membersRef.current[id]?.some((m) => m.user_id === w.user_id))) {
             api.members(id).then((m) => setMembers((prev) => ({ ...prev, [id]: m }))).catch(() => {});
           }
         });
-        ch.on('broadcast', { event: 'live' }, ({ payload }) => {
-          // Le serveur n'accepte la diffusion que d'un rédacteur (collab.sql). Ici en plus : expéditeur connu
-          // comme rédacteur, et page de CE cahier ; dans le doute, rien (la version enregistrée suivra).
+        ch.on('broadcast', { event: LIVE_EVENT }, ({ payload }) => {
+          // Le serveur n'accepte la diffusion que d'un rédacteur (collab.sql). Ici en plus : pas d'un lecteur
+          // connu, et seulement sur une page de CE cahier.
           const role = membersRef.current[id]?.find((m) => m.user_id === payload?.u)?.role;
           const here = collabBridge.read(id)?.sections?.some((s) => s.pages.some((p) => p.id === payload?.p));
-          if (['owner', 'editor'].includes(role) && here) receiveLive(payload);
+          if (role !== 'viewer' && here) receiveLive(payload);
         });
         ch.subscribe((status) => {
-          if (status === 'SUBSCRIBED') ch.track({ page: document.visibilityState === 'hidden' ? null : myPage.current.get(id) || null });
+          if (status === 'SUBSCRIBED') ch.track({ d: DEVICE, page: document.visibilityState === 'hidden' ? null : myPage.current.get(id) || null });
         });
         ch.senoteRole = roles.get(id);
         channels.current.set(id, ch);
@@ -489,22 +496,32 @@ const PublicCollabProvider = ({ children }) => {
     []
   );
 
-  // Écriture en direct : envoyée seulement si quelqu'un d'autre regarde cette page.
-  const presenceRef = useRef(presence);
-  presenceRef.current = presence;
+  // Écriture en direct : envoyée dès qu'un autre appareil montre le cahier, quelle que soit sa page.
   useEffect(() => {
     if (!me) return undefined;
-    setLiveSender((pageId, message) => {
-      for (const [id, people] of Object.entries(presenceRef.current)) {
-        const viewers = people.filter((p) => p.user_id !== me && p.page === pageId).length;
-        if (!viewers) continue;
-        const ch = channels.current.get(id);
-        const role = collabBridge.read(id)?.collab?.role;
-        if (ch?.state !== 'joined' || !['owner', 'editor'].includes(role)) return false;
-        ch.send({ type: 'broadcast', event: 'live', payload: { ...message, u: me } });
-        return viewers;
+    const bookOf = (pageId) => {
+      for (const id of channels.current.keys()) {
+        if (collabBridge.read(id)?.sections?.some((s) => s.pages.some((p) => p.id === pageId))) return id;
       }
-      return false;
+      return null;
+    };
+    const channelFor = (pageId) => {
+      const id = bookOf(pageId);
+      const ch = id && channels.current.get(id);
+      if (ch?.state !== 'joined' || !['owner', 'editor'].includes(collabBridge.read(id)?.collab?.role)) return null;
+      return { id, ch };
+    };
+    setLiveSender({
+      viewers: (pageId) => {
+        const open = channelFor(pageId);
+        return open ? audience.current.get(open.id) || 0 : 0;
+      },
+      send: (pageId, message) => {
+        const open = channelFor(pageId);
+        if (!open) return false;
+        open.ch.send({ type: 'broadcast', event: LIVE_EVENT, payload: { ...message, u: me } });
+        return true;
+      },
     });
     return () => {
       setLiveSender(null);
@@ -517,7 +534,7 @@ const PublicCollabProvider = ({ children }) => {
     const tell = (away) =>
       channels.current.forEach((ch, id) => {
         const page = away ? null : myPage.current.get(id) || null;
-        if (myPage.current.has(id)) ch.track({ page }).catch?.(() => {});
+        if (myPage.current.has(id)) ch.track({ d: DEVICE, page }).catch?.(() => {});
       });
     const visibility = () => tell(document.visibilityState === 'hidden');
     const leave = () => tell(true);
@@ -534,7 +551,7 @@ const PublicCollabProvider = ({ children }) => {
     if (pageId) myPage.current.set(id, pageId);
     else myPage.current.delete(id);
     const ch = channels.current.get(id);
-    if (ch) ch.track({ page: pageId || null }).catch?.(() => {});
+    if (ch) ch.track({ d: DEVICE, page: pageId || null }).catch?.(() => {});
   }, []);
 
   /* ── Actions ── */
@@ -547,7 +564,7 @@ const PublicCollabProvider = ({ children }) => {
     }
   };
 
-  /** Rend un cahier ordinaire partageable : il devient un cahier partagé (l'original va à la corbeille). */
+  /** Rend un cahier ordinaire partageable : le même cahier devient partagé, sans copie ni corbeille. */
   const share = useCallback(
     async (nb) => {
       if (nb.collab) return nb.id;
@@ -556,19 +573,19 @@ const PublicCollabProvider = ({ children }) => {
       const id = await api.createCollab({ title: nb.title, cover: nb.cover, meta: metaItem?.data });
       const results = await api.pushItems(id, items);
       const info = accountInfo(user);
+      // La version la plus récente : ce qui a été écrit pendant l'envoi partira à la synchronisation suivante.
       const shared = trackInitial(
-        { ...nb, id, collab: { id, role: 'owner', ownerId: me, ownerName: info.name } },
+        { ...(collabBridge.read(nb.id) || nb), id, collab: { id, role: 'owner', ownerId: me, ownerName: info.name } },
         items,
         results
       );
       uploadMissingMedia(shared).catch(() => toast('Certaines images n’ont pas pu être envoyées', { description: 'Elles le seront à la prochaine ouverture.' }));
-      collabBridge.upsert(shared);
-      deleteNotebook(nb.id);
+      collabBridge.adopt(nb.id, shared);
       setRows((r) => [{ id, title: nb.title, role: 'owner', owner_id: me, owner_name: info.name, member_count: 1, deleted: false }, ...r]);
       refresh();
       return id;
     },
-    [collabBridge, deleteNotebook, me, refresh, user]
+    [collabBridge, me, refresh, user]
   );
 
   const actions = useMemo(

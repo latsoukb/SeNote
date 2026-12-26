@@ -3,7 +3,11 @@ import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { strokeToSvgPath } from '../lib/strokeSvg';
 import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
 import { dashPattern, lineWidthOf } from '../lib/lineStyle';
-import { settleLive, useLive } from '../lib/collab/live';
+import { onLivePaint, settleLive, shownStroke, useLiveStrokes } from '../lib/collab/live';
+import { paintStroke } from '../lib/paintStroke';
+import { eraseStrokes } from '../lib/eraser';
+
+const NO_STROKES = [];
 
 // Un trait enregistré ne change plus : son chemin n'est calculé qu'une fois (page pleine fluide).
 const StrokePath = React.memo(function StrokePath({ stroke }) {
@@ -29,26 +33,68 @@ const StrokePath = React.memo(function StrokePath({ stroke }) {
   );
 });
 
-/** Traits que les autres sont en train d'écrire (cahier partagé). */
-const RemoteInk = ({ pageId, strokes }) => {
-  const live = useLive(pageId);
+/** Traits que les autres sont en train d'écrire (cahier partagé) : redessinés à chaque image, sans rendu React. */
+const RemoteInk = ({ entries, strokes }) => {
+  const paths = React.useRef(new Map());
+  const writing = entries.filter((e) => e.meta.type !== 'erase' && !strokes.some((saved) => saved.id === e.id));
   React.useEffect(() => {
-    live.strokes.forEach((s) => strokes.some((saved) => saved.id === s.id) && settleLive(s.id));
-  }, [live, strokes]);
+    entries.forEach((e) => strokes.some((saved) => saved.id === e.id) && settleLive(e.id));
+  }, [entries, strokes]);
+  const painted = React.useRef(new Map());
+  const paint = React.useCallback((onScreen) => {
+    paths.current.forEach(({ el, entry }, id) => {
+      const stroke = shownStroke(entry);
+      const key = `${stroke.points.length}:${entry.at}`;
+      if (painted.current.get(id) === key) return;
+      painted.current.set(id, key);
+      paintStroke(el, stroke);
+      onScreen?.add(id);
+    });
+  }, []);
+  React.useEffect(() => onLivePaint(paint), [paint]);
+  React.useLayoutEffect(() => paint());
   return (
     <g className="ink-remote">
-      {live.strokes
-        .filter((s) => s.points.length && !strokes.some((saved) => saved.id === s.id))
-        // Copie : le chemin d'un trait enregistré est mis en cache, celui-ci change à chaque envoi.
-        .map((s) => <StrokePath key={`${s.id}:${s.points.length}`} stroke={s} />)}
+      {writing.map((entry) => (
+        <path
+          key={entry.id}
+          ref={(el) => {
+            if (el) paths.current.set(entry.id, { el, entry });
+            else {
+              paths.current.delete(entry.id);
+              painted.current.delete(entry.id);
+            }
+          }}
+        />
+      ))}
     </g>
   );
 };
 
+/** La gomme d'un autre, tant que sa version enregistrée n'est pas arrivée : appliquée à l'affichage. */
+const useRemoteErasing = (entries, saved) => {
+  const erasers = entries.filter((e) => e.meta.type === 'erase');
+  const shown = erasers.reduce((list, e) => {
+    const next = eraseStrokes(list, e.points, e.meta.radius);
+    return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
+  }, saved);
+  React.useEffect(() => {
+    // Finie et déjà dans les traits enregistrés : l'aperçu ne sert plus.
+    erasers.forEach((e) => {
+      if (!e.done) return;
+      const next = eraseStrokes(saved, e.points, e.meta.radius);
+      if (next.length === saved.length && next.every((s, i) => s === saved[i])) settleLive(e.id);
+    });
+  });
+  return shown;
+};
+
 const InkSvgLayer = React.forwardRef(function InkSvgLayer(
-  { strokes = [], pageId, livePathRef, eraserPreview },
+  { strokes: saved = NO_STROKES, pageId, livePathRef, eraserPreview },
   ref
 ) {
+  const remote = useLiveStrokes(pageId);
+  const strokes = useRemoteErasing(remote, saved);
   const hi = strokes.filter((s) => s.type === 'highlighter');
   const ink = strokes.filter((s) => s.type !== 'highlighter');
 
@@ -70,7 +116,7 @@ const InkSvgLayer = React.forwardRef(function InkSvgLayer(
           <StrokePath key={s.id} stroke={s} />
         ))}
       </g>
-      {pageId ? <RemoteInk pageId={pageId} strokes={strokes} /> : null}
+      {remote.length ? <RemoteInk entries={remote} strokes={saved} /> : null}
       <path
         ref={livePathRef}
         fill="none"

@@ -15,7 +15,7 @@ const STORAGE_KEY = 'senote-open-notebooks';
 const OpenNotebooksContext = createContext(null);
 
 export const OpenNotebooksProvider = ({ children }) => {
-  const { notebooks } = useNotes();
+  const { notebooks, movedIds } = useNotes();
   const [openIds, setOpenIds] = useState(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
@@ -35,9 +35,18 @@ export const OpenNotebooksProvider = ({ children }) => {
 
   useEffect(() => {
     const valid = new Set(notebooks.map((n) => n.id));
+    // Un cahier qui vient d'être partagé change d'identifiant : son onglet et sa page le suivent.
+    Object.entries(movedIds || {}).forEach(([from, to]) => {
+      [sessionsRef.current, undoStacksRef.current].forEach((store) => {
+        if (store[from]) {
+          store[to] = store[from];
+          delete store[from];
+        }
+      });
+    });
     setOpenIds((prev) => {
-      const next = prev.filter((id) => valid.has(id));
-      return next.length === prev.length ? prev : next;
+      const next = [...new Set(prev.map((id) => movedIds?.[id] || id))].filter((id) => valid.has(id));
+      return next.join() === prev.join() ? prev : next;
     });
     Object.keys(sessionsRef.current).forEach((id) => {
       if (!valid.has(id)) {
@@ -45,7 +54,7 @@ export const OpenNotebooksProvider = ({ children }) => {
         delete undoStacksRef.current[id];
       }
     });
-  }, [notebooks]);
+  }, [notebooks, movedIds]);
 
   const getNotebookSession = useCallback((notebookId) => {
     if (!notebookId) return createNotebookSession();

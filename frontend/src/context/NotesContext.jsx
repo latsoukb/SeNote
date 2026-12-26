@@ -807,6 +807,7 @@ export const NotesProvider = ({ children }) => {
    * Pont pour les cahiers partagés : écrit sans passer par le verrou de lecture seule (c'est le serveur
    * qui décide des droits), et sans toucher à la date de modification locale.
    */
+  const [movedIds, setMovedIds] = useState({});
   const collabBridge = useMemo(() => {
     const write = (fn) => {
       workspaceRef.current = { ...workspaceRef.current, notebooks: fn(workspaceRef.current.notebooks) };
@@ -818,6 +819,17 @@ export const NotesProvider = ({ children }) => {
       upsert: (nb) => write((list) => (list.some((n) => n.id === nb.id) ? list.map((n) => (n.id === nb.id ? nb : n)) : [nb, ...list])),
       update: (id, fn) => write((list) => list.map((n) => (n.id === id ? fn(n) : n))),
       normalize: migrateNotebook,
+      // Début du partage : le cahier prend son identifiant partagé, à la même place. Rien en corbeille :
+      // c'est le même cahier. Ses pages déjà à la corbeille le suivent.
+      adopt: (oldId, shared) => {
+        const pages = (list) => list.map((p) => (p.notebookId === oldId ? { ...p, notebookId: shared.id } : p));
+        const swap = (list) => list.filter((n) => n.id !== shared.id).map((n) => (n.id === oldId ? shared : n));
+        workspaceRef.current = { ...workspaceRef.current, trash: { ...workspaceRef.current.trash, pages: pages(workspaceRef.current.trash.pages) } };
+        write((list) => (list.some((n) => n.id === oldId) ? swap(list) : [shared, ...list]));
+        setTrash((t) => ({ ...t, pages: pages(t.pages) }));
+        setMovedIds((m) => ({ ...m, [oldId]: shared.id }));
+        markPurged([oldId]); // la sauvegarde en ligne oublie l'ancien identifiant
+      },
       // Fin du partage : le même cahier reste, ordinaire. Même identifiant : il reste ouvert, à sa place.
       detach: (id) =>
         write((list) =>
@@ -893,6 +905,7 @@ export const NotesProvider = ({ children }) => {
         syncReady: bootSyncDone,
         isNotebookLocked: (id) => lockedIds.has(id),
         canCreateNotebook: canCreateNotebook(countable.length, limited),
+        movedIds,
       }}
     >
       {children}
