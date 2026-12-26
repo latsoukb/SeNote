@@ -2,11 +2,8 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import { getTemplateImageUrl } from '@/lib/pageDimensions';
 import Logo from '../Logo';
-import { SLOGAN } from '../../lib/appInfo';
 import './entry.css';
 
-// « SeNote, » peut passer seul à la ligne, jamais le reste.
-const [SLOGAN_NAME, SLOGAN_REST] = SLOGAN.split(', ');
 const lesson = (n) => `${process.env.PUBLIC_URL || ''}/entry/cours-${n}.svg`;
 
 /** Débord des feuilles sous la page (% de sa largeur), de la plus basse à la plus haute : irrégulier, comme une vraie tranche. */
@@ -162,9 +159,7 @@ const EntryScreen = ({ as: Tag = 'div', fixed = false, children, footer, ...prop
           <Tag className="entry-panel" {...props}>
             <h1 className="entry-brand">
               <Logo className="entry-logo" />
-              <span className="entry-slogan">
-                {SLOGAN_NAME}, <span className="whitespace-nowrap">{SLOGAN_REST}</span>
-              </span>
+              <span className="entry-slogan">Ton cahier intelligent.</span>
             </h1>
             {children}
           </Tag>
