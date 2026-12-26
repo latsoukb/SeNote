@@ -1,3 +1,5 @@
+import ActionButton from '../ui/action-button';
+import { useSync } from '../../context/SyncContext';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArchiveRestore, ChevronDown, Trash2 } from 'lucide-react';
@@ -71,12 +73,33 @@ const TrashView = ({
 }) => {
   const [confirm, setConfirm] = useState(null); // { title, run }
   const notebooks = trash?.notebooks || [];
+  const { enabled: canRecover, recoverLost } = useSync();
+  const [searching, setSearching] = useState(false);
+  const recover = async () => {
+    setSearching(true);
+    try {
+      const found = await recoverLost();
+      toast(found ? `${found} cahier${found > 1 ? 's retrouvés' : ' retrouvé'}` : 'Aucun cahier disparu trouvé', {
+        description: found ? 'Ils sont dans la Corbeille : restaure ceux que tu veux garder.' : undefined,
+      });
+    } catch (e) {
+      toast.error('Recherche impossible', { description: 'Vérifie ta connexion, puis réessaie.' });
+    } finally {
+      setSearching(false);
+    }
+  };
+  const recovery = canRecover ? (
+    <ActionButton variant="plain" onClick={recover} disabled={searching}>
+      {searching ? 'Recherche…' : 'Retrouver des cahiers disparus'}
+    </ActionButton>
+  ) : null;
   const pages = trash?.pages || [];
 
   if (notebooks.length === 0 && pages.length === 0) {
     return (
       <EmptyState icon={Trash2} title="La Corbeille est vide">
         Les cahiers et les pages supprimés apparaissent ici. On peut les restaurer tant qu’ils y sont.
+        {recovery ? <span className="mt-3 block">{recovery}</span> : null}
       </EmptyState>
     );
   }
@@ -98,8 +121,7 @@ const TrashView = ({
                   </div>
                 }
                 onRestore={() => {
-                  restoreNotebookFromTrash(nb.id);
-                  toast.success('Cahier restauré', { description: nb.title });
+                  if (restoreNotebookFromTrash(nb.id)) toast.success('Cahier restauré', { description: nb.title });
                 }}
                 onDelete={() =>
                   setConfirm({
@@ -147,6 +169,8 @@ const TrashView = ({
           </Grid>
         </section>
       ) : null}
+
+      {recovery ? <div className="text-center">{recovery}</div> : null}
 
       <ConfirmDialog
         open={Boolean(confirm)}

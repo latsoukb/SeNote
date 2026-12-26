@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { GESTURE_SLOP_PX, LONG_PRESS_MS } from '../lib/motion';
+import { capture } from '../lib/pointer';
 
 /**
  * Blocage du défilement pendant un appui long. L'écouteur doit exister AVANT le toucher : ajouté
@@ -65,7 +66,7 @@ export const useCardGesture = ({ onMenu, onDrag, disabled = false, delay = LONG_
         heldRef.current = true;
         holding = true;
         try {
-          target.setPointerCapture(pointerId); // un mouvement rapide de souris ne doit pas sortir de la carte
+          capture(target, pointerId); // un mouvement rapide de souris ne doit pas sortir de la carte
         } catch {
           /* pointeur déjà relevé */
         }

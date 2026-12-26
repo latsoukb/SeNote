@@ -3,6 +3,7 @@ import { Copy, Palette, ScanText, Trash2 } from 'lucide-react';
 import { PEN_COLORS } from '../mock/mock';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
 import { isPalmTouch, isPenSessionActive } from '../lib/pointerInput';
+import { capture } from '../lib/pointer';
 
 /** `onTranscribe(pageId, ids, dataDePage)` quand la transcription est disponible, sinon null. */
 export const LassoContext = createContext({ onTranscribe: null });
@@ -54,7 +55,7 @@ const LassoSelection = ({ bounds, scale, colorable, onDragStart, onDrag, onDrop,
     e.preventDefault();
     e.stopPropagation();
     try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
+      capture(e.currentTarget, e.pointerId);
     } catch {
       /* pointeur déjà levé */
     }

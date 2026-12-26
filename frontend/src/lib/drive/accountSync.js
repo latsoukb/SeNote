@@ -203,6 +203,35 @@ export const createAccountSync = ({ repo, workspace, store, legacy, newId, emit 
     },
     pending: () => engine.pending(),
     status: () => engine.status(),
+
+    /**
+     * Cahiers disparus : ceux que l'ancien serveur garde encore et qui ne sont ni dans les cahiers ni
+     * dans la Corbeille de cet appareil reviennent dans la Corbeille. Le serveur est seulement lu.
+     */
+    async recoverLost() {
+      if (!legacy) return 0;
+      const metas = [];
+      for (let offset = 0; ; offset += 100) {
+        const part = await legacy.api.list('notebooks', 0, offset, 100);
+        metas.push(...part);
+        if (part.length < 100) break;
+      }
+      const local = localEntries(workspace).notebooks;
+      const ids = metas.filter((m) => !m.deleted && !local.has(m.id)).map((m) => m.id);
+      const found = [];
+      for (let i = 0; i < ids.length; i += 5) {
+        const rows = await legacy.api.get('notebooks', ids.slice(i, i + 5));
+        rows.forEach((r) => r.data && found.push({ ...workspace.normalize(r.data), deletedAt: now() }));
+      }
+      if (!found.length) return 0;
+      workspace.apply({ trash: found });
+      for (const nb of found) {
+        for (const key of imageKeys(nb)) {
+          if (!(await legacy.images.has(key))) await legacy.images.download(key).catch(() => {});
+        }
+      }
+      return found.length;
+    },
     /** Sans Drive : les cahiers de l'ancien serveur reviennent quand même sur cet appareil. */
     importOnly: () => (legacy ? importLegacy({ notebooks: {}, folders: {} }) : Promise.resolve()),
   };

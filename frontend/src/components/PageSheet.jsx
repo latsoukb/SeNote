@@ -68,6 +68,7 @@ import InkSvgLayer from './InkSvgLayer';
 import { MAX_ZOOM } from './NoteCanvas';
 import InstrumentReach from './InstrumentReach';
 import { wheelZoomFactor } from '../lib/zoomRange';
+import { capture, release } from '../lib/pointer';
 
 const PageSheet = ({
   page,
@@ -662,7 +663,7 @@ const PageSheet = ({
     touchPanRef.current = null;
     setIsPanning(true);
     panStartRef.current = { x: e.clientX, y: e.clientY, panX: writePan.x, panY: writePan.y };
-    target?.setPointerCapture?.(e.pointerId);
+    capture(target, e.pointerId);
   };
 
   const setPenActive = (active, pointerType) => {
@@ -694,7 +695,7 @@ const PageSheet = ({
     const id = drawPointerRef.current?.id;
     if (id == null) return;
     try {
-      pointerLayerRef.current?.releasePointerCapture?.(id);
+      release(pointerLayerRef.current, id);
     } catch {
       // Pointeur déjà levé.
     }
@@ -709,7 +710,7 @@ const PageSheet = ({
     }
     if (isPanningRef.current) {
       setIsPanning(false);
-      e?.currentTarget?.releasePointerCapture?.(e.pointerId);
+      release(e?.currentTarget, e.pointerId);
       setPenActive(false, e?.pointerType);
       return;
     }
@@ -935,7 +936,7 @@ const PageSheet = ({
 
     e.preventDefault();
     try {
-      pointerLayerRef.current?.setPointerCapture(e.pointerId);
+      capture(pointerLayerRef.current, e.pointerId);
     } catch {
       // Trait rejoué (stylet posé sur une page voisine) : le stylet peut être déjà levé.
     }
@@ -1177,7 +1178,7 @@ const PageSheet = ({
 
     if (isPanning) {
       setIsPanning(false);
-      e?.currentTarget?.releasePointerCapture?.(e.pointerId);
+      release(e?.currentTarget, e.pointerId);
       setPenActive(false, e?.pointerType);
       return;
     }

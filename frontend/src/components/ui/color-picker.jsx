@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import { hexToHsv, hsvToHex, normalizeHex } from '../../lib/color';
+import { capture } from '../../lib/pointer';
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const HUES = 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)';
@@ -57,7 +58,7 @@ const ColorPicker = ({ value, onChange }) => {
         aria-valuetext={`Saturation ${Math.round(hsv.s * 100)} %, luminosité ${Math.round(hsv.v * 100)} %`}
         aria-valuenow={Math.round(hsv.s * 100)}
         onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture?.(e.pointerId);
+          capture(e.currentTarget, e.pointerId);
           pick(e);
         }}
         onPointerMove={(e) => e.currentTarget.hasPointerCapture?.(e.pointerId) && pick(e)}

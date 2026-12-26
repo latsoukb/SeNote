@@ -357,6 +357,19 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
       deleted = [];
       await pullKind('notebooks'); // rapatriement immédiat
     }
+    // Un cahier qui était vivant au dernier envoi et qui a disparu sans passer par la corbeille n'a pas
+    // été supprimé par l'utilisateur : il est rapatrié du compte, jamais effacé.
+    if (workspace.wasPurged) {
+      const vanished = deleted.filter((id) => !state.notebooks[id].fp?.startsWith('T|') && !workspace.wasPurged(id));
+      if (vanished.length) {
+        vanished.forEach((id) => delete state.notebooks[id]);
+        state.cursor.notebooks = 0;
+        persist();
+        deleted = deleted.filter((id) => !vanished.includes(id));
+        emit({ type: 'safeguard', count: vanished.length });
+        await pullKind('notebooks');
+      }
+    }
     // Les suppressions d'abord : elles libèrent de la place quand le stockage est plein.
     for (const id of deleted) await removeRemote('notebooks', id);
     for (const id of s.deletedFolders) await removeRemote('folders', id);

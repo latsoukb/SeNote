@@ -74,6 +74,7 @@ export const createDevice = (server, name, opts = {}) => {
     },
     normalize: (nb) => ({ folderId: null, pinned: false, ...nb }),
     canFit: (...a) => dev.canFit(...a),
+    wasPurged: opts.wasPurged,
   };
   const images = {
     localKeys: async () => new Set(localImages.keys()),

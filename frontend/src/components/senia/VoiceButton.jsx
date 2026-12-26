@@ -8,6 +8,7 @@ import Icon from '../ui/icon';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { transcribeAudio } from '../../lib/senia/transcribe';
 import { useVoiceRecorder } from '../../lib/senia/useVoiceRecorder';
+import { capture } from '../../lib/pointer';
 
 const MIN_SECONDS = 0.6;
 /** Distance (px) au-delà de laquelle relâcher hors du bouton annule l'enregistrement. */
@@ -130,7 +131,7 @@ const VoiceButton = ({ onText, disabled }) => {
         }}
         onPointerDown={(e) => {
           if (!premium || e.button > 0) return;
-          e.currentTarget.setPointerCapture?.(e.pointerId);
+          capture(e.currentTarget, e.pointerId);
           begin();
         }}
         onPointerMove={(e) => {

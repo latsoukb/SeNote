@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSplit } from '../../context/SplitContext';
 import { clampFloat, defaultFloat, resizeFromCorner, resizeFromLeft, resizeFromTop } from '../../lib/split/geometry';
 import SplitReader from './SplitReader';
+import { capture } from '../../lib/pointer';
 
 /** Taille de l'écran, mise à jour à la rotation. */
 export const useViewport = () => {
@@ -38,7 +39,7 @@ const FloatWindow = ({ vp }) => {
     onPointerDown: (e) => {
       if (e.target.closest('button')) return;
       e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
+      capture(e.currentTarget, e.pointerId);
       gesture.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, r: base, last: null };
     },
     onPointerMove: (e) => {

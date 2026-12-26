@@ -47,7 +47,7 @@ export const localImages = {
 
 /** Clés de stockage et base d'images du compte actif, à capturer AVANT de le déconnecter. */
 export const captureAccountData = () => {
-  const keys = ['senote-data-v3', 'senote-data-v3.bak', 'senote-sync-v1', 'senote-drive-sync-v1', 'senote-drive-v1', 'senote-senia-v1', 'senote-senia-level', 'senote-senia-quota', 'senote-byok'].map(scopedKey);
+  const keys = ['senote-data-v3', 'senote-data-v3.bak', 'senote-sync-v1', 'senote-drive-sync-v1', 'senote-drive-v1', 'senote-purged-v1', 'senote-senia-v1', 'senote-senia-level', 'senote-senia-quota', 'senote-byok'].map(scopedKey);
   const imageDb = currentImageDbName();
   return async () => {
     keys.forEach((k) => {

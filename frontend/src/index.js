@@ -5,7 +5,10 @@ import "@/index.css";
 import App from "@/App";
 import { initTelemetry } from "@/lib/telemetry";
 import { installPenTap } from "@/lib/penTap";
+import { guardPointerCapture } from "@/lib/pointer";
 import { installFreshVersion } from "@/lib/freshVersion";
+
+guardPointerCapture();
 
 const isNative =
   typeof window !== "undefined" &&

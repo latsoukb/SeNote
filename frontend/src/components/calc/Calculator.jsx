@@ -9,6 +9,7 @@ import { initialState, press, prefsOf, wake } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
 import { BODY, FACE } from './faceplate';
 import './calculator.css';
+import { capture } from '../../lib/pointer';
 
 const MAX_WIDTH = 372;
 /** Sous cette largeur, les touches deviennent trop petites pour le doigt : la coque dépasse alors de l'écran et se fait glisser. */
@@ -74,7 +75,7 @@ const Key = memo(({ def, onPress }) => {
 
   const start = (e) => {
     if (e.button > 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    capture(e.currentTarget, e.pointerId);
     clearTimeout(timers.current.up);
     timers.current.at = Date.now();
     setDown(true);

@@ -13,6 +13,8 @@ import { dedupeById, dedupeNotebooks, mergeWorkspaces } from '../lib/workspaceMe
 import { deleteFolderPlan, ensureFolderPath, moveFolderTo, restoreFolderPlan } from '../lib/folderTree';
 import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
+import { addTrashed, restoreNotebook, trashNotebook } from '../lib/trashOps';
+import { markPurged, wasPurged } from '../lib/sync/purged';
 import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
@@ -414,42 +416,29 @@ export const NotesProvider = ({ children }) => {
   }, [creationAllowed, setNotebooks]);
 
   const collabHooksRef = useRef({});
+  // L'état de travail (`workspaceRef`) avance tout de suite : dix suppressions dans le même geste
+  // partent chacune de la précédente, et les mises à jour React ne font que reproduire le résultat.
   const moveNotebookToTrash = useCallback((id) => {
-    let entry = null;
-    setNotebooks((prev) => {
-      const nb = prev.find((n) => n.id === id);
-      if (!nb) return prev;
-      // Un cahier partagé mis à la corbeille devient une copie ordinaire (on quitte ou on met fin au partage).
-      // eslint-disable-next-line no-unused-vars
-      const { collab, ...plain } = nb;
-      entry = { ...plain, deletedAt: Date.now() };
-      if (collab) collabHooksRef.current.onTrash?.(nb);
-      return prev.filter((n) => n.id !== id);
-    });
-    if (entry) {
-      setTrash((t) => ({
-        ...t,
-        notebooks: [entry, ...(t.notebooks || []).filter((x) => x.id !== id)],
-      }));
-    }
+    const moved = trashNotebook(workspaceRef.current, id);
+    if (!moved) return;
+    workspaceRef.current = moved.workspace;
+    setNotebooks((prev) => prev.filter((n) => n.id !== id));
+    setTrash((t) => ({ ...t, notebooks: addTrashed(t.notebooks, moved.entry) }));
+    if (moved.original.collab) collabHooksRef.current.onTrash?.(moved.original);
   }, [setNotebooks]);
 
   const restoreNotebookFromTrash = useCallback((id) => {
-    if (!creationAllowed()) return;
-    let restored = null;
-    setTrash((t) => {
-      const entry = t.notebooks.find((n) => n.id === id);
-      if (!entry) return t;
-      const { deletedAt, ...nb } = entry;
-      restored = migrateNotebook(nb);
-      return { ...t, notebooks: t.notebooks.filter((n) => n.id !== id) };
-    });
-    if (restored) {
-      setNotebooks((prev) => [restored, ...prev]);
-    }
+    const back = restoreNotebook(workspaceRef.current, id, migrateNotebook);
+    if (!back || !creationAllowed()) return false;
+    workspaceRef.current = back.workspace;
+    notebookCountRef.current += 1;
+    setTrash((t) => ({ ...t, notebooks: t.notebooks.filter((n) => n.id !== id) }));
+    setNotebooks((prev) => [back.notebook, ...prev.filter((n) => n.id !== id)]);
+    return true;
   }, [creationAllowed, setNotebooks]);
 
   const permanentlyDeleteNotebook = useCallback((id) => {
+    markPurged([id]);
     setTrash((t) => ({ ...t, notebooks: t.notebooks.filter((n) => n.id !== id) }));
   }, []);
 
@@ -604,69 +593,55 @@ export const NotesProvider = ({ children }) => {
   }, [setNotebooks]);
 
   const movePageToTrash = useCallback((notebookId, sectionId, pageId) => {
-    let entry = null;
-    setNotebooks((prev) => {
-      const nb = migrateNotebook(prev.find((n) => n.id === notebookId));
-      const section = nb?.sections.find((s) => s.id === sectionId);
-      const page = section?.pages.find((p) => p.id === pageId);
-      if (!nb || !section || !page) return prev;
-      entry = {
-        id: `${notebookId}-${pageId}`,
-        notebookId,
-        sectionId,
-        notebookTitle: nb.title,
-        sectionTitle: section.title,
-        page: { ...page },
-        // Position d'origine : « Annuler » remet la page à sa place.
-        index: section.pages.findIndex((p) => p.id === pageId),
-        deletedAt: Date.now(),
-      };
-      return prev.map((n) =>
-        n.id === notebookId
-          ? mapSection(n, sectionId, (s) => ({
-              ...s,
-              pages: s.pages.filter((p) => p.id !== pageId),
-            }))
-          : n
-      );
-    });
-    if (entry) {
-      setTrash((t) => ({
-        ...t,
-        pages: [entry, ...(t.pages || []).filter((x) => x.id !== entry.id)],
-      }));
-    }
+    // Cahier verrouillé : il ne change pas, et rien ne va à la corbeille.
+    if (lockedRef.current.has(notebookId)) return;
+    const nb = migrateNotebook(workspaceRef.current.notebooks.find((n) => n.id === notebookId));
+    const section = nb?.sections.find((s) => s.id === sectionId);
+    const page = section?.pages.find((p) => p.id === pageId);
+    if (!nb || !section || !page) return;
+    const entry = {
+      id: `${notebookId}-${pageId}`,
+      notebookId,
+      sectionId,
+      notebookTitle: nb.title,
+      sectionTitle: section.title,
+      page: { ...page },
+      // Position d'origine : « Annuler » remet la page à sa place.
+      index: section.pages.findIndex((p) => p.id === pageId),
+      deletedAt: Date.now(),
+    };
+    const without = (list) =>
+      list.map((n) => (n.id === notebookId ? mapSection(n, sectionId, (s) => ({ ...s, pages: s.pages.filter((p) => p.id !== pageId) })) : n));
+    workspaceRef.current = { ...workspaceRef.current, notebooks: without(workspaceRef.current.notebooks) };
+    setNotebooks(without);
+    setTrash((t) => ({ ...t, pages: addTrashed(t.pages, entry) }));
   }, [setNotebooks]);
 
   const restorePageFromTrash = useCallback((trashId) => {
-    let entry = null;
-    setTrash((t) => {
-      const found = t.pages.find((p) => p.id === trashId);
-      if (!found) return t;
-      entry = found;
-      return { ...t, pages: t.pages.filter((p) => p.id !== trashId) };
-    });
-    if (entry) {
-      setNotebooks((prev) =>
-        prev.map((n) => {
-          if (n.id !== entry.notebookId) return n;
-          const sectionId =
-            entry.sectionId && n.sections?.some((s) => s.id === entry.sectionId)
-              ? entry.sectionId
-              : n.sections?.[0]?.id;
-          if (!sectionId) return n;
-          return mapSection(n, sectionId, (s) => {
-            const pages = [...s.pages];
-            const at =
-              sectionId === entry.sectionId && Number.isInteger(entry.index)
-                ? Math.min(Math.max(entry.index, 0), pages.length)
-                : pages.length;
-            pages.splice(at, 0, entry.page);
-            return { ...s, pages };
-          });
-        })
-      );
+    const entry = workspaceRef.current.trash.pages.find((p) => p.id === trashId);
+    if (!entry) return;
+    // Sans son cahier (lui-même à la corbeille), la page reste à la corbeille : elle ne se perd pas.
+    if (!workspaceRef.current.notebooks.some((n) => n.id === entry.notebookId) || lockedRef.current.has(entry.notebookId)) {
+      toast.error('Restaure d’abord le cahier de cette page.');
+      return;
     }
+    const withPage = (list) =>
+      list.map((n) => {
+        if (n.id !== entry.notebookId) return n;
+        const sectionId = entry.sectionId && n.sections?.some((s) => s.id === entry.sectionId) ? entry.sectionId : n.sections?.[0]?.id;
+        if (!sectionId) return n;
+        return mapSection(n, sectionId, (s) => {
+          if (s.pages.some((p) => p.id === entry.page.id)) return s;
+          const pages = [...s.pages];
+          const at = sectionId === entry.sectionId && Number.isInteger(entry.index) ? Math.min(Math.max(entry.index, 0), pages.length) : pages.length;
+          pages.splice(at, 0, entry.page);
+          return { ...s, pages };
+        });
+      });
+    const trashWithout = (t) => ({ ...t, pages: t.pages.filter((p) => p.id !== trashId) });
+    workspaceRef.current = { ...workspaceRef.current, notebooks: withPage(workspaceRef.current.notebooks), trash: trashWithout(workspaceRef.current.trash) };
+    setTrash(trashWithout);
+    setNotebooks(withPage);
   }, [setNotebooks]);
 
   const permanentlyDeletePage = useCallback((trashId) => {
@@ -674,6 +649,7 @@ export const NotesProvider = ({ children }) => {
   }, []);
 
   const clearTrash = useCallback(() => {
+    markPurged(workspaceRef.current.trash.notebooks.map((n) => n.id));
     setTrash({ notebooks: [], pages: [] });
   }, []);
 
@@ -806,6 +782,7 @@ export const NotesProvider = ({ children }) => {
         return w.notebooks.some((n) => n.collab) ? { ...w, notebooks: w.notebooks.filter((n) => !n.collab) } : w;
       },
       normalize: migrateNotebook,
+      wasPurged,
       canFit: (incoming, replacing) => {
         const extra = size(incoming) - size(replacing);
         if (extra <= 0) return true;

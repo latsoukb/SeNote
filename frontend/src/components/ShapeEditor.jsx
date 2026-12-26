@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getShapeHandles, updateShapeFromHandle } from '../lib/shapeGeometry';
 import { isPalmTouch, isPenSessionActive } from '../lib/pointerInput';
+import { capture } from '../lib/pointer';
 
 /** Zone à toucher (44 px) autour d'un point visible de 14 px. */
 const TOUCH = 44;
@@ -32,7 +33,7 @@ const ShapeEditor = ({ shape, scale, toPage, onDragStart, onDrag, onDrop, cancel
     e.preventDefault();
     e.stopPropagation();
     try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
+      capture(e.currentTarget, e.pointerId);
     } catch {
       /* pointeur déjà levé */
     }

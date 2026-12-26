@@ -295,6 +295,7 @@ const PublicSyncProvider = ({ children }) => {
       dismissPrompt,
       syncNow,
       eraseThisDevice,
+      recoverLost: () => session.account.recoverLost(),
     };
   }, [session, connected, drive, view, online, quota, syncReady, connecting, connect, disconnect, dismissPrompt, syncNow, eraseThisDevice]);
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
