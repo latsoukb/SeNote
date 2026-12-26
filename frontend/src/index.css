@@ -12,6 +12,34 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+/* Plein écran, sans aucun vide : la page elle-même ne défile ni ne rebondit jamais. Un écran plus long
+   que la fenêtre (lecture d'un envoi, erreur) défile dans #root. */
+html,
+body {
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+body {
+    /* Ce qui dépasse autour de l'app (barre d'état iPhone) prend la teinte de la barre du haut. */
+    background-color: hsl(var(--ui-bar));
+}
+#root {
+    height: 100%;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: none;
+}
+/* Ni les listes ni les pages du cahier ne rebondissent. */
+.overscroll-contain,
+.page-scroll-vertical,
+.page-scroll-horizontal,
+.scroll-row,
+.thin-scroll {
+    overscroll-behavior: none;
+}
+
 .tablet-os-bar {
     min-height: 2.25rem;
     height: max(2.25rem, env(safe-area-inset-top, 0px) + 2rem);

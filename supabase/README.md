@@ -135,6 +135,12 @@ L'application n'écrit plus dans ces tables : elle les lit pour copier les cahie
 4. Realtime : les tables `collab_*` sont ajoutées à la publication `supabase_realtime` (vérifier Database → Replication). La présence (« qui est dans le cahier ») utilise un canal **privé** `collab:<id du cahier>` : vérifier dans Realtime → Settings que « Allow public access » est **désactivé** ; les politiques sur `realtime.messages` du script réservent ces canaux aux membres.
 5. Limites : 8 membres par cahier, 50 cahiers partagés par propriétaire, 60 000 éléments par cahier, 500 éléments et 4 Mo par envoi.
 
+## Invitations, envois et rappels (`notify.sql`)
+
+Après `friends.sql`, `collab.sql` et `push.sql` : exécuter `notify.sql` (active `pg_cron`, gratuit ; rejouable), puis
+redéployer `push-message`. Les déclencheurs écrivent dans `push_outbox`, la tâche `senote-planning` y ajoute chaque
+minute les rappels dus (`planning_reminders`, un jeu par appareil abonné).
+
 ## Notifications des messages (`push.sql`, `functions/push-message`)
 
 Édition publique sur le web seulement. Web Push, gratuit. Après `friends.sql` :

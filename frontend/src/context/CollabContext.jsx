@@ -25,6 +25,10 @@ const CollabContext = createContext(INERT);
 export const useCollab = () => useContext(CollabContext);
 
 const REFRESH_MS = 60_000;
+/** Délai d'envoi après une modification : regroupé, jamais repoussé par les suivantes. */
+const PUSH_MS = 100;
+/** Filet de sécurité : le cahier ouvert est relu à ce rythme même si le temps réel se tait. */
+const OPEN_PULL_MS = 4_000;
 const LEFT_KEY = 'senote-collab-left';
 const readLeft = () => {
   try {
@@ -69,6 +73,8 @@ const PublicCollabProvider = ({ children }) => {
   const myPage = useRef(new Map());
   const meRef = useRef(me);
   meRef.current = me;
+  const membersRef = useRef(members);
+  membersRef.current = members;
 
   const serial = useCallback((id, job) => {
     const prev = chain.current.get(id) || Promise.resolve();
@@ -77,7 +83,34 @@ const PublicCollabProvider = ({ children }) => {
     return next;
   }, []);
 
+  const present = useRef(new Map());
+
   /* ── Lecture : ce que les autres ont écrit ── */
+  /** Applique des lignes du serveur au cahier local ; renvoie les pages apparues. */
+  const absorb = useCallback(
+    (id, rows, options) => {
+      let newPages = [];
+      collabBridge.update(id, (n) => {
+        if (!n.collab) return n;
+        const out = applyRows(n, rows, { me: meRef.current, ...options });
+        newPages = out.newPages;
+        return out.notebook;
+      });
+      // Ce qui vient d'arriver est à l'écran : l'effacer ensuite sera bien une suppression.
+      const seen = present.current.get(id);
+      if (seen) rows.forEach((r) => !r.deleted && seen.add(`${r.kind}:${r.elem_id}`));
+      return newPages;
+    },
+    [collabBridge]
+  );
+  /** Une page apparue ici : on va chercher son contenu, même plus ancien que le curseur. */
+  const fill = useCallback(
+    async (id, newPages) => {
+      if (!newPages.length) return;
+      absorb(id, await api.fetchPageRows(id, newPages));
+    },
+    [absorb]
+  );
   const pull = useCallback(
     (id) =>
       serial(id, async () => {
@@ -85,24 +118,13 @@ const PublicCollabProvider = ({ children }) => {
         if (!nb?.collab) return;
         const fresh = await api.fetchRows(id, nb.collab.seq || 0);
         if (!fresh.length) return;
-        let newPages = [];
-        collabBridge.update(id, (n) => {
-          const out = applyRows(n, fresh, { me: meRef.current });
-          newPages = out.newPages;
-          return out.notebook;
-        });
-        if (newPages.length) {
-          // Une page apparue ici : on va chercher son contenu, même plus ancien que le curseur.
-          const content = await api.fetchPageRows(id, newPages);
-          collabBridge.update(id, (n) => applyRows(n, content, { me: meRef.current }).notebook);
-        }
+        await fill(id, absorb(id, fresh));
         downloadMissingMedia(collabBridge.read(id)).catch(() => {});
       }),
-    [collabBridge, serial]
+    [absorb, collabBridge, fill, serial]
   );
 
   /* ── Écriture : ce que j'ai écrit ici part vers les autres ── */
-  const present = useRef(new Map());
   const lastSeen = useRef(new Map());
   const pushTimers = useRef(new Map());
   const mediaSig = useRef(new Map());
@@ -121,7 +143,7 @@ const PublicCollabProvider = ({ children }) => {
           const wanted = new Set(plan.lost);
           const all = await api.fetchRows(id, 0);
           const rows = all.filter((r) => wanted.has(`${r.kind}:${r.elem_id}`));
-          collabBridge.update(id, (n) => applyRows(n, rows, { me: meRef.current, moveCursor: false }).notebook);
+          absorb(id, rows, { keepLocal: false, moveCursor: false });
         }
         const sig = mediaKeysSignature(nb);
         if (sig !== mediaSig.current.get(id)) {
@@ -130,7 +152,8 @@ const PublicCollabProvider = ({ children }) => {
         }
         if (!plan.items.length) return;
         const results = await api.pushItems(id, plan.items);
-        const out = applyPushResults(nb, plan.items, results);
+        // Sur le cahier tel qu'il est maintenant : d'autres lignes ont pu arriver pendant l'envoi.
+        const out = applyPushResults(collabBridge.read(id) || nb, plan.items, results);
         collabBridge.update(id, (n) => ({ ...n, collab: { ...n.collab, els: out.notebook.collab.els } }));
         if (out.takeServer.length) {
           // Le serveur a gardé une autre version (modification simultanée) : on la reprend.
@@ -151,22 +174,24 @@ const PublicCollabProvider = ({ children }) => {
         }
         if (out.takeServer.length) schedulePushRef.current?.(id, 300);
       }),
-    [collabBridge, serial]
+    [absorb, collabBridge, serial]
   );
 
   const schedulePush = useCallback(
-    (id, ms = 700) => {
+    (id, ms = PUSH_MS) => {
       const timers = pushTimers.current;
-      clearTimeout(timers.get(id));
-      timers.set(
-        id,
-        setTimeout(() => {
-          pushNow(id).catch((err) => {
-            if (String(err?.message || err).includes('not_allowed')) refreshRef.current?.(); // mes droits ont peut-être changé
-            else schedulePushRef.current?.(id, 8000); // hors ligne ou erreur passagère : on réessaie
-          });
-        }, ms)
-      );
+      const at = Date.now() + ms;
+      // Un envoi déjà prévu plus tôt reste prévu : écrire sans s'arrêter ne le repousse pas.
+      if (timers.has(id) && timers.get(id).at <= at) return;
+      clearTimeout(timers.get(id)?.timer);
+      const timer = setTimeout(() => {
+        timers.delete(id);
+        pushNow(id).catch((err) => {
+          if (String(err?.message || err).includes('not_allowed')) refreshRef.current?.(); // mes droits ont peut-être changé
+          else schedulePushRef.current?.(id, 4000); // hors ligne ou erreur passagère : on réessaie
+        });
+      }, ms);
+      timers.set(id, { at, timer });
     },
     [pushNow]
   );
@@ -184,13 +209,14 @@ const PublicCollabProvider = ({ children }) => {
   useEffect(() => {
     if (!me) return undefined;
     const all = () => collabBridge.all().forEach((n) => schedulePush(n.id, 50));
-    const t = setInterval(all, 20_000);
+    const t = setInterval(all, 10_000);
     window.addEventListener('online', all);
     const timers = pushTimers.current;
     return () => {
       clearInterval(t);
       window.removeEventListener('online', all);
-      timers.forEach((x) => clearTimeout(x));
+      timers.forEach((x) => clearTimeout(x.timer));
+      timers.clear();
     };
   }, [me, collabBridge, schedulePush]);
 
@@ -280,31 +306,75 @@ const PublicCollabProvider = ({ children }) => {
   }, [me, refresh]);
 
   /* ── Temps réel : changements d'éléments, de membres, d'invitations ── */
+  const openNotebooks = useCallback(() => [...myPage.current.keys()], []);
   useEffect(() => {
     if (!me) return undefined;
     let ch;
+    const queued = new Map(); // cahier → lignes reçues, appliquées ensemble
+    let flushTimer = null;
+    const pullSoon = (id) => {
+      const timers = pullTimers.current;
+      if (timers.has(id)) return;
+      timers.set(id, setTimeout(() => {
+        timers.delete(id);
+        pull(id).catch(() => {});
+      }, 400));
+    };
+    const flush = () => {
+      flushTimer = null;
+      queued.forEach((rows, id) => {
+        if (!collabBridge.read(id)?.collab) return;
+        const newPages = absorb(id, rows, { moveCursor: false });
+        if (newPages.length) fill(id, newPages).catch(() => {});
+        if (rows.some((r) => ['image', 'page', 'meta'].includes(r.kind))) downloadMissingMedia(collabBridge.read(id)).catch(() => {});
+      });
+      queued.clear();
+    };
+    /** Tout relire : au retour du réseau ou du temps réel, et quand une notification arrive. */
+    const catchUp = () => {
+      collabBridge.all().forEach((n) => pull(n.id).catch(() => {}));
+      debounced(refreshTimer, refresh, 100);
+    };
     try {
       ch = api.openChannel(`collab-feed:${me}`);
       ch.on('postgres_changes', { event: '*', schema: 'public', table: 'collab_elements' }, (p) => {
-        const id = p.new?.notebook_id || p.old?.notebook_id;
+        const row = p.new;
+        const id = row?.notebook_id || p.old?.notebook_id;
         if (!id) return;
-        const timers = pullTimers.current;
-        clearTimeout(timers.get(id));
-        timers.set(id, setTimeout(() => pull(id).catch(() => {}), 120));
+        // La ligne elle-même est là (vérifiée par le serveur) : on l'applique sans la redemander.
+        if (row?.data && row.seq) {
+          if (!queued.has(id)) queued.set(id, []);
+          queued.get(id).push(row);
+          if (!flushTimer) flushTimer = setTimeout(flush, 30);
+        }
+        pullSoon(id); // puis le curseur avance, et rien de gros ou de manqué ne reste
       });
       ['collab_members', 'collab_invites', 'collab_notebooks'].forEach((table) =>
-        ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => debounced(refreshTimer, refresh, 300))
+        ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => debounced(refreshTimer, refresh, 150))
       );
-      ch.subscribe();
+      ch.subscribe((status) => status === 'SUBSCRIBED' && catchUp());
     } catch {
-      /* sans temps réel : rafraîchissement périodique */
+      /* sans temps réel : relectures périodiques */
     }
+    const visible = () => document.visibilityState === 'visible';
+    const openPull = setInterval(() => visible() && openNotebooks().forEach((id) => pull(id).catch(() => {})), OPEN_PULL_MS);
+    const invitePoll = setInterval(() => {
+      if (!visible()) return;
+      api.myInvites().then(setInvites).catch(() => {});
+    }, 10_000);
+    const pushed = ({ data }) => data?.type === 'senote-refresh' && catchUp();
+    navigator.serviceWorker?.addEventListener('message', pushed);
     const timers = pullTimers.current;
     return () => {
+      clearInterval(openPull);
+      clearInterval(invitePoll);
+      clearTimeout(flushTimer);
+      navigator.serviceWorker?.removeEventListener('message', pushed);
       timers.forEach((t) => clearTimeout(t));
+      timers.clear();
       if (ch) api.removeChannel(ch);
     };
-  }, [me, pull, refresh]);
+  }, [me, pull, refresh, absorb, fill, collabBridge, openNotebooks]);
 
   /* ── Présence : qui est dans quel cahier ── */
   const idsKey = rows
@@ -331,11 +401,16 @@ const PublicCollabProvider = ({ children }) => {
         const ch = api.openChannel(`collab:${id}`, { config: { private: true, presence: { key: me } } });
         ch.on('presence', { event: 'sync' }, () => {
           const state = ch.presenceState();
-          const who = Object.entries(state).map(([userId, metas]) => ({ user_id: userId, ...(metas[metas.length - 1] || {}) }));
+          // Une personne peut avoir deux onglets ou appareils : elle est là si l'un d'eux montre une page.
+          const who = Object.entries(state).map(([userId, metas]) => ({ user_id: userId, page: metas.find((m) => m.page)?.page || null }));
           setPresence((p) => ({ ...p, [id]: who }));
+          // Quelqu'un que la liste des membres ne connaît pas encore (il vient d'accepter) : on la relit.
+          if (who.some((w) => !membersRef.current[id]?.some((m) => m.user_id === w.user_id))) {
+            api.members(id).then((m) => setMembers((prev) => ({ ...prev, [id]: m }))).catch(() => {});
+          }
         });
         ch.subscribe((status) => {
-          if (status === 'SUBSCRIBED') ch.track({ page: myPage.current.get(id) || null });
+          if (status === 'SUBSCRIBED') ch.track({ page: document.visibilityState === 'hidden' ? null : myPage.current.get(id) || null });
         });
         channels.current.set(id, ch);
       } catch {
@@ -351,6 +426,23 @@ const PublicCollabProvider = ({ children }) => {
     },
     []
   );
+
+  // App quittée ou écran éteint : je ne suis plus « là » ; au retour, à nouveau.
+  useEffect(() => {
+    const tell = (away) =>
+      channels.current.forEach((ch, id) => {
+        const page = away ? null : myPage.current.get(id) || null;
+        if (myPage.current.has(id)) ch.track({ page }).catch?.(() => {});
+      });
+    const visibility = () => tell(document.visibilityState === 'hidden');
+    const leave = () => tell(true);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, []);
 
   /** Dit aux autres sur quelle page je suis (null : je ne suis pas dans le cahier). */
   const setOpenPage = useCallback((id, pageId) => {

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Camera, EyeOff, Eye, Image as ImageIcon, Plus } from 'lucide-react';
+import { Camera, EyeOff, Eye, Image as ImageIcon, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { STICKERS, svgToDataUrl } from '../../lib/stickers';
@@ -107,8 +107,17 @@ const InsertSheet = ({ open, onClose, page, actions }) => {
           />
           <Tile icon={EyeOff} label="Tout masquer" disabled={!masks.length} onClick={() => actions.setMasks(true)} />
           <Tile icon={Eye} label="Tout révéler" disabled={!masks.length} onClick={() => actions.setMasks(false)} />
+          <Tile
+            icon={Trash2}
+            label="Tout supprimer"
+            disabled={!masks.length}
+            onClick={() => {
+              onClose();
+              actions.removeMasks();
+            }}
+          />
         </div>
-        <p className="px-1 pt-2 type-footnote text-ui-label-2">Pose un cache sur une réponse, puis touche-le pour le lever ou le remettre.</p>
+        <p className="px-1 pt-2 type-footnote text-ui-label-2">Pose un cache sur une réponse, puis touche-le pour le lever ou le remettre. Les boutons au-dessus du cache le suppriment ; Annuler le ramène.</p>
 
         <Title>Marge</Title>
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">

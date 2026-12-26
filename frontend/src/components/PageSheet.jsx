@@ -221,12 +221,18 @@ const PageSheet = ({
     setInkVersion((v) => v + 1);
   }, [page.strokes]);
 
+  // Traits déjà reçus du cahier : l'un d'eux qui disparaît a été effacé (ici ou chez un autre), ce n'est
+  // pas un trait tout juste écrit qui attend d'être enregistré.
+  const savedIdsRef = useRef(new Set());
   const syncStrokesFromProps = useCallback(() => {
+    (page.strokes || []).forEach((s) => s.id && savedIdsRef.current.add(s.id));
     if (isDrawing || liveStrokesRef.current || currentStrokeRef.current) return false;
     const prop = page.strokes || [];
     const local = strokesRef.current || [];
     const pendingAppend =
-      local.length > prop.length && prop.every((s, i) => local[i]?.id === s.id);
+      local.length > prop.length &&
+      prop.every((s, i) => local[i]?.id === s.id) &&
+      local.slice(prop.length).every((s) => !savedIdsRef.current.has(s.id));
     if (strokesDataChanged(prop, local) && !pendingAppend) {
       applyStrokesFromProps();
       return true;
@@ -760,6 +766,7 @@ const PageSheet = ({
     setDragBy(null);
     setShapeId(null);
     setShapeDrag(null);
+    setSelectedObjectId(null);
   }, [tool, page.id, isActive]);
 
   /**

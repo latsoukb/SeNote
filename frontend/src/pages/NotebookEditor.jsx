@@ -508,6 +508,12 @@ const NotebookEditor = () => {
       pushUndo(currentPage.id, clonePageSnapshot(currentPage));
       handlePageUpdate(currentPage.id, { masks: setAllMasks(currentPage.masks, hidden) });
     },
+    removeMasks: () => {
+      if (deny() || !currentPage) return;
+      pushUndo(currentPage.id, clonePageSnapshot(currentPage));
+      handlePageUpdate(currentPage.id, { masks: [] });
+      toast('Caches supprimés', { description: 'Annuler les ramène.' });
+    },
     setMargin: (side, wholeNotebook) => {
       if (deny() || !currentPage) return;
       (wholeNotebook ? pages : [currentPage]).forEach((p) => handlePageUpdate(p.id, { margin: side || undefined }));

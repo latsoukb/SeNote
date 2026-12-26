@@ -194,6 +194,7 @@ const LibrarySidebar = ({
   showExams,
   showFriends,
   friendsBadge,
+  planningBadge,
   trashCount,
   student,
   account,
@@ -250,7 +251,7 @@ const LibrarySidebar = ({
           onClick={() => onNavigate('bibliotheque')}
         />
         {showStudy ? (
-          <SidebarRow icon={CalendarDays} label="Emploi du temps" active={view === 'planning'} onClick={() => onNavigate('planning')} />
+          <SidebarRow icon={CalendarDays} label="Emploi du temps" badge={planningBadge > 0 ? planningBadge : null} active={view === 'planning'} onClick={() => onNavigate('planning')} />
         ) : null}
         {showExams ? (
           <SidebarRow icon={ExamIcon} label="Examens" active={view === 'examens'} onClick={() => onNavigate('examens')} />

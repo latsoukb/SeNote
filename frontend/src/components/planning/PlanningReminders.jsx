@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlanning } from '../../lib/planning/events';
 import { syncReminders } from '../../lib/planning/notifications';
+import { syncServerReminders } from '../../lib/planning/serverReminders';
+import { PUSH_CHANGE } from '../../lib/push/push';
 import { isNativeApp } from '../../lib/platform';
 
 /** Tient les rappels à jour (au lancement, à chaque changement et au retour dans l'app). Ne dessine rien. */
@@ -10,12 +12,20 @@ const PlanningReminders = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    syncReminders(events);
-    const refresh = () => document.visibilityState === 'visible' && syncReminders(events);
+    const sync = () => {
+      syncReminders(events);
+      syncServerReminders(events).catch(() => {}); // hors ligne : au prochain retour
+    };
+    sync();
+    const refresh = () => document.visibilityState === 'visible' && sync();
+    window.addEventListener(PUSH_CHANGE, sync);
+    window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refresh);
     const hourly = setInterval(refresh, 3600000);
     return () => {
       document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener(PUSH_CHANGE, sync);
+      window.removeEventListener('online', refresh);
       clearInterval(hourly);
     };
   }, [events]);

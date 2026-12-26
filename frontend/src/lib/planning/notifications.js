@@ -1,5 +1,10 @@
-/** Notifications locales : Android (planifiées par le système) ou navigateur (tant que SeNote est ouvert). */
+/**
+ * Rappels sur l'appareil : Android (planifiés par le système) ou navigateur (tant que SeNote est ouvert).
+ * Notifications activées : c'est le serveur qui envoie (voir `serverReminders`), rien ici.
+ */
+import { toast } from 'sonner';
 import { isNativeApp } from '../platform';
+import { pushState } from '../push/push';
 import { nativeSchedule, nextReminder, reminderText, notificationId } from './reminders';
 
 // Le greffon est rendu dans un objet : renvoyé seul d'une fonction async, Capacitor le fait passer pour
@@ -50,21 +55,30 @@ export const syncReminders = (events) => {
         if (list.length && (await notificationPermission()) === 'granted') await n.schedule({ notifications: list });
         return;
       }
-      if ((await notificationPermission()) !== 'granted') return;
+      if (pushState() === 'on') return;
+      const granted = (await notificationPermission()) === 'granted';
       const now = new Date();
       events.forEach((event) => {
-        const next = nextReminder(event, now);
-        if (!next || next - now > 86400000) return;
-        timers.push(
-          setTimeout(() => {
-            const { title, body } = reminderText(event);
-            try {
-              new Notification(title, { body, tag: String(notificationId(event.id)) });
-            } catch {
-              /* le navigateur refuse : rien à faire */
-            }
-          }, next - now)
-        );
+        if (event.reminder == null) return;
+        const ahead = { at: nextReminder(event, now), ...reminderText(event) };
+        const onTime = {
+          at: nextReminder({ ...event, reminder: 0 }, now),
+          title: event.title,
+          body: [`C’est l’heure · ${event.start}`, event.place].filter(Boolean).join(' · '),
+        };
+        (event.reminder ? [ahead, onTime] : [onTime]).forEach(({ at, title, body }) => {
+          if (!at || at - now > 86400000) return;
+          timers.push(
+            setTimeout(() => {
+              try {
+                if (!granted) throw new Error('permission refusée');
+                new Notification(title, { body, tag: String(notificationId(event.id)) });
+              } catch {
+                toast(title, { description: body, duration: 30000 }); // au moins dans l'app
+              }
+            }, at - now)
+          );
+        });
       });
     })
     .catch(() => {});

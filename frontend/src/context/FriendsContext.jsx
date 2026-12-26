@@ -32,6 +32,8 @@ export const useFriends = () => useContext(FriendsContext);
 const REFRESH_MS = 60_000;
 /** Temps réel coupé : on demande les messages à ce rythme, tant que l'app est à l'écran. */
 const FALLBACK_MS = 4_000;
+/** Demandes d'ami et cahiers reçus : relus à ce rythme même si le temps réel se tait. */
+const REQUESTS_MS = 10_000;
 
 /**
  * Amis, messagerie et partage de cahiers (édition publique, compte connecté).
@@ -127,6 +129,11 @@ const PublicFriendsProvider = ({ children }) => {
     },
     [refreshConversations]
   );
+  const refreshRequests = useCallback(() => {
+    if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    refreshFriends();
+    refreshInbox();
+  }, [refreshFriends, refreshInbox]);
   const catchUp = useCallback(() => {
     if (document.visibilityState !== 'visible') return;
     refreshConversations();
@@ -148,7 +155,10 @@ const PublicFriendsProvider = ({ children }) => {
         onShares: refreshInbox,
         onStatus: (ok) => {
           live = ok;
-          if (ok) catchUp(); // messages arrivés pendant la coupure
+          if (ok) {
+            catchUp(); // ce qui est arrivé pendant la coupure
+            refreshRequests();
+          }
         },
       });
     } catch {
@@ -161,16 +171,23 @@ const PublicFriendsProvider = ({ children }) => {
     };
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
+    // Une notification vient d'arriver : on relit sans attendre.
+    const onPush = ({ data }) => data?.type === 'senote-refresh' && resume();
+    navigator.serviceWorker?.addEventListener('message', onPush);
+    navigator.serviceWorker?.startMessages?.();
+    const requests = setInterval(refreshRequests, REQUESTS_MS);
     const tick = setInterval(() => document.visibilityState === 'visible' && refreshAll(), REFRESH_MS);
     const fallback = setInterval(() => !live && navigator.onLine && catchUp(), FALLBACK_MS);
     return () => {
       unsub();
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
+      navigator.serviceWorker?.removeEventListener('message', onPush);
+      clearInterval(requests);
       clearInterval(tick);
       clearInterval(fallback);
     };
-  }, [me, onIncomingMessage, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread]);
+  }, [me, onIncomingMessage, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread, refreshRequests]);
 
   /* ── Amis ── */
   const request = useCallback(

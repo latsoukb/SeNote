@@ -27,6 +27,8 @@ import { isPublicEdition, isSchoolEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
 import { useCollab } from '../context/CollabContext';
 import FriendsView from '../components/friends/FriendsView';
+import { usePlanning } from '../lib/planning/events';
+import { useMissedReminders } from '../lib/planning/missed';
 import { notifyUndo } from '../lib/notify';
 import { parsePdfFile, prepareImportedBackgrounds, SOURCE_DROPPED_MESSAGE } from '../lib/pdfImport';
 import IconButton from '../components/ui/icon-button';
@@ -198,6 +200,7 @@ const Library = () => {
   const { enabled: friendsEnabled, badge: friendsRawBadge, openShare } = useFriends();
   const { enabled: collabEnabled, openInvite, inviteCount } = useCollab();
   const friendsBadge = friendsRawBadge + (inviteCount || 0);
+  const planningBadge = useMissedReminders(usePlanning()).length;
   const mainView =
     viewParam === 'reception' && school
       ? 'inbox'
@@ -656,6 +659,7 @@ const Library = () => {
     showExams: true,
     showFriends: friendsEnabled,
     friendsBadge,
+    planningBadge,
     trashCount,
     onItAdminTap: school && isNativeApp() ? () => setItAdminOpen(true) : undefined,
     student: school ? {
@@ -778,7 +782,7 @@ const Library = () => {
     return null;
   };
 
-  const sidebarBadge = newCount > 0 || deadlinePendingCount > 0;
+  const sidebarBadge = newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
   const canSelect = showsNotebookGrid && gridNotebooks.length > 0;
 
   return (

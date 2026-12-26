@@ -21,7 +21,7 @@ const BottomSheet = ({
   className,
   bodyClassName,
 }) => (
-  <Drawer.Root open={open} onOpenChange={onOpenChange} shouldScaleBackground={false}>
+  <Drawer.Root open={open} onOpenChange={onOpenChange} shouldScaleBackground={false} noBodyStyles>
     <Drawer.Portal>
       <Drawer.Overlay className="fixed inset-0 z-50 bg-black/40" />
       <Drawer.Content

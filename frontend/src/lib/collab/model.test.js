@@ -365,3 +365,43 @@ describe('cahier partagé : modèle', () => {
     expect(a.nb.sections[0].pages[0].masks[0].hidden).toBe(false);
   });
 });
+
+describe('cahier partagé : sans perte avec des envois et des lectures rapprochés', () => {
+  const setStrokes = (c, strokes) => {
+    const [p1, ...rest] = c.nb.sections[0].pages;
+    c.nb = { ...c.nb, sections: [{ ...c.nb.sections[0], pages: [{ ...p1, strokes }, ...rest] }] };
+  };
+
+  test('un trait envoyé puis effacé ne revient pas avec son propre écho', () => {
+    const { server, a } = setup();
+    setStrokes(a, [stroke('s1'), stroke('s9')]);
+    a.push();
+    const echo = [server.rows.get('stroke:s9')];
+    setStrokes(a, [stroke('s1')]);
+    a.nb = applyRows(a.nb, echo, { me: 'A', moveCursor: false }).notebook;
+    a.pull();
+    expect(strokesOf(a.nb, 'p1')).toEqual(['s1']);
+    expect(diffNotebook(a.nb).map((i) => [i.id, i.deleted])).toEqual([['s9', true]]);
+  });
+
+  test('page retirée par un autre : je n’envoie pas la suppression de son contenu', () => {
+    const { a, b } = setup();
+    a.nb = { ...a.nb, sections: [{ ...a.nb.sections[0], pages: [a.nb.sections[0].pages[1]] }] };
+    a.push();
+    b.pull();
+    expect(diffNotebook(b.nb)).toEqual([]);
+  });
+
+  test('réponse d’envoi arrivée après une version plus récente : elle ne la recouvre pas', () => {
+    const { server, a, b } = setup();
+    setStrokes(a, [stroke('s1', 3)]);
+    const items = diffNotebook(a.nb);
+    const results = server.push('A', items);
+    b.pull();
+    setStrokes(b, [stroke('s1', 7)]);
+    b.push();
+    a.nb = applyRows(a.nb, [server.rows.get('stroke:s1')], { keepLocal: false, me: 'A', moveCursor: false }).notebook;
+    a.nb = applyPushResults(a.nb, items, results).notebook;
+    expect(diffNotebook(a.nb)).toEqual([]);
+  });
+});

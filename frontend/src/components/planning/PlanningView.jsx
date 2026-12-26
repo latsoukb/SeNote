@@ -5,7 +5,6 @@ import ActionButton from '../ui/action-button';
 import IconButton from '../ui/icon-button';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { notifyUndo } from '../../lib/notify';
-import { isNativeApp } from '../../lib/platform';
 import {
   addDays,
   agendaTopMinute,
@@ -21,6 +20,8 @@ import {
   weekStart,
 } from '../../lib/planning/events';
 import { notificationPermission, syncReminders } from '../../lib/planning/notifications';
+import { currentMissed, markPlanningSeen } from '../../lib/planning/missed';
+import { enablePush, PUSH_CHANGE, pushState, undecided } from '../../lib/push/push';
 import EventSheet from './EventSheet';
 import { toast } from 'sonner';
 
@@ -42,37 +43,45 @@ const blank = (iso, startMin) => ({
 });
 
 const ReminderNotice = ({ events }) => {
-  const [state, setState] = useState(null);
+  const [state, setState] = useState(pushState);
   const wanted = events.some((e) => e.reminder !== null);
+  // Lus à l'arrivée, puis considérés comme vus.
+  const [missed] = useState(() => currentMissed(events));
   useEffect(() => {
-    if (wanted) notificationPermission().then(setState);
-  }, [wanted, events]);
-  if (!wanted || !state) return null;
-  const allow = async () => {
-    const next = await notificationPermission(true);
-    setState(next);
-    if (next === 'granted') syncReminders(loadEvents());
-  };
-  const text =
-    state === 'granted'
-      ? isNativeApp()
-        ? null
-        : 'Dans le navigateur, les rappels arrivent seulement tant que SeNote est ouvert.'
-      : state === 'denied'
-        ? 'Les notifications sont refusées : autorise-les dans les réglages de l’appareil pour recevoir tes rappels.'
-        : state === 'unsupported'
-          ? 'Cet appareil ne permet pas les notifications : les rappels ne sonneront pas.'
-          : 'Autorise les notifications pour recevoir tes rappels.';
-  if (!text) return null;
+    markPlanningSeen();
+    return () => markPlanningSeen();
+  }, []);
+  useEffect(() => {
+    const update = () => setState(pushState());
+    update();
+    window.addEventListener(PUSH_CHANGE, update);
+    return () => window.removeEventListener(PUSH_CHANGE, update);
+  }, [events]);
+  const text = {
+    off: 'Active les notifications pour recevoir tes rappels, même quand SeNote est fermé.',
+    denied: 'Notifications refusées : autorise-les dans les réglages du navigateur pour ce site. En attendant, une pastille signale les rappels à ton retour.',
+    install: 'Sur iPhone et iPad : Partager, puis « Sur l’écran d’accueil ». Ouvre SeNote depuis cette icône pour recevoir tes rappels.',
+    unsupported: 'Cet appareil ne permet pas les notifications : une pastille signale les rappels à ton retour.',
+  }[state];
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl bg-ui-fill/10 px-4 py-3" role="status">
-      <p className="min-w-0 flex-1 basis-48 type-footnote text-ui-label-2">{text}</p>
-      {state === 'prompt' ? (
-        <ActionButton variant="primary" onClick={allow}>
-          Autoriser
-        </ActionButton>
+    <>
+      {missed.length ? (
+        <div className="mb-3 rounded-2xl bg-ui-destructive/10 px-4 py-3 type-footnote" role="alert">
+          <p className="font-semibold">Rappels passés depuis ta dernière visite</p>
+          <p className="text-ui-label-2">{missed.map((e) => `${e.title} · ${e.start}`).join(', ')}</p>
+        </div>
       ) : null}
-    </div>
+      {wanted && text ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl bg-ui-fill/10 px-4 py-3" role="status">
+          <p className="min-w-0 flex-1 basis-48 type-footnote text-ui-label-2">{text}</p>
+          {state === 'off' ? (
+            <ActionButton variant="primary" onClick={() => enablePush().then(setState).catch(() => toast.error('Notifications non activées. Réessaie.'))}>
+              Activer
+            </ActionButton>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 };
 
@@ -140,7 +149,10 @@ const PlanningView = () => {
       return;
     }
     setEditing(null);
-    if (event.reminder !== null) notificationPermission(true).then(() => syncReminders(loadEvents()));
+    if (event.reminder === null) return;
+    // Dans le geste de l'utilisateur : c'est le seul moment où le navigateur accepte de demander.
+    const asked = pushState() === 'off' && undecided() ? enablePush() : notificationPermission(true);
+    asked.catch(() => {}).then(() => syncReminders(loadEvents()));
   };
   const remove = (form) => {
     const current = loadEvents();

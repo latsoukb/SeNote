@@ -14,18 +14,18 @@ Deno.serve((req) => {
     return new Response(null, { status: 503 });
   }
   return handlePushMessage(req, {
-    claim: async (id) => {
-      const { data, error } = await admin.rpc("claim_message_push", { p_id: id });
+    claim: async (id, kind) => {
+      const { data, error } = await admin.rpc(kind === "notice" ? "claim_notice_push" : "claim_message_push", { p_id: id });
       if (error) throw new Error(error.message);
       return data;
     },
     // web-push chiffre et signe ; l'appel réseau passe par fetch.
-    send: async (sub, payload, topic) => {
+    send: async (sub, payload, topic, ttl) => {
       const request = webpush.generateRequestDetails(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         payload,
         {
-          TTL: 24 * 3600,
+          TTL: ttl,
           urgency: "high",
           topic,
           vapidDetails: { subject: "https://senote-20v.pages.dev", publicKey, privateKey },

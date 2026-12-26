@@ -193,6 +193,13 @@ export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = 
     }
   }
   const dirty = (kind, id) => dirtySet.has(keyOf(kind, id));
+  // Page retirée par un autre : on oublie son contenu, sinon il serait ensuite « effacé par moi » chez tous.
+  const forgetPage = (pageId, itself = false) => {
+    if (itself) delete els[keyOf('page', pageId)];
+    Object.keys(els).forEach((key) => {
+      if (els[key][2] === pageId && CHILD_KINDS.includes(splitKey(key)[0])) delete els[key];
+    });
+  };
   const findPage = (pageId) => {
     for (const s of sections) {
       const i = s.pages.findIndex((p) => p.id === pageId);
@@ -206,6 +213,9 @@ export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = 
     const id = idOf(row);
     const kind = row.kind;
     if (moveCursor) cursor = Math.max(cursor, Number(row.seq));
+    // Déjà vu (mon propre écho, ou une relecture) : surtout ne pas remettre ce que j'ai effacé depuis.
+    const known = keepLocal ? els[keyOf(kind, id)] : undefined;
+    if (known && Number(row.seq) <= known[0]) continue;
     if (dirty(kind, id) && kind !== 'meta') {
       // Modifié ici et ailleurs : on garde la version locale. Sa base reste l'ancienne séquence :
       // à l'envoi, le serveur voit la modification d'un autre et tranche (copie pour un texte).
@@ -219,7 +229,7 @@ export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = 
     } else if (kind === 'section') {
       const at = sections.findIndex((s) => s.id === id);
       if (row.deleted) {
-        if (at >= 0) sections.splice(at, 1);
+        if (at >= 0) sections.splice(at, 1)[0].pages.forEach((p) => forgetPage(p.id, true));
       } else {
         const { order, ...rest } = row.data;
         orders.set(keyOf(kind, id), order);
@@ -231,6 +241,7 @@ export const applyRows = (nb, rows, { keepLocal = true, me = null, moveCursor = 
       const found = findPage(id);
       if (row.deleted) {
         if (found) found.s.pages.splice(found.i, 1);
+        forgetPage(id);
       } else {
         const { order, ...rest } = row.data;
         orders.set(keyOf(kind, id), order);
@@ -290,6 +301,8 @@ export const applyPushResults = (nb, items, results) => {
   results.forEach((r, i) => {
     const sent = items[i];
     if (!sent) return;
+    // Une version plus récente d'un autre est arrivée pendant l'envoi : c'est elle qui est suivie.
+    if ((els[keyOf(sent.kind, sent.id)]?.[0] || 0) > Number(r.seq)) return;
     if (r.status === 'ok') {
       if (sent.deleted) delete els[keyOf(sent.kind, sent.id)];
       else els[keyOf(sent.kind, sent.id)] = [Number(r.seq), fingerprint(sent.data, sent.page_id), sent.page_id || '', 1];

@@ -43,13 +43,13 @@ export const NotifyCard = () => {
     setHidden(true);
   };
   return (
-    <section className="mb-3 rounded-2xl bg-ui-fill/10 p-4" aria-label="Notifications de messages">
+    <section className="mb-3 rounded-2xl bg-ui-fill/10 p-4" aria-label="Activer les notifications">
       <p className="flex items-center gap-2 type-callout font-semibold">
         <Icon icon={Bell} size="bar" />
-        Être prévenu des nouveaux messages
+        Être prévenu quand SeNote est fermé
       </p>
       <p className="mt-1 type-footnote text-ui-label-2">
-        {install ? IOS_HELP : 'Quand SeNote est fermé, une notification montre le nom de ton ami et le début de son message.'}
+        {install ? IOS_HELP : 'Messages et invitations de tes amis, cahiers reçus, rappels de ton emploi du temps.'}
       </p>
       <div className="mt-3 flex justify-end gap-2">
         <ActionButton variant="plain" onClick={later}>Plus tard</ActionButton>
@@ -69,12 +69,12 @@ export const NotifyToggle = () => {
   return (
     <section className="mb-5 rounded-2xl bg-ui-fill/10 px-4 py-2" aria-label="Notifications">
       <label className="flex min-h-11 items-center justify-between gap-3 type-callout">
-        <span>Me prévenir des nouveaux messages</span>
+        <span>Notifications (messages, invitations, rappels)</span>
         <ToggleSwitch
           checked={state === 'on'}
           disabled={Boolean(help)}
           onCheckedChange={(v) => (v ? enable() : disable())}
-          aria-label="Me prévenir des nouveaux messages"
+          aria-label="Notifications (messages, invitations, rappels)"
         />
       </label>
       {help ? <p className="pb-2 type-footnote text-ui-label-2">{help}</p> : null}

@@ -1,5 +1,5 @@
 /**
- * Notifications de messages (Web Push), édition publique sur le web seulement : jamais en école, jamais dans
+ * Notifications (messages, invitations, envois, rappels) par Web Push, édition publique sur le web seulement : jamais en école, jamais dans
  * l'application native. La permission n'est demandée que sur un geste de l'utilisateur (`enablePush`).
  */
 import { isPublicEdition } from '../edition';
@@ -11,6 +11,8 @@ export const VAPID_PUBLIC_KEY =
   'BHS-pfRS-n7xGF_bjNotu3ZxrrzAXw8am715NnIgZQTn6SmFFWLXtRqtTupc5TVrf9SXbQNRJvrJhxC-XeCF1Tk';
 /** Choix fait ici pour les MESSAGES ('on' | 'off'). Une permission donnée pour les rappels ne vaut pas accord. */
 const PREF = 'senote-push';
+/** Événement de fenêtre : les notifications viennent d'être activées ou coupées. */
+export const PUSH_CHANGE = 'senote:push';
 
 const read = (key) => {
   try {
@@ -64,15 +66,19 @@ const subscribe = async () => {
     }));
   const { endpoint, keys } = subscription.toJSON();
   await savePushSubscription(endpoint, keys.p256dh, keys.auth);
+  return endpoint;
 };
 
 /** À appeler directement depuis un clic (iOS l'exige). Renvoie le nouvel état. */
+const changed = () => window.dispatchEvent(new Event(PUSH_CHANGE));
+
 export const enablePush = async () => {
   if (!capable()) return pushState();
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return pushState();
   write(PREF, 'on');
   await subscribe();
+  changed();
   return pushState();
 };
 
@@ -80,6 +86,9 @@ export const enablePush = async () => {
 export const syncPush = async () => {
   if (pushState() === 'on') await subscribe();
 };
+
+/** Adresse de l'abonnement de cet appareil, redonnée au serveur ; null si les notifications sont coupées. */
+export const pushEndpoint = async () => (pushState() === 'on' ? subscribe() : null);
 
 /** Cet appareil ne reçoit plus rien (déconnexion, ou coupé par l'utilisateur). */
 export const releasePush = async () => {
@@ -93,5 +102,6 @@ export const releasePush = async () => {
 export const disablePush = async () => {
   write(PREF, 'off');
   await releasePush();
+  changed();
   return pushState();
 };

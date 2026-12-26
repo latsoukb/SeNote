@@ -34,6 +34,7 @@ export const listBlocked = async () => (await call('list_blocked')) || [];
 
 export const savePushSubscription = (endpoint, p256dh, auth) =>
   call('save_push_subscription', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
+export const planningSync = (endpoint, items) => call('planning_sync', { p_endpoint: endpoint, p_items: items });
 export const removePushSubscription = (endpoint) => call('remove_push_subscription', { p_endpoint: endpoint });
 
 export const listConversations = async () => (await call('list_conversations')) || [];

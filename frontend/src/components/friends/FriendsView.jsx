@@ -356,6 +356,19 @@ const FriendsView = ({ initialTab }) => {
     setParams(next, { replace: true });
   }, [wanted, ready, people]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Notification touchée : `?tab=friends` (demande d'ami) ou `?tab=received` (cahier, invitation).
+  const wantedTab = params.get('tab');
+  useEffect(() => {
+    if (!wantedTab) return;
+    if (['messages', 'friends', 'received'].includes(wantedTab)) {
+      setTab(wantedTab);
+      setChat(null);
+    }
+    const next = new URLSearchParams(params);
+    next.delete('tab');
+    setParams(next, { replace: true });
+  }, [wantedTab]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!enabled) return null;
   const items = [
     { id: 'messages', label: 'Messages', badge: unreadMessages },

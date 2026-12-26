@@ -8,9 +8,11 @@ import { installPenTap } from "@/lib/penTap";
 import { watchScrollRows } from './lib/scrollHint';
 import { guardPointerCapture } from "@/lib/pointer";
 import { installFreshVersion } from "@/lib/freshVersion";
+import installNoBounce from "@/lib/noBounce";
 
 guardPointerCapture();
 watchScrollRows();
+installNoBounce();
 
 const isNative =
   typeof window !== "undefined" &&

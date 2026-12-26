@@ -179,6 +179,10 @@ begin
     raise exception 'invalid_data';
   end if;
 
+  -- Un envoi à la fois par cahier : les numéros de séquence deviennent visibles dans l'ordre. Sinon un lecteur
+  -- pouvait avancer son curseur au-delà d'une ligne pas encore validée, et ne jamais la voir.
+  perform pg_advisory_xact_lock(hashtextextended(p_notebook::text, 0));
+
   for it in select * from jsonb_array_elements(p_items) loop
     k := it ->> 'kind'; id_ := it ->> 'id'; pg := it ->> 'page_id'; d := coalesce(it -> 'data', '{}'::jsonb);
     del := coalesce((it ->> 'deleted')::boolean, false);

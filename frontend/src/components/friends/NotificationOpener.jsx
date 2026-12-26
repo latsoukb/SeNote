@@ -13,7 +13,9 @@ const NotificationOpener = () => {
     const worker = navigator.serviceWorker;
     if (!worker) return undefined;
     const open = ({ data }) => {
-      if (data?.type !== 'senote-open-chat' || latest.current.exam) return;
+      if (latest.current.exam) return;
+      if (data?.type === 'senote-open') latest.current.navigate(`/?${data.url}`);
+      if (data?.type !== 'senote-open-chat') return;
       const chat = data.from ? `&chat=${encodeURIComponent(data.from)}` : '';
       latest.current.navigate(`/?view=friends${chat}`);
     };

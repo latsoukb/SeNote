@@ -16,10 +16,10 @@ export const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[0];
 export const REMINDERS = [
   { value: null, label: 'Aucun rappel' },
   { value: 0, label: 'À l’heure' },
-  { value: 10, label: '10 minutes avant' },
-  { value: 30, label: '30 minutes avant' },
-  { value: 60, label: '1 heure avant' },
-  { value: 1440, label: 'La veille' },
+  { value: 10, label: '10 minutes avant et à l’heure' },
+  { value: 30, label: '30 minutes avant et à l’heure' },
+  { value: 60, label: '1 heure avant et à l’heure' },
+  { value: 1440, label: 'La veille et à l’heure' },
 ];
 
 const pad = (n) => String(n).padStart(2, '0');
