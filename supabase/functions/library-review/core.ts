@@ -35,7 +35,7 @@ ${clean(text)}
 export const decide = async (s: Submission, pages: string[], images: boolean, ask: (m: Message[]) => Promise<string>): Promise<Decision> => {
   if (s.licence === "autorisation-ecrite") return { status: "review", reason: "autorisation à vérifier" };
   // L'IA ne lit que du texte : une image, ou une page presque sans texte, échappe à son jugement.
-  if (images) return { status: "review", reason: "images à vérifier" };
+  if (images) return { status: "review", reason: "images ou dessins à vérifier" };
   if (!pages.length || pages.some((t) => t.trim().length < MIN_TEXT)) return { status: "review", reason: "texte illisible (document scanné)" };
   const text = pages.join("\n");
   if (text.length > MAX_TEXT) return { status: "review", reason: "document trop long pour le filtre" };
