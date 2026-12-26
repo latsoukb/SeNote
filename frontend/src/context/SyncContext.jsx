@@ -16,6 +16,8 @@ import {
 } from '../lib/drive/auth';
 import { createDriveClient } from '../lib/drive/client';
 import { createDriveRepo } from '../lib/drive/repo';
+import { createDriveMirror } from '../lib/drive/mirror';
+import { scopedKey } from '../lib/accountScope';
 import { isPublicEdition } from '../lib/edition';
 import { isNativeApp } from '../lib/platform';
 import { isPenSessionActive } from '../lib/pointerInput';
@@ -71,6 +73,12 @@ const notify = (evt) => {
       description: 'Cet appareil manque de place. Supprime des PDF ou des cahiers, puis réessaie.',
       duration: 10000,
     });
+  } else if (evt.type === 'needsScope') {
+    toast('Range ton Drive', {
+      id: 'senote-drive-scope',
+      description: 'Reconnecte Google Drive (Réglages → Compte) pour que seuls tes dossiers et tes PDF y apparaissent.',
+      duration: 10000,
+    });
   } else if (evt.type === 'skipped') {
     toast.error(`« ${evt.title || 'Un cahier'} » n’est pas sauvegardé`, {
       description: 'Il est trop volumineux. Il reste sur cet appareil.',
@@ -80,6 +88,8 @@ const notify = (evt) => {
 };
 
 /** Cahiers sur le Google Drive de l'utilisateur ; Supabase n'est plus que lu, pour la migration. */
+const MIRROR_QUIET_MS = 20_000;
+
 const PublicSyncProvider = ({ children }) => {
   const { user, signOut } = useAuth();
   const { notebooks, folders, trash, syncBridge, syncReady } = useNotes();
@@ -90,6 +100,8 @@ const PublicSyncProvider = ({ children }) => {
   const [connecting, setConnecting] = useState(false);
   const debounceRef = useRef(null);
   const quotaAtRef = useRef(0);
+  const tidyRef = useRef(null);
+  const scopeToldRef = useRef(false);
   const userId = user?.id;
   const connected = isDriveConnected(drive);
 
@@ -108,12 +120,31 @@ const PublicSyncProvider = ({ children }) => {
     const emit = (evt) => {
       if (stop.done) return;
       if (evt.type === 'status') setView({ status: evt.status, pending: evt.pending, lastSyncAt: evt.lastSyncAt, error: evt.error || null });
-      else notify(evt);
+      else if (evt.type === 'mirrorPending') {
+        // Un cahier vient d'être écrit : son PDF sera refait après la pause.
+        clearTimeout(tidyRef.current);
+        tidyRef.current = setTimeout(() => !stop.done && account.run(), MIRROR_QUIET_MS + 5000);
+      } else if (evt.type !== 'needsScope' || !scopeToldRef.current) {
+        if (evt.type === 'needsScope') scopeToldRef.current = true;
+        notify(evt);
+      }
     };
+    const mirrorKey = () => scopedKey('senote-drive-mirror');
+    const mirror = createDriveMirror({
+      client,
+      rootId: () => repo.visibleRoot(),
+      render: async (nb) => (await import('../lib/exportNotebookPdf')).notebookToPdfBlob(nb),
+      store: {
+        load: () => JSON.parse(localStorage.getItem(mirrorKey()) || 'null'),
+        save: (s) => localStorage.setItem(mirrorKey(), JSON.stringify(s)),
+      },
+      quietMs: MIRROR_QUIET_MS,
+    });
     const repo = createDriveRepo({ client, local: localImages, emit });
     const account = createAccountSync({
       repo,
       workspace: syncBridge,
+      mirror,
       store: createDriveStore(),
       legacy: { api: supabaseSyncApi, images: createImageStorage(userId, localImages), store: createLegacyStore() },
       newId,

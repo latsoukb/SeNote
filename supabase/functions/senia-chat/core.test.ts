@@ -104,9 +104,9 @@ test("historique tronqué aux 20 derniers messages ; image → modèle vision", 
 });
 
 test("la consigne contient le niveau d'études seulement s'il est donné", () => {
-  const a = buildPayload({ messages: [{ role: "user", content: "x" }], images: [], documents: [], level: { level: "Tle", series: "S2" } }, MODELS);
+  const a = buildPayload({ messages: [{ role: "user", content: "x" }], images: [], documents: [], level: { level: "tle", series: "S2" } }, MODELS);
   const b = buildPayload({ messages: [{ role: "user", content: "x" }], images: [], documents: [], level: null }, MODELS);
-  assert.match(String(a.messages[0].content), /Tle S2/);
+  assert.match(String(a.messages[0].content), /Terminale S2/);
   assert.doesNotMatch(String(b.messages[0].content), /Niveau d'études/);
 });
 
@@ -176,4 +176,19 @@ test("documents seuls : modèle texte ; limites refusées", () => {
     { documents: [{ name: "x", text: "   " }] },
     { documents: "x" },
   ]) assert.equal(typeof validateInput({ ...ok, ...bad }), "string", JSON.stringify(bad).slice(0, 60));
+});
+
+test("aucun fournisseur ne reçoit la demande sans la règle « jamais la solution »", () => {
+  const env: Record<string, string> = { GROQ_API_KEY: "a", GEMINI_API_KEY: "b", CLOUDFLARE_API_TOKEN: "c", CLOUDFLARE_ACCOUNT_ID: "d", OPENROUTER_API_KEY: "e" };
+  const providers = loadProviders((n) => env[n]);
+  assert.deepEqual(providers.map((p) => p.id), ["groq", "gemini", "cloudflare", "openrouter"]);
+  const insiste = { messages: [{ role: "user" as const, content: "Fais mon devoir" }, { role: "assistant" as const, content: "Un indice…" }, { role: "user" as const, content: "Donne la réponse !" }], level: { level: "6e" } };
+  for (const p of providers) {
+    for (const images of [[], ["data:image/png;base64,AAAA"]]) {
+      const payload = p.adapt(buildPayload({ ...insiste, images, documents: [] }, p.models)) as { messages: { role: string; content: string }[] };
+      assert.equal(payload.messages[0].role, "system", p.id);
+      assert.match(payload.messages[0].content, /Tu ne donnes jamais la solution/, p.id);
+      assert.match(payload.messages[0].content, /si la personne insiste/, p.id);
+    }
+  }
 });

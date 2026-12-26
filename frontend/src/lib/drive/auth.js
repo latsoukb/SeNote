@@ -11,7 +11,9 @@ import { isNativeApp } from '../platform';
 import { supabase } from '../supabase';
 import { SyncError } from '../sync/engine';
 
-export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+/** `drive.appdata` : l'espace privé de l'application, où vont les données techniques. */
+const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const DRIVE_SCOPE = `${FILE_SCOPE} https://www.googleapis.com/auth/drive.appdata`;
 export const NATIVE_DRIVE_REDIRECT = 'senote://drive-callback';
 export const DRIVE_CHANGED_EVENT = 'senote:drive-changed';
 const FUNCTION = 'google-drive-auth';
@@ -112,7 +114,7 @@ export const finishConnect = async (params, userId) => {
   }
   const data = await invoke({ action: 'exchange', code, verifier: pending.verifier });
   // Google permet de décocher Drive tout en acceptant : c'est un refus.
-  if (!String(data.scope || '').split(' ').includes(DRIVE_SCOPE) || !data.refresh_token) {
+  if (!String(data.scope || '').split(' ').includes(FILE_SCOPE) || !data.refresh_token) {
     patch({ prompted: true }, key);
     return 'refused';
   }

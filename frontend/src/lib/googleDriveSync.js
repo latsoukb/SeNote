@@ -10,7 +10,8 @@ import {
 } from './pageImages';
 import { shouldSyncNotebookToDrive } from './notebookSections';
 import { unwrapWorkspace, wrapWorkspace } from './dataStore';
-import { flattenTree, repairTree } from './folderTree';
+import { createDriveClient, HIDDEN } from './drive/client';
+import { createDriveMirror } from './drive/mirror';
 import {
   ensureAppConfig,
   getGoogleAuthClientId,
@@ -30,6 +31,9 @@ const PREFS = {
   WORKSPACE_FILE_ID: 'senote_drive_workspace_file_id',
   /** Originaux PDF déjà envoyés : identifiant d'original → identifiant Drive. */
   SOURCE_MAP: 'senote_drive_source_map',
+  /** Sauvegarde dans l'espace privé, et état du dossier visible. */
+  HIDDEN_WORKSPACE_ID: 'senote_drive_hidden_workspace_id',
+  MIRROR: 'senote_drive_mirror',
 };
 
 const FOLDER_NAME = 'SeNote';
@@ -38,6 +42,7 @@ const WORKSPACE_NAME = 'senote-workspace.json';
 /** Scopes Drive — ne pas passer en une seule chaîne (bug plugin Android). */
 const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.appdata',
   'https://www.googleapis.com/auth/userinfo.email',
 ];
 const DRIVE_SCOPE_STRING = DRIVE_SCOPES.join(' ');
@@ -580,13 +585,18 @@ const driveFileExists = async (token, fileId) => {
   }
 };
 
+const spaceOf = (folderId) => (folderId === HIDDEN ? HIDDEN : 'drive');
+
+/** L'espace privé est-il autorisé ? (une connexion ancienne ne l'a pas : on garde alors SeNote/) */
+const canHide = (token) => createDriveClient({ getToken: async () => token }).canHide().catch(() => false);
+
 const findFileInFolder = async (token, folderId, name, mimeType) => {
   const safeName = name.replace(/'/g, "\\'");
   const mimeClause = mimeType ? ` and mimeType='${mimeType}'` : '';
   const q = encodeURIComponent(
     `name='${safeName}' and '${folderId}' in parents and trashed=false${mimeClause}`
   );
-  const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id)`, token);
+  const list = await driveFetch(`/files?q=${q}&spaces=${spaceOf(folderId)}&fields=files(id)`, token);
   const data = await list.json();
   return data.files?.[0]?.id || null;
 };
@@ -663,15 +673,6 @@ const ensureFileInFolder = async (token, fileId, folderId) => {
   }
 };
 
-const listPdfsInFolder = async (token, folderId) => {
-  const q = encodeURIComponent(
-    `'${folderId}' in parents and trashed=false and mimeType='application/pdf'`
-  );
-  const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id,name)`, token);
-  const data = await list.json();
-  return data.files || [];
-};
-
 export const getDriveFolderUrl = async () => {
   const folderId = await prefGet(PREFS.FOLDER_ID);
   return folderId ? `https://drive.google.com/drive/folders/${folderId}` : null;
@@ -720,123 +721,6 @@ export const signOutGoogleDrive = async () => {
 const getAccessToken = async () => {
   await ensureAppConfig();
   return getWebAccessToken();
-};
-
-const getPdfMap = async () => {
-  const raw = await prefGet(PREFS.PDF_MAP);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-};
-
-const savePdfMap = async (map) => {
-  await prefSet(PREFS.PDF_MAP, JSON.stringify(map));
-};
-
-const getAppFolderMap = async () => {
-  const raw = await prefGet(PREFS.APP_FOLDER_MAP);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-};
-
-const saveAppFolderMap = async (map) => {
-  await prefSet(PREFS.APP_FOLDER_MAP, JSON.stringify(map));
-};
-
-/** Cherche partout, pas seulement à la racine : un dossier peut être rangé dans un autre. */
-const findAppFolderOnDrive = async (token, appFolderId) => {
-  const q = encodeURIComponent(
-    `mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='senoteAppFolder' and value='${appFolderId}' }`
-  );
-  const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id)`, token);
-  const data = await list.json();
-  return data.files?.[0]?.id || null;
-};
-
-const findOrCreateAppFolderOnDrive = async (token, parentDriveId, appFolder, folderMap) => {
-  const cached = folderMap[appFolder.id];
-  if (cached && (await driveFileExists(token, cached))) return cached;
-
-  const existing = await findAppFolderOnDrive(token, appFolder.id);
-  if (existing) {
-    folderMap[appFolder.id] = existing;
-    return existing;
-  }
-
-  const create = await driveFetch('/files', token, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: appFolder.name,
-      mimeType: 'application/vnd.google-apps.folder',
-      parents: [parentDriveId],
-      appProperties: { senoteAppFolder: appFolder.id, [FOLDER_APP_PROP]: '1' },
-    }),
-  });
-  const folder = await create.json();
-  folderMap[appFolder.id] = folder.id;
-  return folder.id;
-};
-
-/** Reproduit l'arborescence des dossiers sur Drive (parents d'abord). Exportée pour les tests. */
-export const syncAppFoldersToDrive = async (token, rootId, appFolders) => {
-  const folderMap = await getAppFolderMap();
-  const activeIds = new Set((appFolders || []).map((f) => f.id));
-
-  const tree = flattenTree(repairTree(appFolders || [], []).folders);
-  for (const { folder: appFolder } of tree) {
-    const parentDriveId = folderMap[appFolder.parentId] || rootId;
-    const placedId = await findOrCreateAppFolderOnDrive(token, parentDriveId, appFolder, folderMap);
-    try {
-      await ensureFileInFolder(token, placedId, parentDriveId); // dossier déplacé dans SeNote
-    } catch (e) {
-      console.warn('Dossier Drive non déplacé, nouvel essai plus tard', e);
-    }
-    if (appFolder.name) {
-      const driveId = folderMap[appFolder.id];
-      if (driveId) {
-        try {
-          await driveFetch(`/files/${driveId}?fields=id`, token, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: appFolder.name }),
-          });
-        } catch {
-          /* renommage optionnel */
-        }
-      }
-    }
-  }
-
-  for (const id of Object.keys(folderMap)) {
-    if (!activeIds.has(id)) delete folderMap[id];
-  }
-
-  await saveAppFolderMap(folderMap);
-  return folderMap;
-};
-
-const resolveDriveFolderForNotebook = (nb, rootId, appFolders, folderMap) => {
-  if (!nb.folderId) return rootId;
-  const appFolder = (appFolders || []).find((f) => f.id === nb.folderId);
-  if (!appFolder) return rootId;
-  return folderMap[appFolder.id] || rootId;
-};
-
-const moveDriveFile = async (token, fileId, newParentId, oldParentId) => {
-  const remove = oldParentId ? `&removeParents=${oldParentId}` : '';
-  await driveFetch(
-    `/files/${fileId}?addParents=${encodeURIComponent(newParentId)}${remove}&fields=id`,
-    token,
-    { method: 'PATCH' }
-  );
 };
 
 const pdfBytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
@@ -899,7 +783,8 @@ const uploadFileResumable = async (token, bytes, { fileId, fileName, folderId, m
   }
   if (!id) throw new Error(`Upload Drive : identifiant fichier manquant (${fileName})`);
 
-  const placed = await ensureFileInFolder(token, id, folderId);
+  // Dans l'espace privé, rien à replacer (et `parents` y porte un autre identifiant).
+  const placed = folderId === HIDDEN ? id : await ensureFileInFolder(token, id, folderId);
   return placed || id;
 };
 
@@ -914,115 +799,40 @@ const uploadPdfResumable = async (token, blob, { fileId, fileName, folderId }) =
   });
 };
 
-const createPdfOnDrive = async (token, folderId, fileName, blob) =>
-  uploadPdfResumable(token, blob, { fileName, folderId });
-
-const uploadPdfToDrive = async (token, folderId, fileName, blob, fileId, previousName) => {
-  if (fileId) {
-    try {
-      await uploadPdfResumable(token, blob, { fileId, fileName, folderId });
-      if (previousName !== fileName) {
-        await driveFetch(`/files/${fileId}?fields=id`, token, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: fileName }),
-        });
-      }
-      return fileId;
-    } catch (e) {
-      if (!isDriveNotFound(e)) throw e;
-    }
+const readPref = async (key) => {
+  try {
+    return JSON.parse((await prefGet(key)) || 'null');
+  } catch {
+    return null;
   }
-
-  const existingId = await findFileInFolder(token, folderId, fileName, 'application/pdf');
-  if (existingId) {
-    return uploadPdfToDrive(token, folderId, fileName, blob, existingId, previousName);
-  }
-
-  return createPdfOnDrive(token, folderId, fileName, blob);
 };
 
-/** Un PDF par cahier — structure miroir des dossiers app dans SeNote/Drive. */
+/** Le dossier SeNote comme dans l'application : mêmes dossiers, un PDF par cahier. */
 export const syncNotebookPdfsToDrive = async (workspaceData) => {
-  const { notebookToPdfBlob, pdfFileName } = await import('./exportNotebookPdf');
+  const { notebookToPdfBlob } = await import('./exportNotebookPdf');
   await ensureAppConfig();
   const token = await getAccessToken();
   if (!token) throw new Error('Non connecté à Google Drive');
 
   const rootFolderId = await findOrCreateFolder(token);
-  const appFolders = workspaceData?.folders || [];
-  const folderMap = await syncAppFoldersToDrive(token, rootFolderId, appFolders);
-  const map = await getPdfMap();
-  const activeIds = new Set((workspaceData?.notebooks || []).map((n) => n.id));
-
-  for (const nb of workspaceData?.notebooks || []) {
-    if (!shouldSyncNotebookToDrive(nb)) continue;
-
-    const targetDriveFolderId = resolveDriveFolderForNotebook(
-      nb,
-      rootFolderId,
-      appFolders,
-      folderMap
-    );
-    const fileName = pdfFileName(nb);
-    const blob = await notebookToPdfBlob(nb);
-    const prev = map[nb.id];
-
-    if (
-      prev?.fileId &&
-      prev.driveFolderId &&
-      prev.driveFolderId !== targetDriveFolderId
-    ) {
-      try {
-        await moveDriveFile(token, prev.fileId, targetDriveFolderId, prev.driveFolderId);
-      } catch (e) {
-        if (!isDriveNotFound(e)) throw e;
-      }
-    }
-
-    const fileId = await uploadPdfToDrive(
-      token,
-      targetDriveFolderId,
-      fileName,
-      blob,
-      prev?.fileId,
-      prev?.fileName
-    );
-    map[nb.id] = {
-      fileId,
-      fileName,
-      driveFolderId: targetDriveFolderId,
-      appFolderId: nb.folderId || null,
-      updatedAt: nb.updatedAt || Date.now(),
-    };
-  }
-
-  for (const id of Object.keys(map)) {
-    if (!activeIds.has(id)) {
-      try {
-        await driveFetch(`/files/${map[id].fileId}`, token, { method: 'DELETE' });
-      } catch {
-        /* déjà supprimé */
-      }
-      delete map[id];
-    }
-  }
-
-  await savePdfMap(map);
+  // Les PDF envoyés par les versions précédentes sont repris, pas doublés.
+  const before = (await readPref(PREFS.PDF_MAP)) || {};
+  const foldersBefore = Object.keys((await readPref(PREFS.APP_FOLDER_MAP)) || {});
+  let state = (await readPref(PREFS.MIRROR)) || { sig: '', nb: Object.keys(before), fd: foldersBefore };
+  const notebooks = (workspaceData?.notebooks || []).filter(shouldSyncNotebookToDrive);
+  const mirror = createDriveMirror({
+    client: createDriveClient({ getToken: async () => token }),
+    rootId: async () => rootFolderId,
+    render: notebookToPdfBlob,
+    store: { load: () => state, save: (s) => { state = s; } },
+    adopt: async () => Object.fromEntries(Object.entries(before).map(([id, v]) => [id, v.fileId])),
+  });
+  await mirror({ folders: workspaceData?.folders || [], notebooks, trash: workspaceData?.trash?.notebooks || [] });
+  await prefSet(PREFS.MIRROR, JSON.stringify(state));
   await prefSet(PREFS.LAST_SYNC, String(Date.now()));
 
-  let inFolder = (await listPdfsInFolder(token, rootFolderId)).length;
-  for (const driveSubId of Object.values(folderMap)) {
-    inFolder += (await listPdfsInFolder(token, driveSubId)).length;
-  }
-
   const folderUrl = `https://drive.google.com/drive/folders/${rootFolderId}`;
-  return {
-    count: Object.keys(map).length,
-    inFolder,
-    folderId: rootFolderId,
-    folderUrl,
-  };
+  return { count: notebooks.length, inFolder: notebooks.length, folderId: rootFolderId, folderUrl };
 };
 
 /* ── PDF d'origine des documents importés (spec export-pdf, section 3) ── */
@@ -1088,11 +898,28 @@ const driveDownloadBytes = async (token, fileId) => {
  * Envoie chaque original référencé une seule fois, dans `sources/<id>.pdf`.
  * L'identifiant Drive est mémorisé : les synchronisations suivantes n'envoient rien.
  */
+/** L'ancien dossier visible `sources` : copié dans l'espace privé, puis mis à la Corbeille de Drive. */
+const hideSources = async (token, rootId) => {
+  const folderId = await findSourcesFolder(token, rootId);
+  if (!folderId) return;
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+  const files = (await (await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id,name)&pageSize=1000`, token)).json()).files || [];
+  for (const file of files) {
+    if (await findFileInFolder(token, HIDDEN, file.name, 'application/pdf')) continue;
+    const bytes = await driveDownloadBytes(token, file.id);
+    await uploadFileResumable(token, bytes, { fileName: file.name, folderId: HIDDEN, mimeType: 'application/pdf' });
+  }
+  await driveFetch(`/files/${folderId}?fields=id`, token, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+  await prefRemove(PREFS.SOURCE_MAP);
+};
+
 const syncPdfSourcesToDrive = async (token, rootId, workspaceData) => {
+  const hidden = await canHide(token);
+  if (hidden) await hideSources(token, rootId);
   const map = await getSourceMap();
   const pending = [...collectPdfSourceIds(workspaceData)].filter((id) => !map[id]);
   if (!pending.length) return 0;
-  const folderId = await findSourcesFolder(token, rootId, { create: true });
+  const folderId = hidden ? HIDDEN : await findSourcesFolder(token, rootId, { create: true });
   let sent = 0;
   for (const id of pending) {
     const name = sourceFileName(id);
@@ -1127,13 +954,14 @@ export const restoreMissingPdfSources = async (workspaceData) => {
   const token = await getAccessToken();
   if (!token) return 0;
   const rootId = await findOrCreateFolder(token);
-  const folderId = await findSourcesFolder(token, rootId);
-  if (!folderId) return 0;
+  const places = [...((await canHide(token)) ? [HIDDEN] : []), await findSourcesFolder(token, rootId)].filter(Boolean);
+  if (!places.length) return 0;
   const map = await getSourceMap();
   let restored = 0;
   for (const id of missing) {
     try {
-      const fileId = await findFileInFolder(token, folderId, sourceFileName(id), 'application/pdf');
+      let fileId = null;
+      for (const place of places) fileId = fileId || (await findFileInFolder(token, place, sourceFileName(id), 'application/pdf'));
       if (!fileId) continue;
       const bytes = await driveDownloadBytes(token, fileId);
       if (bytes.length < 5 || String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') continue;
@@ -1156,14 +984,23 @@ const uploadWorkspaceJson = async (token, folderId, workspaceData) => {
   const pageImages = await exportPageImages(collectPageImageRefs(workspaceData)).catch(() => ({}));
   const payload = { ...wrapWorkspace(workspaceData), pageImages };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const fileId = await prefGet(PREFS.WORKSPACE_FILE_ID);
+  const hidden = await canHide(token);
+  const target = hidden ? HIDDEN : folderId;
+  const pref = hidden ? PREFS.HIDDEN_WORKSPACE_ID : PREFS.WORKSPACE_FILE_ID;
+  const fileId = (await prefGet(pref)) || (await findFileInFolder(token, target, WORKSPACE_NAME, 'application/json'));
   const id = await uploadFileResumable(token, bytes, {
     fileId: fileId || null,
     fileName: WORKSPACE_NAME,
-    folderId,
+    folderId: target,
     mimeType: 'application/json',
   });
-  await prefSet(PREFS.WORKSPACE_FILE_ID, id);
+  await prefSet(pref, id);
+  if (hidden) {
+    // La nouvelle sauvegarde est en place : l'ancienne, visible, part à la Corbeille de Drive.
+    const old = await findFileInFolder(token, folderId, WORKSPACE_NAME, 'application/json');
+    if (old) await driveFetch(`/files/${old}?fields=id`, token, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+    await prefRemove(PREFS.WORKSPACE_FILE_ID);
+  }
   return id;
 };
 
@@ -1185,37 +1022,30 @@ export const syncWorkspaceToDrive = async (workspaceData) => {
 };
 
 /** Télécharge le JSON du workspace depuis Drive (null si absent / illisible). */
-const downloadWorkspaceFromDrive = async (token, folderId) => {
-  let fileId = await prefGet(PREFS.WORKSPACE_FILE_ID);
-  if (!fileId) {
-    fileId = await findFileInFolder(token, folderId, WORKSPACE_NAME, 'application/json');
-  }
+const readBackup = async (token, fileId) => {
   if (!fileId) return null;
-  let res;
   try {
-    res = await driveFetch(`/files/${fileId}?alt=media`, token);
+    const parsed = JSON.parse(await (await driveFetch(`/files/${fileId}?alt=media`, token)).text());
+    const data = unwrapWorkspace(parsed);
+    return data ? { data, pageImages: parsed?.pageImages } : null;
   } catch (e) {
-    if (isDriveNotFound(e)) {
-      await prefRemove(PREFS.WORKSPACE_FILE_ID);
-      return null;
-    }
+    if (e instanceof SyntaxError || isDriveNotFound(e)) return null;
     throw e;
   }
-  const text = await res.text();
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
+};
+
+/** La sauvegarde la plus récente : espace privé, ou dossier visible (tablette pas encore à jour). */
+const downloadWorkspaceFromDrive = async (token, folderId) => {
+  const places = [...((await canHide(token)) ? [HIDDEN] : []), folderId];
+  let best = null;
+  for (const place of places) {
+    const found = await readBackup(token, await findFileInFolder(token, place, WORKSPACE_NAME, 'application/json'));
+    if (found && (!best || (found.data.savedAt || 0) > (best.data.savedAt || 0))) best = found;
   }
-  const data = unwrapWorkspace(parsed);
-  if (!data) return null;
+  if (!best) return null;
   // Images de pages de la sauvegarde : réécrites avant d'utiliser les cahiers.
-  if (parsed?.pageImages) {
-    await importPageImages(parsed.pageImages).catch((e) => console.warn('Images de pages non restaurées', e));
-  }
-  await prefSet(PREFS.WORKSPACE_FILE_ID, fileId);
-  return data;
+  if (best.pageImages) await importPageImages(best.pageImages).catch((e) => console.warn('Images de pages non restaurées', e));
+  return best.data;
 };
 
 /** Sync Drive complete : PDF par cahier + JSON du workspace. */

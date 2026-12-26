@@ -5,10 +5,12 @@ import "@/index.css";
 import App from "@/App";
 import { initTelemetry } from "@/lib/telemetry";
 import { installPenTap } from "@/lib/penTap";
+import { watchScrollRows } from './lib/scrollHint';
 import { guardPointerCapture } from "@/lib/pointer";
 import { installFreshVersion } from "@/lib/freshVersion";
 
 guardPointerCapture();
+watchScrollRows();
 
 const isNative =
   typeof window !== "undefined" &&

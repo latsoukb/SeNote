@@ -23,7 +23,7 @@ const localEntries = (workspace) => {
   };
 };
 
-export const createAccountSync = ({ repo, workspace, store, legacy, newId, emit = () => {}, now = Date.now }) => {
+export const createAccountSync = ({ repo, workspace, store, legacy, mirror, newId, emit = () => {}, now = Date.now }) => {
   let legacyDone = !legacy;
   let account = '';
 
@@ -160,6 +160,17 @@ export const createAccountSync = ({ repo, workspace, store, legacy, newId, emit 
     await repo.collectGarbage(referenced);
   };
 
+  /** Range le Drive : données techniques hors de vue, puis dossiers et PDF comme dans l'application. */
+  const tidy = async () => {
+    const hidden = await repo.canHide();
+    if (hidden) await repo.hide();
+    else emit({ type: 'needsScope' });
+    if (!mirror) return;
+    const w = workspace.read();
+    const result = await mirror({ folders: w.folders || [], notebooks: w.notebooks || [], trash: w.trash?.notebooks || [] });
+    if (result.pending) emit({ type: 'mirrorPending' });
+  };
+
   let running = null;
   let again = false;
   let cleaned = false;
@@ -182,6 +193,11 @@ export const createAccountSync = ({ repo, workspace, store, legacy, newId, emit 
       }
     } catch (e) {
       console.warn('Migration ou ménage reporté', e);
+    }
+    try {
+      if (engine.status() === 'idle') await tidy();
+    } catch (e) {
+      console.warn('Rangement du Drive reporté', e);
     }
   };
 

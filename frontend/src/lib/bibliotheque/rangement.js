@@ -35,7 +35,9 @@ export const ranksOf = (doc) => (doc.niveau !== 'universite' && RANKS_OF_CLASS[d
 
 /** Rang proposé à l'ouverture, d'après la classe choisie pour SeNia. */
 export const rankForClass = (level) =>
-  ({ '6e': 'college', '5e': 'college', '4e': 'college', '3e': 'bfem', '2nde': 'lycee', '1re': 'lycee', tle: 'bac' })[level] || 'bac';
+  /^(l[123]|m[12]|doctorat)$/.test(level)
+    ? 'universite'
+    : { ci: 'elementaire', cp: 'elementaire', ce1: 'elementaire', ce2: 'elementaire', cm1: 'elementaire', cm2: 'cfee', '6e': 'college', '5e': 'college', '4e': 'college', '3e': 'bfem', '2nde': 'lycee', '1re': 'lycee', tle: 'bac' }[level] || 'bac';
 
 export const fold = (s) =>
   String(s || '')

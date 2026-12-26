@@ -19,6 +19,16 @@
 .thin-scroll::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.3); border-radius: 4px; }
 .thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,0.5); }
 
+/* Rangées qui défilent à l'horizontale : la barre ne se voit que pendant le défilement (lib/scrollHint). */
+.scroll-row::-webkit-scrollbar { width: 4px; height: 4px; }
+.scroll-row::-webkit-scrollbar-track { background: transparent; }
+.scroll-row::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+.scroll-row[data-scrolling]::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); }
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-row { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .scroll-row[data-scrolling] { scrollbar-color: rgba(100, 116, 139, 0.5) transparent; }
+}
+
 /* Page paper textures */
 
 /* Papier Seyès : marge rouge + 3 lignes par interligne (violette forte en bas) */

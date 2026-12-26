@@ -176,7 +176,9 @@ const DISTRESS_REPLY =
  */
 export const demoReply = ({ history, text, hasPage, level, quotaExceeded }) => {
   const t = norm(text);
-  const cycle = levelInfo(level?.level)?.cycle || 'college';
+  // Les textes d'exemple existent pour deux tons : simple (primaire, collège) et soutenu (les autres).
+  const known = levelInfo(level?.level)?.cycle || 'college';
+  const cycle = known === 'primaire' || known === 'college' ? 'college' : 'lycee';
   const seed = history.length;
 
   if (quotaExceeded) {

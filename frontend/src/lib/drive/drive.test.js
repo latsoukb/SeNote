@@ -18,13 +18,14 @@ const two = async () => {
   return { drive, a, b };
 };
 
-test('premier passage : dossier SeNote visible, rien de renvoyé quand rien ne change', async () => {
+test('premier passage : données hors de vue, rien de renvoyé quand rien ne change', async () => {
   const drive = createFakeDrive();
   const a = createDriveDevice(drive, 'A');
   a.add(nb('n1', 'Maths', 100));
   a.ws.folders = [{ id: 'd1', name: 'Terminale', color: '#f00' }];
   await a.sync();
-  expect([...drive.files.values()].map((f) => f.name)).toEqual(expect.arrayContaining(['SeNote', 'Cahiers', 'Maths (n1).json']));
+  expect(drive.tree()).toEqual(['SeNote', 'SeNote/Terminale', 'SeNote/Maths.pdf'].sort());
+  expect(drive.of('nb').map((f) => f.space)).toEqual(['appDataFolder']);
   expect(a.status().status).toBe('idle');
   expect(a.account.pending()).toBe(0);
   const before = drive.files.size;

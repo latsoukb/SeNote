@@ -3,7 +3,7 @@ import { useReducedMotion } from 'framer-motion';
 import { ArrowUp, AudioLines, FileImage, FileText, GraduationCap, MoreHorizontal, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSenia } from '../../context/SeniaContext';
-import { LEVELS, SERIES, levelInfo } from '../../lib/senia/storage';
+import { CYCLES, LEVELS, SERIES, levelInfo } from '../../lib/senia/storage';
 import { SENIA_MODE } from '../../lib/senia';
 import { isPublicEdition } from '../../lib/edition';
 import { useEntitlement } from '../../context/EntitlementContext';
@@ -76,8 +76,9 @@ const Thinking = () => (
   </div>
 );
 
-/** Choix du niveau (et de la série au lycée), demandé une seule fois (décision 2). */
+/** Choix du niveau : le cycle, puis la classe (et la série au lycée). */
 export const LevelPicker = ({ value, onChange, compact = false }) => {
+  const [cycle, setCycle] = useState(levelInfo(value?.level)?.cycle || null);
   const [levelId, setLevelId] = useState(value?.level || null);
   const [series, setSeries] = useState(value?.series || null);
   const lycee = levelInfo(levelId)?.cycle === 'lycee';
@@ -86,6 +87,13 @@ export const LevelPicker = ({ value, onChange, compact = false }) => {
   useEffect(() => {
     if (compact && complete) onChange({ level: levelId, series: lycee ? series : null });
   }, [compact, complete, levelId, series, lycee]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickCycle = (id) => {
+    setCycle(id);
+    // « Autre » n'a pas de classe : il est choisi d'un seul geste.
+    setLevelId(id === 'autre' ? 'autre' : levelInfo(levelId)?.cycle === id ? levelId : null);
+    if (id !== 'lycee') setSeries(null);
+  };
 
   const chip = (selected) =>
     cn(
@@ -96,22 +104,24 @@ export const LevelPicker = ({ value, onChange, compact = false }) => {
   return (
     <div className="space-y-4">
       <div role="radiogroup" aria-label="Niveau" className="flex flex-wrap gap-2">
-        {LEVELS.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            role="radio"
-            aria-checked={levelId === l.id}
-            onClick={() => {
-              setLevelId(l.id);
-              if (l.cycle !== 'lycee') setSeries(null);
-            }}
-            className={chip(levelId === l.id)}
-          >
-            {l.label}
+        {CYCLES.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={cycle === c.id} onClick={() => pickCycle(c.id)} className={chip(cycle === c.id)}>
+            {c.label}
           </button>
         ))}
       </div>
+      {cycle && cycle !== 'autre' ? (
+        <div>
+          <p className="mb-2 type-footnote text-ui-label-2">Ta classe</p>
+          <div role="radiogroup" aria-label="Classe" className="flex flex-wrap gap-2">
+            {LEVELS.filter((l) => l.cycle === cycle).map((l) => (
+              <button key={l.id} type="button" role="radio" aria-checked={levelId === l.id} onClick={() => setLevelId(l.id)} className={chip(levelId === l.id)}>
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {lycee ? (
         <div>
           <p className="mb-2 type-footnote text-ui-label-2">Ta série</p>
@@ -306,7 +316,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
           <div className="min-w-0 flex-1 px-2">
             <p className="type-headline leading-tight"><SeniaName /></p>
             <p className="truncate type-caption text-ui-label-2">
-              {publicEdition ? 'Ton assistant d’étude' : 'Ton répétiteur'}{level ? ` · ${levelLabel(level)}` : ''}
+              Ton répétiteur{level ? ` · ${levelLabel(level)}` : ''}
             </p>
           </div>
           <Menu>
@@ -353,9 +363,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               <div className="px-2 py-6 text-center">
                 <p className="type-headline">Sur quoi travailles-tu ?</p>
                 <p className="mx-auto mt-1 max-w-xs type-callout text-ui-label-2">
-                  {publicEdition
-                    ? 'Pose ta question, demande un résumé ou une explication, ou joins ta page : SeNia t’aide sur toutes tes matières.'
-                    : 'Écris ta question ou joins ta page. SeNia ne te donnera pas la réponse : il t’aide à la trouver toi-même.'}
+                  Écris ta question ou joins ta page. SeNia ne donne pas la solution : il explique, donne des indices et vérifie ta réponse.
                 </p>
               </div>
             ) : null}

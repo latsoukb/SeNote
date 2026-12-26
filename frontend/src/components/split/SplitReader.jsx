@@ -240,7 +240,7 @@ const SplitReader = ({ headerProps }) => {
       </header>
 
       {video ? null : (
-      <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ui-separator/60 px-1 thin-scroll">
+      <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ui-separator/60 px-1 scroll-row">
         <ReaderButton icon={ChevronLeft} label="Page précédente" disabled={page <= 0} onClick={() => setPage(page - 1)} />
         <span className="min-w-[3.25rem] text-center type-caption tabular-nums" aria-live="polite" data-split-page-indicator>
           {page + 1} / {total}

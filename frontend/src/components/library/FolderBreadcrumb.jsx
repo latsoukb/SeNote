@@ -13,7 +13,7 @@ const FolderBreadcrumb = ({ chain, onNavigate }) => {
 
   return (
     <nav aria-label="Fil d’Ariane" className="-ml-1 mb-3 flex min-w-0 items-center type-footnote">
-      <ol className="flex min-w-0 items-center overflow-x-auto whitespace-nowrap">
+      <ol className="flex min-w-0 items-center scroll-row overflow-x-auto whitespace-nowrap">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (

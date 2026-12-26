@@ -6,7 +6,9 @@ import { SyncError } from '../sync/engine';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
-const FIELDS = 'id,name,size,createdTime,appProperties';
+const FIELDS = 'id,name,size,createdTime,appProperties,parents,mimeType';
+/** Espace privé de l'application : rien n'y apparaît dans le Drive de l'utilisateur. */
+export const HIDDEN = 'appDataFolder';
 export const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 /**
@@ -52,13 +54,13 @@ export const createDriveClient = ({ getToken, fetchImpl = webFetch }) => {
 
   return {
     /** Tous les fichiers (hors corbeille Drive) portant la propriété `key` = `value`. */
-    async list(props) {
+    async list(props, space = 'drive') {
       const clauses = Object.entries(props).map(([k, v]) => `appProperties has { key='${k}' and value='${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' }`);
       const q = [...clauses, 'trashed=false'].join(' and ');
       const out = [];
       let pageToken = '';
       do {
-        const params = new URLSearchParams({ q, spaces: 'drive', pageSize: '1000', fields: `nextPageToken,files(${FIELDS})` });
+        const params = new URLSearchParams({ q, spaces: space, pageSize: '1000', fields: `nextPageToken,files(${FIELDS})` });
         if (pageToken) params.set('pageToken', pageToken);
         const data = await json(`${API}/files?${params}`);
         out.push(...(data.files || []));
@@ -90,6 +92,37 @@ export const createDriveClient = ({ getToken, fetchImpl = webFetch }) => {
       const location = start.headers.get('location');
       if (!location) throw new SyncError('server', 'upload sans adresse');
       return body(await send(location, { method: 'PUT', headers: { 'Content-Type': type }, body: blob }), 'json');
+    },
+
+    /** Renomme, déplace ou met à la Corbeille de Drive. */
+    patch(id, metadata, { addParents, removeParents } = {}) {
+      const params = new URLSearchParams({ fields: FIELDS });
+      if (addParents) params.set('addParents', addParents);
+      if (removeParents) params.set('removeParents', removeParents);
+      return json(`${API}/files/${id}?${params}`, jsonInit('PATCH', metadata));
+    },
+
+    /** Remplace le contenu d'un fichier existant. */
+    async updateBlob(id, blob) {
+      const type = blob.type || 'application/octet-stream';
+      const start = await send(`${UPLOAD}/files/${id}?uploadType=resumable&fields=${FIELDS}`, {
+        method: 'PATCH',
+        headers: { 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(blob.size) },
+      });
+      const location = start.headers.get('location');
+      if (!location) throw new SyncError('server', 'upload sans adresse');
+      await send(location, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
+    },
+
+    /** L'autorisation donne-t-elle accès à l'espace privé ? (les anciennes connexions : non) */
+    async canHide() {
+      try {
+        await json(`${API}/files?${new URLSearchParams({ spaces: HIDDEN, pageSize: '1', fields: 'files(id)' })}`);
+        return true;
+      } catch (e) {
+        if (e.kind === 'auth' && /scope|insufficient|appdata/i.test(e.message)) return false;
+        throw e;
+      }
     },
 
     readJson: async (id) => json(`${API}/files/${id}?alt=media`),

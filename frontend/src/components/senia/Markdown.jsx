@@ -64,7 +64,7 @@ const components = {
   img: () => null,
   pre: (p) => (
     <pre
-      className="my-2 overflow-x-auto rounded-xl bg-ui-fill/15 px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed [&_code]:bg-transparent [&_code]:p-0"
+      className="scroll-row my-2 overflow-x-auto rounded-xl bg-ui-fill/15 px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed [&_code]:bg-transparent [&_code]:p-0"
       {...strip(p)}
     />
   ),
@@ -75,7 +75,7 @@ const components = {
   ),
   table: (p) => (
     <div
-      className="my-2 overflow-x-auto rounded-xl shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]"
+      className="scroll-row my-2 overflow-x-auto rounded-xl shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]"
       tabIndex={0}
       role="region"
       aria-label="Tableau"

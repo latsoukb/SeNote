@@ -20,7 +20,16 @@ const MAX_STORED_DOC_MESSAGES = 6;
 /** Quota de démonstration ; plus tard, le serveur fait foi (décision 4). */
 export const DAILY_QUOTA = 30;
 
+export const CYCLES = [
+  { id: 'primaire', label: 'Primaire' },
+  { id: 'college', label: 'Collège' },
+  { id: 'lycee', label: 'Lycée' },
+  { id: 'universite', label: 'Université' },
+  { id: 'autre', label: 'Autre' },
+];
+
 export const LEVELS = [
+  ...['ci', 'cp', 'ce1', 'ce2', 'cm1', 'cm2'].map((id) => ({ id, label: id.toUpperCase(), cycle: 'primaire' })),
   { id: '6e', label: '6ᵉ', cycle: 'college' },
   { id: '5e', label: '5ᵉ', cycle: 'college' },
   { id: '4e', label: '4ᵉ', cycle: 'college' },
@@ -28,6 +37,10 @@ export const LEVELS = [
   { id: '2nde', label: '2nde', cycle: 'lycee' },
   { id: '1re', label: '1re', cycle: 'lycee' },
   { id: 'tle', label: 'Terminale', cycle: 'lycee' },
+  ...[1, 2, 3].map((n) => ({ id: `l${n}`, label: `Licence ${n}`, cycle: 'universite' })),
+  ...[1, 2].map((n) => ({ id: `m${n}`, label: `Master ${n}`, cycle: 'universite' })),
+  { id: 'doctorat', label: 'Doctorat', cycle: 'universite' },
+  { id: 'autre', label: 'Autre', cycle: 'autre' },
 ];
 
 export const SERIES = ['L', 'S1', 'S2', 'S3', 'Autre'];

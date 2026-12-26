@@ -37,7 +37,7 @@ const OpenNotebookTabBar = ({ activeId = null, alwaysShow = false }) => {
     <div
       role="tablist"
       aria-label="Cahiers ouverts"
-      className="material-bar relative z-40 flex h-11 shrink-0 items-center gap-1 overflow-x-auto px-1.5 shadow-[0_0.5px_0_hsl(var(--ui-separator))] thin-scroll"
+      className="material-bar relative z-40 flex h-11 shrink-0 items-center gap-1 overflow-x-auto px-1.5 shadow-[0_0.5px_0_hsl(var(--ui-separator))] scroll-row"
     >
       <button
         type="button"

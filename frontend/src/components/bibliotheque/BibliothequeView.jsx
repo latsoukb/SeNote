@@ -136,7 +136,7 @@ const PositionPicker = ({ doc, pages, where, onWhere, afterPageId, onAfterPage, 
       </div>
 
       {where === 'after' ? (
-        <div role="radiogroup" aria-label="Page précédente" className="thin-scroll mb-3 flex gap-2 overflow-x-auto pb-1">
+        <div role="radiogroup" aria-label="Page précédente" className="scroll-row mb-3 flex gap-2 overflow-x-auto pb-1">
           {pages.map((p, i) => (
             <button
               key={p.id}
@@ -701,7 +701,7 @@ const BibliothequeView = () => {
         />
       </label>
 
-      <div role="radiogroup" aria-label="Niveau" className="thin-scroll -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1">
+      <div role="radiogroup" aria-label="Niveau" className="scroll-row -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1">
         {[{ id: 'all', label: 'Tous' }, ...RANGS.filter((r) => counts[r.id])].map((r) => (
           <button key={r.id} type="button" role="radio" aria-checked={rang === r.id} onClick={() => pick(r.id)} className={chipClass(rang === r.id)}>
             {r.label}

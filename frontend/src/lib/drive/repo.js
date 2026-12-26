@@ -9,6 +9,7 @@
  * (la précédente est gardée en secours).
  */
 import { SyncError } from '../sync/engine';
+import { HIDDEN } from './client';
 
 const KINDS = { notebooks: 'nb', folders: 'fd' };
 const ANCESTORS = 10;
@@ -57,7 +58,23 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
   const snapshots = {}; // dernière liste par genre
   let imageFiles = null; // clé -> fichier Drive
 
-  /* ── Dossiers visibles : SeNote / Cahiers, Images ───────────────── */
+  /* ── Où sont rangées les données techniques ─────────────────────── */
+
+  // Dans l'espace privé si l'autorisation le permet ; sinon (ancienne connexion) sous SeNote/.
+  let hidden = null;
+  const canHide = async () => {
+    if (hidden === null) hidden = await client.canHide();
+    return hidden;
+  };
+
+  /** Fichiers techniques : les deux emplacements comptent (un ancien appareil écrit encore en visible). */
+  const listData = async (props) => {
+    const visible = await client.list(props);
+    if (!(await canHide())) return visible;
+    return [...(await client.list(props, HIDDEN)), ...visible];
+  };
+
+  /* ── Dossiers ───────────────────────────────────────────────────── */
 
   const folder = async (role, name, parent) => {
     if (dirs[role]) return dirs[role];
@@ -68,8 +85,9 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     return file.id;
   };
   const rootFolder = () => folder('root', 'SeNote');
-  const notebooksFolder = async () => folder('dirn', 'Cahiers', await rootFolder());
-  const imagesFolder = async () => folder('diri', 'Images', await rootFolder());
+  const notebooksFolder = async () => ((await canHide()) ? HIDDEN : folder('dirn', 'Cahiers', await rootFolder()));
+  const imagesFolder = async () => ((await canHide()) ? HIDDEN : folder('diri', 'Images', await rootFolder()));
+  const dataRoot = async () => ((await canHide()) ? HIDDEN : rootFolder());
 
   /** Écrit dans un dossier SeNote ; s'il a été effacé entre-temps, on le recrée et on recommence. */
   const inFolder = async (getParent, write) => {
@@ -119,8 +137,10 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
 
   /** Toutes les révisions connues d'un genre (ou d'un seul cahier), groupées par identifiant. */
   const revisions = async (sn, id) => {
-    const listed = (await client.list(id ? { sn, sid: id } : { sn })).map(toRev);
-    const seen = new Set(listed.map((r) => r.rid));
+    const byRid = new Map();
+    (await listData(id ? { sn, sid: id } : { sn })).map(toRev).forEach((r) => byRid.has(r.rid) || byRid.set(r.rid, r));
+    const listed = [...byRid.values()];
+    const seen = new Set(byRid.keys());
     for (const [rid, { rev, at }] of written[sn]) {
       if (now() - at > FRESH_MS) written[sn].delete(rid);
       else if (!seen.has(rid) && (!id || rev.sid === id)) listed.push(rev);
@@ -171,9 +191,14 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     }
     const anc = [...new Set([...heads.map((h) => h.rid), ...winner.anc])];
     const rid = newRid();
-    const file = await inFolder(notebooksFolder, async () =>
-      client.copy(winner.fileId, { appProperties: properties(sn, id, { ...winner, rid, anc }) })
-    );
+    const appProperties = properties(sn, id, { ...winner, rid, anc });
+    // Dans l'espace privé, on relit et on réécrit ; une copie garderait l'emplacement d'origine.
+    const file = (await canHide())
+      ? await (async () => {
+          const value = await client.readJson(winner.fileId);
+          return client.createJson({ name: fileName(sn, id, value), parents: [HIDDEN], appProperties }, value);
+        })()
+      : await inFolder(notebooksFolder, async () => client.copy(winner.fileId, { appProperties }));
     const merged = remember(sn, file);
     await prune(sn, [...revs, merged], merged);
     return merged;
@@ -272,8 +297,9 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
   /* ── Images et PDF ───────────────────────────────────────────────── */
 
   const remoteImages = async () => {
-    const files = await client.list({ sn: 'img' });
-    imageFiles = new Map(files.map((f) => [f.appProperties?.sk, f]));
+    const files = await listData({ sn: 'img' });
+    imageFiles = new Map();
+    files.forEach((f) => imageFiles.has(f.appProperties?.sk) || imageFiles.set(f.appProperties?.sk, f));
     return imageFiles;
   };
   const imageFile = async (key) => (imageFiles || (await remoteImages())).get(key);
@@ -307,6 +333,43 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     images,
     about: () => client.about(),
     rootFolderId: () => dirs.root || null,
+    /** Le dossier SeNote visible, créé au besoin. */
+    visibleRoot: rootFolder,
+    canHide,
+
+    /**
+     * Sort du Drive visible tout ce qui est technique : copie dans l'espace privé, contrôle de la
+     * taille, puis seulement effacement de l'original. Les dossiers vidés vont à la Corbeille de Drive.
+     */
+    async hide() {
+      if (!(await canHide())) return 0;
+      let moved = 0;
+      for (const sn of ['nb', 'fd', 'img', 'mg']) {
+        const visible = await client.list({ sn });
+        if (!visible.length) continue;
+        const keyOf = (f) => f.appProperties?.rid || f.appProperties?.sk || `${f.name}:${f.size}`;
+        const there = new Map((await client.list({ sn }, HIDDEN)).map((f) => [keyOf(f), f]));
+        for (const f of visible) {
+          const known = there.get(keyOf(f));
+          if (!known || known.size !== f.size) {
+            const meta = { name: f.name, parents: [HIDDEN], appProperties: f.appProperties };
+            const copy = sn === 'img' ? await client.createBlob(meta, await client.readBlob(f.id)) : await client.createJson(meta, await client.readJson(f.id));
+            if (copy.size !== undefined && f.size !== undefined && Number(copy.size) !== Number(f.size)) {
+              await client.remove(copy.id);
+              continue; // copie douteuse : l'original reste
+            }
+          }
+          await client.remove(f.id);
+          moved += 1;
+        }
+      }
+      for (const role of ['dirn', 'diri']) {
+        for (const dir of await client.list({ sn: role })) await client.patch(dir.id, { trashed: true });
+        delete dirs[role];
+      }
+      if (moved) imageFiles = null;
+      return moved;
+    },
 
     /** Efface de Drive les images qu'aucun cahier ne cite plus (libère de la place après une suppression). */
     async collectGarbage(referenced) {
@@ -341,7 +404,7 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     /* Trace de la migration, partagée entre les appareils : versions de l'ancien serveur déjà sur Drive. */
     async readMigrated() {
       const out = { notebooks: {}, folders: {} };
-      for (const f of await client.list({ sn: 'mg' })) {
+      for (const f of await listData({ sn: 'mg' })) {
         const value = await client.readJson(f.id);
         Object.keys(out).forEach((kind) =>
           Object.entries(value[kind] || {}).forEach(([id, v]) => {
@@ -352,8 +415,8 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
       return out;
     },
     async writeMigrated(value) {
-      const old = await client.list({ sn: 'mg' });
-      await inFolder(rootFolder, (parent) => client.createJson({ name: 'migration.json', parents: [parent], appProperties: { sn: 'mg' } }, value));
+      const old = await listData({ sn: 'mg' });
+      await inFolder(dataRoot, (parent) => client.createJson({ name: 'migration.json', parents: [parent], appProperties: { sn: 'mg' } }, value));
       for (const f of old) await client.remove(f.id).catch(() => {});
     },
   };

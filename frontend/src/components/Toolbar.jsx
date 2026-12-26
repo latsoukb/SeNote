@@ -422,7 +422,7 @@ const Toolbar = ({
   }
 
   return (
-    <div className="flex min-w-0 items-center overflow-x-auto thin-scroll" role="toolbar" aria-label="Outils d'écriture">
+    <div className="flex min-w-0 items-center overflow-x-auto scroll-row" role="toolbar" aria-label="Outils d'écriture">
       <div className="flex shrink-0 items-center gap-0.5">
         {TOOLS.map((t) =>
           t.id === 'pen' ? (
