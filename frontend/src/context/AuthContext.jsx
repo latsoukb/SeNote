@@ -8,6 +8,7 @@ import {
   takeWebAuthCode,
 } from '../lib/supabase';
 import { userMessage } from '../lib/userMessage';
+import { releasePush } from '../lib/push/push';
 
 const AuthContext = createContext({
   enabled: false,
@@ -45,7 +46,10 @@ export const AuthProvider = ({ children }) => {
     let cancelled = false;
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') setUser(null);
+      if (event === 'SIGNED_OUT') {
+        setUser(null);
+        releasePush().catch(() => {}); // cet appareil ne reçoit plus les messages du compte parti
+      }
       else if (session?.user) setUser(session.user);
       // INITIAL_SESSION sans session (jeton périmé, pas de réseau) : on garde l'utilisateur mémorisé.
     });
@@ -117,6 +121,8 @@ export const AuthProvider = ({ children }) => {
   /** Ferme la session de cet appareil seulement : les cahiers locaux restent intacts. */
   const signOut = useCallback(async () => {
     if (!supabase) return;
+    // Avant de fermer la session : le serveur oublie cet appareil. Sans réseau, on n'attend pas.
+    await Promise.race([releasePush().catch(() => {}), new Promise((done) => setTimeout(done, 3000))]);
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } catch {

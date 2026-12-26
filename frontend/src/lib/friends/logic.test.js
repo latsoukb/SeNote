@@ -1,4 +1,4 @@
-import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread } from './logic';
+import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread , applyIncoming } from './logic';
 
 describe('recherche d’ami', () => {
   test('e-mail', () => {
@@ -72,4 +72,20 @@ describe('erreurs et disposition', () => {
     expect(ringPositions(0)).toEqual([]);
   });
   test('plafond d’un dossier', () => expect(MAX_FOLDER_SHARE).toBe(10));
+});
+
+describe('applyIncoming', () => {
+  const at = (s) => `2026-12-26T10:00:0${s}Z`;
+  const list = [
+    { user_id: 'a', last_body: 'x', last_at: at(1), unread: 0 },
+    { user_id: 'b', last_body: 'y', last_at: at(0), unread: 2 },
+  ];
+  it('remonte la discussion et compte le non lu', () => {
+    const out = applyIncoming(list, { sender_id: 'b', body: 'z', created_at: at(5) });
+    expect(out.map((c) => [c.user_id, c.unread, c.last_body])).toEqual([['b', 3, 'z'], ['a', 0, 'x']]);
+  });
+  it('ne compte pas ce qui est lu à l’écran, ni un message déjà connu', () => {
+    expect(applyIncoming(list, { sender_id: 'b', body: 'z', created_at: at(5) }, true)[0].unread).toBe(0);
+    expect(applyIncoming(list, { sender_id: 'a', body: 'x', created_at: at(1) })).toBe(list);
+  });
 });

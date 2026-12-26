@@ -61,6 +61,20 @@ export const mergeMessages = (list = [], incoming = []) => {
   });
 };
 
+/** Un message vient d'arriver : la liste des discussions se met à jour sans attendre le serveur. */
+export const applyIncoming = (conversations = [], msg, read = false) => {
+  const old = conversations.find((c) => c.user_id === msg.sender_id);
+  if (old && Date.parse(old.last_at) >= Date.parse(msg.created_at)) return conversations;
+  const next = {
+    user_id: msg.sender_id,
+    last_body: msg.body,
+    last_at: msg.created_at,
+    last_from_me: false,
+    unread: read ? 0 : (old?.unread || 0) + 1,
+  };
+  return [next, ...conversations.filter((c) => c !== old)];
+};
+
 /** Nombre total de messages non lus. */
 export const totalUnread = (conversations = []) => conversations.reduce((n, c) => n + (c.unread || 0), 0);
 

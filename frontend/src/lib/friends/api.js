@@ -32,6 +32,10 @@ export const unblockUser = (userId) => call('unblock_user', { p_user: userId });
 export const reportUser = (userId, reason) => call('report_user', { p_user: userId, p_reason: reason });
 export const listBlocked = async () => (await call('list_blocked')) || [];
 
+export const savePushSubscription = (endpoint, p256dh, auth) =>
+  call('save_push_subscription', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
+export const removePushSubscription = (endpoint) => call('remove_push_subscription', { p_endpoint: endpoint });
+
 export const listConversations = async () => (await call('list_conversations')) || [];
 /** Offre Premium de mes amis (et la mienne), pour les couronnes : [{ user_id, tier }]. */
 export const listFriendTiers = async () => (await call('friend_tiers')) || [];
@@ -113,7 +117,8 @@ export const subscribeRealtime = (me, handlers) => {
     )
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => handlers.onFriends?.())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'shares', filter: `recipient_id=eq.${me}` }, () => handlers.onShares?.())
-    .subscribe();
+    // 'SUBSCRIBED' à chaque (re)connexion ; tout autre état : le temps réel ne passe pas.
+    .subscribe((status) => handlers.onStatus?.(status === 'SUBSCRIBED'));
   return () => {
     client.removeChannel(channel);
   };

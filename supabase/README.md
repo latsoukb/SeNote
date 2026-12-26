@@ -134,3 +134,13 @@ L'application n'écrit plus dans ces tables : elle les lit pour copier les cahie
 3. Règles de fusion côté serveur : un trait ne peut pas entrer en conflit (ajout ou effacement) ; une modification l'emporte sur une suppression concurrente ; deux modifications simultanées d'un même texte → le serveur garde la première, l'appareil retardataire garde la sienne comme copie décalée (rien n'est perdu).
 4. Realtime : les tables `collab_*` sont ajoutées à la publication `supabase_realtime` (vérifier Database → Replication). La présence (« qui est dans le cahier ») utilise un canal **privé** `collab:<id du cahier>` : vérifier dans Realtime → Settings que « Allow public access » est **désactivé** ; les politiques sur `realtime.messages` du script réservent ces canaux aux membres.
 5. Limites : 8 membres par cahier, 50 cahiers partagés par propriétaire, 60 000 éléments par cahier, 500 éléments et 4 Mo par envoi.
+
+## Notifications des messages (`push.sql`, `functions/push-message`)
+
+Édition publique sur le web seulement. Web Push, gratuit. Après `friends.sql` :
+
+1. Clés VAPID (une seule fois) : secrets `VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`. La clé publique est aussi dans
+   `frontend/src/lib/push/push.js`. Changer de clés oblige chaque appareil à se réabonner.
+2. `supabase functions deploy push-message --no-verify-jwt` (la base l'appelle sans session ; elle ne reçoit qu'un
+   identifiant de message, qui ne donne qu'une notification).
+3. Exécuter `push.sql` (active `pg_net`, gratuit ; l'adresse de la fonction y est écrite).

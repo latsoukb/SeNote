@@ -5,7 +5,8 @@ import { useNotes } from './NotesContext';
 import { useEntitlement } from './EntitlementContext';
 import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/friends/api';
-import { friendlyError, mergeMessages, splitFriends, totalUnread } from '../lib/friends/logic';
+import { applyIncoming, friendlyError, mergeMessages, splitFriends, totalUnread } from '../lib/friends/logic';
+import { syncPush } from '../lib/push/push';
 import ShareSheet from '../components/friends/ShareSheet';
 
 const INERT = {
@@ -22,17 +23,21 @@ const INERT = {
   pendingCount: 0,
   badge: 0,
   threads: {},
+  outbox: {},
   openShare: () => {},
 };
 const FriendsContext = createContext(INERT);
 export const useFriends = () => useContext(FriendsContext);
 
 const REFRESH_MS = 60_000;
+/** Temps réel coupé : on demande les messages à ce rythme, tant que l'app est à l'écran. */
+const FALLBACK_MS = 4_000;
 
 /**
  * Amis, messagerie et partage de cahiers (édition publique, compte connecté).
  * Le temps réel (Supabase Realtime, filtré par la RLS) prévient dès qu'un message ou une demande arrive ;
- * sans lui (hors ligne), tout se remet à jour à l'ouverture, au retour de l'app et chaque minute.
+ * sans lui, les messages sont redemandés toutes les quelques secondes, et tout se remet à jour à l'ouverture,
+ * au retour de l'app, à la reconnexion et chaque minute.
  */
 const PublicFriendsProvider = ({ children }) => {
   const { user } = useAuth();
@@ -47,7 +52,9 @@ const PublicFriendsProvider = ({ children }) => {
   const [threads, setThreads] = useState({});
   const [ready, setReady] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
+  const [outbox, setOutbox] = useState({});
   const activeThread = useRef(null);
+  const sendQueue = useRef({});
   const meRef = useRef(me);
   meRef.current = me;
 
@@ -86,6 +93,7 @@ const PublicFriendsProvider = ({ children }) => {
       await refreshAll();
       if (!dead) setReady(true);
       api.cleanOwnShares().catch(() => {});
+      syncPush().catch(() => {});
     })();
     return () => {
       dead = true;
@@ -95,19 +103,41 @@ const PublicFriendsProvider = ({ children }) => {
   const onIncomingMessage = useCallback(
     (msg) => {
       setThreads((t) => (t[msg.sender_id] ? { ...t, [msg.sender_id]: mergeMessages(t[msg.sender_id], [msg]) } : t));
-      if (activeThread.current === msg.sender_id && document.visibilityState === 'visible') {
-        api.markRead(msg.sender_id).then(refreshConversations).catch(() => {});
-      } else {
-        refreshConversations();
+      const reading = activeThread.current === msg.sender_id && document.visibilityState === 'visible';
+      setConversations((list) => applyIncoming(list, msg, reading));
+      if (reading) api.markRead(msg.sender_id).then(refreshConversations).catch(() => {});
+      else refreshConversations();
+    },
+    [refreshConversations]
+  );
+
+  /** Relit la discussion ouverte : rattrape tout ce que le temps réel a pu manquer. */
+  const syncThread = useCallback(
+    async (friendId) => {
+      try {
+        const list = await api.fetchThread(meRef.current, friendId);
+        setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], list) }));
+        if (list.some((m) => m.sender_id === friendId && !m.read_at)) {
+          await api.markRead(friendId);
+          refreshConversations();
+        }
+      } catch {
+        /* hors ligne : on montre ce qu'on a */
       }
     },
     [refreshConversations]
   );
+  const catchUp = useCallback(() => {
+    if (document.visibilityState !== 'visible') return;
+    refreshConversations();
+    if (activeThread.current) syncThread(activeThread.current);
+  }, [refreshConversations, syncThread]);
 
   // Temps réel + rafraîchissements de secours.
   useEffect(() => {
     if (!me) return undefined;
     let unsub = () => {};
+    let live = false;
     try {
       unsub = api.subscribeRealtime(me, {
         onMessage: onIncomingMessage,
@@ -116,21 +146,31 @@ const PublicFriendsProvider = ({ children }) => {
           refreshConversations();
         },
         onShares: refreshInbox,
+        onStatus: (ok) => {
+          live = ok;
+          if (ok) catchUp(); // messages arrivés pendant la coupure
+        },
       });
     } catch {
       /* sans temps réel : les rafraîchissements ci-dessous suffisent */
     }
-    const onVisible = () => document.visibilityState === 'visible' && refreshAll();
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', refreshAll);
+    const resume = () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshAll();
+      if (activeThread.current) syncThread(activeThread.current);
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
     const tick = setInterval(() => document.visibilityState === 'visible' && refreshAll(), REFRESH_MS);
+    const fallback = setInterval(() => !live && navigator.onLine && catchUp(), FALLBACK_MS);
     return () => {
       unsub();
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', refreshAll);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
       clearInterval(tick);
+      clearInterval(fallback);
     };
-  }, [me, onIncomingMessage, refreshAll, refreshFriends, refreshConversations, refreshInbox]);
+  }, [me, onIncomingMessage, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread]);
 
   /* ── Amis ── */
   const request = useCallback(
@@ -173,29 +213,37 @@ const PublicFriendsProvider = ({ children }) => {
 
   /* ── Messages ── */
   const openThread = useCallback(
-    async (friendId) => {
+    (friendId) => {
       activeThread.current = friendId;
-      if (!friendId) return;
-      try {
-        const list = await api.fetchThread(meRef.current, friendId);
-        setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], list) }));
-        await api.markRead(friendId);
-        refreshConversations();
-      } catch {
-        /* hors ligne : on montre ce qu'on a */
-      }
+      if (friendId) syncThread(friendId);
     },
-    [refreshConversations]
+    [syncThread]
   );
   const closeThread = useCallback(() => {
     activeThread.current = null;
   }, []);
+  // Le message s'affiche tout de suite (« envoi… ») ; les envois à un même ami partent dans l'ordre.
   const send = useCallback(
     async (friendId, body) => {
-      const msg = await api.sendMessage(friendId, body);
-      setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], [msg]) }));
-      refreshConversations();
-      return msg;
+      const draft = {
+        id: `envoi-${Date.now()}-${Math.random()}`,
+        sender_id: meRef.current,
+        recipient_id: friendId,
+        body,
+        created_at: new Date().toISOString(),
+        pending: true,
+      };
+      setOutbox((o) => ({ ...o, [friendId]: [...(o[friendId] || []), draft] }));
+      const run = (sendQueue.current[friendId] || Promise.resolve()).then(() => api.sendMessage(friendId, body));
+      sendQueue.current[friendId] = run.catch(() => {});
+      try {
+        const msg = await run;
+        setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], [msg]) }));
+        refreshConversations();
+        return msg;
+      } finally {
+        setOutbox((o) => ({ ...o, [friendId]: (o[friendId] || []).filter((m) => m !== draft) }));
+      }
     },
     [refreshConversations]
   );
@@ -278,6 +326,7 @@ const PublicFriendsProvider = ({ children }) => {
       tiers,
       inbox,
       threads,
+      outbox,
       unreadMessages,
       pendingCount,
       badge: unreadMessages + pendingCount,
@@ -297,7 +346,7 @@ const PublicFriendsProvider = ({ children }) => {
       setPhotoVisible,
       newCode,
     }),
-    [ready, myProfile, friends, incoming, outgoing, people, conversations, tiers, inbox, threads, unreadMessages, pendingCount,
+    [ready, myProfile, friends, incoming, outgoing, people, conversations, tiers, inbox, threads, outbox, unreadMessages, pendingCount,
       refreshAll, request, respond, remove, block, openThread, closeThread, send, openShare, sendTo, acceptShare,
       declineShare, setPhotoVisible, newCode]
   );

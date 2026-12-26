@@ -35,6 +35,7 @@ import PlanningReminders from './components/planning/PlanningReminders';
 import PomodoroRunner from './components/pomodoro/PomodoroRunner';
 import { FriendsProvider } from './context/FriendsContext';
 import { CollabProvider } from './context/CollabContext';
+import NotificationOpener from './components/friends/NotificationOpener';
 
 
 function App() {
@@ -55,6 +56,7 @@ function App() {
       {!native && isSchoolEdition() && <StudentNotifications />}
       {isPublicEdition() && native && <AdController />}
       <ExamGuard />
+      {isPublicEdition() && !native && <NotificationOpener />}
       {isPublicEdition() && <PlanningReminders />}
       <PomodoroRunner />
       <Routes>

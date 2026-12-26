@@ -15,11 +15,10 @@ const GAP_MS = 10 * 60 * 1000;
 /** Fil de discussion avec un ami : texte seulement. */
 const ChatThread = ({ person, onBack, showBack }) => {
   const { user } = useAuth();
-  const { threads, tiers, openThread, closeThread, send } = useFriends();
+  const { threads, outbox, tiers, openThread, closeThread, send } = useFriends();
   const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
   const scroller = useRef(null);
-  const messages = threads[person.user_id] || [];
+  const messages = [...(threads[person.user_id] || []), ...(outbox?.[person.user_id] || [])];
 
   useEffect(() => {
     openThread(person.user_id);
@@ -31,24 +30,19 @@ const ChatThread = ({ person, onBack, showBack }) => {
     const el = scroller.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
-    if (nearBottom || messages.length <= 1) el.scrollTop = el.scrollHeight;
+    if (nearBottom || messages.length <= 1 || messages[messages.length - 1]?.pending) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
   const submit = async (e) => {
     e?.preventDefault();
     const body = text.trim();
-    if (!body || sending) return;
-    setSending(true);
+    if (!body) return;
+    setText('');
     try {
       await send(person.user_id, body);
-      setText('');
-      requestAnimationFrame(() => {
-        if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-      });
     } catch (err) {
+      setText((typed) => (typed ? `${body}\n${typed}` : body)); // rien n'est perdu
       toast.error('Message non envoyé', { description: friendlyError(err) });
-    } finally {
-      setSending(false);
     }
   };
 
@@ -82,11 +76,13 @@ const ChatThread = ({ person, onBack, showBack }) => {
               <div className={cn('flex', mine ? 'justify-end' : 'justify-start')}>
                 <p
                   className={cn(
+                    m.pending && 'opacity-60',
                     'max-w-[80%] whitespace-pre-wrap break-words rounded-[1.25rem] px-3.5 py-2 type-body',
                     mine ? 'rounded-br-md bg-brand-600 text-white' : 'rounded-bl-md bg-ui-surface text-ui-label shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]'
                   )}
                 >
                   {m.body}
+                  {m.pending ? <span className="sr-only"> (envoi en cours)</span> : null}
                 </p>
               </div>
             </React.Fragment>
@@ -112,7 +108,7 @@ const ChatThread = ({ person, onBack, showBack }) => {
           type="submit"
           icon={ArrowUp}
           label="Envoyer"
-          disabled={!text.trim() || sending}
+          disabled={!text.trim()}
           className="rounded-full bg-brand-600 text-white disabled:opacity-35"
         />
       </form>

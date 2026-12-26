@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { useSearchParams } from 'react-router-dom';
 import { BookOpen, Check, Copy, Inbox, MessageCircle, RefreshCw, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,7 @@ import ChatThread from './ChatThread';
 import FriendAvatar from './FriendAvatar';
 import CrownBadge from '../CrownBadge';
 import FriendMenu from './FriendActions';
+import { NotifyCard, NotifyToggle } from './NotifySettings';
 
 const Row = ({ onClick, children, label }) => (
   <motion.button
@@ -152,6 +154,7 @@ const Friends = ({ onChat }) => {
   return (
     <>
       <MyCode />
+      <NotifyToggle />
       <ActionButton variant="primary" icon={UserPlus} className="mb-4" onClick={() => setAdding(true)}>
         Ajouter un ami
       </ActionButton>
@@ -328,7 +331,9 @@ const Received = () => {
  * Paysage : liste à gauche, discussion à droite ; portrait : la liste, puis la discussion.
  */
 const FriendsView = ({ initialTab }) => {
-  const { enabled, ready, refreshAll, unreadMessages, incoming, inbox } = useFriends();
+  const { enabled, ready, refreshAll, unreadMessages, incoming, inbox, friends, people } = useFriends();
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('chat');
   const { invites: collabInvites } = useCollab();
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [tab, setTab] = useState(initialTab || (inbox.length + (collabInvites?.length || 0) ? 'received' : 'messages'));
@@ -337,6 +342,19 @@ const FriendsView = ({ initialTab }) => {
   useEffect(() => {
     if (enabled) refreshAll();
   }, [enabled, refreshAll]);
+
+  // Notification touchée : `?chat=<ami>` ouvre sa discussion, une fois la liste des amis arrivée.
+  useEffect(() => {
+    if (!wanted || !ready) return;
+    const person = people.get(wanted);
+    if (person?.status === 'accepted') {
+      setTab('messages');
+      setChat(person);
+    }
+    const next = new URLSearchParams(params);
+    next.delete('chat');
+    setParams(next, { replace: true });
+  }, [wanted, ready, people]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) return null;
   const items = [
@@ -353,6 +371,7 @@ const FriendsView = ({ initialTab }) => {
     <div className="min-w-0">
       <Segments value={tab} onChange={setTab} items={items} />
       {!ready ? <p className="px-2 pb-3 type-footnote text-ui-label-3">Mise à jour…</p> : null}
+      {tab === 'messages' && friends.length > 0 ? <NotifyCard /> : null}
       {tab === 'messages' ? <Conversations onOpen={setChat} goFriends={() => setTab('friends')} /> : null}
       {tab === 'friends' ? <Friends onChat={openChat} /> : null}
       {tab === 'received' ? <Received /> : null}
