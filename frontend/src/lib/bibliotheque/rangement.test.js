@@ -1,4 +1,4 @@
-import { countByRank, optionsFor, settle, ranksOf, filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
+import { countByRank, optionsFor, settle, filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
 import { sanitize } from './catalogue';
 
 const matieres = { maths: 'Mathématiques', 'histoire-geo': 'Histoire-Géographie', lettres: 'Lettres' };
@@ -14,7 +14,7 @@ const ids = (list) => list.map((d) => d.id);
 
 test('chaque niveau ne montre que ses documents', () => {
   const found = Object.fromEntries(RANGS.map((r) => [r.id, ids(filterDocs(docs, matieres, { rang: r.id }))]));
-  expect(found).toEqual({ elementaire: [], cfee: [], college: ['e'], bfem: [], lycee: [], bac: ['a', 'b', 'c'], universite: ['d'] });
+  expect(found).toEqual({ elementaire: [], cfee: [], college: [], bfem: ['e'], lycee: [], bac: ['a', 'b', 'c'], universite: ['d'] });
 });
 
 test('chaque matière se filtre', () => {
@@ -77,9 +77,12 @@ const classes = [
   doc('u', { niveau: 'lycee', classe: '1re', serie: 'S2' }),
 ];
 
-test('une classe apparaît dans tous ses niveaux', () => {
-  expect(classes.map(ranksOf)).toEqual([['elementaire'], ['elementaire', 'cfee'], ['college', 'bfem'], ['lycee', 'bac'], ['lycee']]);
-  expect(countByRank(classes)).toEqual({ all: 5, elementaire: 2, cfee: 1, college: 1, bfem: 1, lycee: 2, bac: 1 });
+test('chaque document compte une seule fois : la somme des niveaux égale « Tous »', () => {
+  expect(classes.map(rankOf)).toEqual(['elementaire', 'cfee', 'bfem', 'bac', 'lycee']);
+  const { all, ...byLevel } = countByRank(classes);
+  expect(Object.values(byLevel).reduce((x, y) => x + y, 0)).toBe(all);
+  // Une ancienne étiquette « lycée » sur une Terminale ne la compte pas ailleurs qu'au Bac.
+  expect(rankOf(doc('z', { niveau: 'lycee', classe: 'tle' }))).toBe('bac');
 });
 
 test('aucun choix proposé ne mène à une liste vide, et une recherche contradictoire lâche les filtres', () => {

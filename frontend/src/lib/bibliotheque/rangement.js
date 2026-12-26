@@ -13,32 +13,30 @@ export const rangLabel = (id) => RANGS.find((r) => r.id === id)?.label || id;
 export const GENRES = { sujet: 'Sujet', corrige: 'Corrigé', cours: 'Cours', fascicule: 'Fascicule', exercices: 'Exercices', article: 'Article de revue', these: 'Thèse ou mémoire' };
 export const genreLabel = (id) => GENRES[id] || 'Document';
 
-/** Le rang d'un document : annoncé par le catalogue, sinon déduit de ses classes. */
+/**
+ * Le rang d'un document, un seul : la classe décide, et les années d'examen ont le leur (CM2 : CFEE,
+ * 3e : BFEM, Terminale : Bac). La somme des niveaux est ainsi toujours égale à « Tous ».
+ */
+const RANK_OF_CLASS = {
+  ci: 'elementaire', cp: 'elementaire', ce1: 'elementaire', ce2: 'elementaire', cm1: 'elementaire', cm2: 'cfee',
+  '6e': 'college', '5e': 'college', '4e': 'college', '3e': 'bfem',
+  '2nde': 'lycee', '1re': 'lycee', tle: 'bac',
+};
+
 export const rankOf = (doc) => {
-  if (RANGS.some((r) => r.id === doc.niveau)) return doc.niveau;
+  if (doc.niveau === 'universite') return 'universite';
   const n = doc.niveaux || [];
-  if (n.includes('tle')) return 'bac';
-  if (n.some((x) => x === '2nde' || x === '1re')) return 'lycee';
-  return 'college';
+  const classe = doc.classe || (n.includes('tle') ? 'tle' : n.find((x) => RANK_OF_CLASS[x]));
+  if (RANK_OF_CLASS[classe]) return RANK_OF_CLASS[classe];
+  return RANGS.some((r) => r.id === doc.niveau) ? doc.niveau : 'college';
 };
 
 export const CLASSES = ['ci', 'cp', 'ce1', 'ce2', 'cm1', 'cm2', '6e', '5e', '4e', '3e', '2nde', '1re', 'tle'];
 export const classeLabel = (id) => (id === 'tle' ? 'Terminale' : /^\d/.test(id) ? id : id.toUpperCase());
 
-/** Les niveaux qu'une classe fait apparaître : une 3e est au Collège et au BFEM, une Terminale au Lycée et au Bac. */
-const RANKS_OF_CLASS = {
-  ci: ['elementaire'], cp: ['elementaire'], ce1: ['elementaire'], ce2: ['elementaire'], cm1: ['elementaire'], cm2: ['elementaire', 'cfee'],
-  '6e': ['college'], '5e': ['college'], '4e': ['college'], '3e': ['college', 'bfem'],
-  '2nde': ['lycee'], '1re': ['lycee'], tle: ['lycee', 'bac'],
-};
-export const ranksOf = (doc) => (doc.niveau !== 'universite' && RANKS_OF_CLASS[doc.classe]) || [rankOf(doc)];
-
 /** Rang proposé à l'ouverture, d'après la classe choisie pour SeNia. */
 export const rankForClass = (level) =>
-  /^(l[123]|m[12]|doctorat)$/.test(level)
-    ? 'universite'
-    : { ci: 'elementaire', cp: 'elementaire', ce1: 'elementaire', ce2: 'elementaire', cm1: 'elementaire', cm2: 'cfee', '6e': 'college', '5e': 'college', '4e': 'college', '3e': 'bfem', '2nde': 'lycee', '1re': 'lycee', tle: 'bac' }[level] || 'bac';
-
+  /^(l[123]|m[12]|doctorat)$/.test(level) ? 'universite' : RANK_OF_CLASS[level] || 'bac';
 export const fold = (s) =>
   String(s || '')
     .normalize('NFD')
@@ -80,7 +78,10 @@ const ORDER = {
 /** Nombre de documents par niveau, et au total (`all`). */
 export const countByRank = (docs) =>
   docs.reduce(
-    (n, d) => ranksOf(d).reduce((m, r) => ({ ...m, [r]: (m[r] || 0) + 1 }), n),
+    (n, d) => {
+      const r = rankOf(d);
+      return { ...n, [r]: (n[r] || 0) + 1 };
+    },
     { all: docs.length }
   );
 
@@ -90,7 +91,7 @@ export const filterDocs = (docs, matieres, { q = '', rang = 'all', ...filters } 
   const active = Object.entries(filters).filter(([, value]) => value !== 'all');
   return docs.filter(
     (d) =>
-      (rang === 'all' || ranksOf(d).includes(rang)) &&
+      (rang === 'all' || rankOf(d) === rang) &&
       active.every(([key, value]) => VALUES[key](d).includes(value)) &&
       words.every((w) => textOf(d, matieres).includes(` ${w}`))
   );

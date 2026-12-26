@@ -12,7 +12,7 @@ import { useNotes } from '../../context/NotesContext';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { useSenia } from '../../context/SeniaContext';
 import { coverForColor, useCatalogue } from '../../lib/bibliotheque/catalogue';
-import { rankForClass, ranksOf } from '../../lib/bibliotheque/rangement';
+import { rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
 import { getNotebookSections } from '../../lib/notebookSections';
 import { loadAnswerKey, loadExam, originOf, subjectBackgrounds } from '../../lib/exam/prepare';
 import { enterFullscreen } from '../../lib/exam/fullscreen';
@@ -162,7 +162,7 @@ const ExamsView = () => {
   const docs = useMemo(() => {
     const rang = rankForClass(level?.level);
     return (catalogue.data?.documents || [])
-      .filter((d) => d.genre === 'sujet' && ranksOf(d).includes(rang))
+      .filter((d) => d.genre === 'sujet' && rankOf(d) === rang)
       .sort((a, b) => (b.annee || 0) - (a.annee || 0))
       .slice(0, 12);
   }, [catalogue.data, level]);

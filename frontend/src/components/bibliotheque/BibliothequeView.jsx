@@ -719,8 +719,9 @@ const BibliothequeView = () => {
           { key: 'genre', label: 'Type', allLabel: 'Tous les types', text: genreLabel },
           { key: 'serie', label: 'Série', allLabel: 'Toutes les séries', text: (v) => `Série ${v}` },
         ]
-          // La filière n'a de sens qu'à l'université ; un filtre à choix unique n'apporte rien.
+          // La filière n'a de sens qu'à l'université, la série au lycée ; un filtre à choix unique n'apporte rien.
           .filter((m) => m.key !== 'filiere' || rang === 'universite')
+          .filter((m) => m.key !== 'serie' || rang === 'lycee' || rang === 'bac')
           .filter((m) => filters[m.key] !== 'all' || options[m.key].length > 1)
           .map(({ key, ...m }) => (
             <FilterMenu key={key} {...m} value={filters[key]} options={options[key]} onChange={setFilter(key)} />
