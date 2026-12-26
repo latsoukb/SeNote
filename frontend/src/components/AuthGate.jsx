@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import EntryScreen, { LegalLinks } from './entry/EntryScreen';
 import ActionButton from './ui/action-button';
 import { isPublicEdition } from '../lib/edition';
+import { isKioskApp } from '../lib/platform';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
@@ -57,12 +58,13 @@ const ReturnToApp = () => (
 );
 
 /**
- * Porte de connexion de l'édition publique. En édition école : transparente,
- * aucun écran de connexion.
+ * Porte de connexion des deux éditions. Deux exceptions en édition école : la tablette en mode kiosque
+ * (la connexion Google ouvre le navigateur, qui y est bloqué : compte facultatif, depuis les Réglages)
+ * et une version fabriquée sans configuration Supabase.
  */
 const AuthGate = ({ children }) => {
   const { ready, user } = useAuth();
-  if (!isPublicEdition()) return children;
+  if (!isPublicEdition() && (isKioskApp() || !isSupabaseConfigured)) return children;
   if (isPaymentReturnForApp()) return <ReturnToApp />;
   if (!isSupabaseConfigured) {
     return (

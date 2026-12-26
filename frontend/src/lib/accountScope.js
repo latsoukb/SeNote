@@ -1,12 +1,10 @@
-import { isPublicEdition } from './edition';
-
 /**
- * Séparation des données par compte sur un même appareil (édition publique).
+ * Séparation des données par compte sur un même appareil (les deux éditions).
  *
  * Le premier compte qui se connecte sur l'appareil en devient le « propriétaire » : il garde les
  * clés de stockage historiques (aucune copie, donc aucun risque de perte pour les cahiers déjà
  * présents). Tout autre compte reçoit des clés suffixées par son identifiant et ne voit rien du
- * premier. En édition école, rien ne change : les clés restent celles d'origine.
+ * premier. Sans compte (tablette kiosque non connectée), les clés restent celles d'origine.
  */
 const OWNER_KEY = 'senote-device-owner';
 
@@ -23,7 +21,7 @@ const readOwner = () => {
 /** Définit le compte actif (appelé avant que les données ne soient lues). */
 export const setActiveAccount = (userId) => {
   active = userId || null;
-  if (active && isPublicEdition() && !readOwner()) {
+  if (active && !readOwner()) {
     try {
       localStorage.setItem(OWNER_KEY, active);
     } catch {
@@ -34,9 +32,9 @@ export const setActiveAccount = (userId) => {
 
 export const getActiveAccount = () => active;
 
-/** Suffixe de ce compte : '' pour le propriétaire de l'appareil, l'école, ou sans compte. */
+/** Suffixe de ce compte : '' pour le propriétaire de l'appareil ou sans compte. */
 export const accountSuffix = () => {
-  if (!isPublicEdition() || !active) return '';
+  if (!active) return '';
   const owner = readOwner();
   return !owner || owner === active ? '' : `:${active}`;
 };

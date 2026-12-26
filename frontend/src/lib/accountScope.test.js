@@ -29,10 +29,14 @@ describe('séparation des comptes', () => {
     expect(scope.scopedKey('x')).toBe('x:u2');
   });
 
-  test('édition école : les clés ne changent jamais', () => {
+  test('édition école : sans compte les clés d’origine, avec des comptes la même séparation', () => {
     const scope = load('school');
-    scope.setActiveAccount('u2');
+    scope.setActiveAccount(null);
     expect(scope.scopedKey('senote-data-v3')).toBe('senote-data-v3');
     expect(localStorage.getItem('senote-device-owner')).toBeNull();
+    scope.setActiveAccount('u1');
+    expect(scope.scopedKey('senote-data-v3')).toBe('senote-data-v3');
+    scope.setActiveAccount('u2');
+    expect(scope.scopedKey('senote-data-v3')).toBe('senote-data-v3:u2');
   });
 });

@@ -24,7 +24,7 @@ import { stickerToPngDataUrl } from '../lib/stickers';
 import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
 import HandwritingSheet from '../components/editor/HandwritingSheet';
 import { LassoContext } from '../components/LassoSelection';
-import { SENIA_MODE } from '../lib/senia';
+import { isSeniaLive } from '../lib/senia';
 import { HandwritingError, countLines, renderStrokesImage, textBoxForTranscription, transcribeHandwriting } from '../lib/handwriting';
 import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
@@ -543,7 +543,7 @@ const NotebookEditor = () => {
     runTranscription({ pageId, ids: strokes.map((s) => s.id), strokes, lineCount: countLines(strokes), dataUrl: img.dataUrl, preview: img.dataUrl });
   };
   // Seulement avec le vrai SeNia (l'édition école n'a qu'une démonstration), et jamais en épreuve.
-  const lassoActions = { onTranscribe: SENIA_MODE === 'live' && seniaEnabled ? transcribeSelection : null, focusText };
+  const lassoActions = { onTranscribe: isSeniaLive(authUser) && seniaEnabled ? transcribeSelection : null, focusText };
   async function runTranscription(job) {
     hwAbort.current?.abort();
     const ctl = new AbortController();

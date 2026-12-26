@@ -37,6 +37,9 @@ import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { ACCENT_OPTIONS } from '../lib/accentThemes';
 import { useStudentClass } from '../context/StudentClassContext';
+import { useAccountRole } from '../context/AccountRoleContext';
+import RoleSettings, { classLevelText } from './account/RoleSettings';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { isNativeApp, isTabletView } from '../lib/platform';
@@ -381,14 +384,19 @@ const FaqItem = ({ question, answer }) => {
 
 const LevelSection = () => {
   const { level, setLevel } = useSenia();
+  const klass = useAccountRole().account?.class;
   const seniaEnabled = useSeniaEnabled();
   return (
     <Group
       title="Ton niveau"
-      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SeNia adapte ses explications et ses indices' : ''}.${isSchoolEdition() ? " Si ta classe est inscrite dans JokkoNote, c'est le niveau donné par ton professeur qui compte." : ''}`}
+      footer={`La Bibliothèque s'ouvre sur les documents de ton niveau${seniaEnabled ? ', et SeNia adapte ses explications et ses indices' : ''}.${klass ? ' Ton niveau est fixé par ton enseignant.' : ''}`}
     >
       <div className="p-4">
-        <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />
+        {klass ? (
+          <p className="type-headline">{classLevelText(klass)} · {klass.name}</p>
+        ) : (
+          <LevelPicker key={`${level?.level}-${level?.series}`} value={level} onChange={setLevel} compact />
+        )}
       </div>
     </Group>
   );
@@ -602,10 +610,11 @@ const AiSection = () => (
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
+  { id: 'role', label: 'Mon rôle', icon: UserRound, accountOnly: true, render: () => <RoleSettings /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, schoolOnly: true, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
-  { id: 'ia', label: 'Connecte ton IA', icon: Sparkles, publicOnly: true, render: () => <AiSection /> },
+  { id: 'ia', label: 'Connecte ton IA', icon: Sparkles, aiOnly: true, render: () => <AiSection /> },
   { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
   { id: 'confidentialite', label: 'Confidentialité', icon: ShieldCheck, publicOnly: true, render: () => <PrivacySection /> },
   { id: 'aide', label: 'Aide', icon: LifeBuoy, render: () => <HelpSection /> },
@@ -661,7 +670,11 @@ const SettingsDialog = ({
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
-  const sections = SECTIONS.filter((s) => (!s.nativeOnly || isNativeApp()) && (!s.schoolOnly || isSchoolEdition()) && (!s.publicOnly || !isSchoolEdition()));
+  // Clé personnelle : toujours en édition publique ; à l'école, dès que SeNia y est ouvert à un compte connecté.
+  const signedIn = Boolean(useAuth().user);
+  const seniaOpen = useSeniaEnabled();
+  const ownAi = isPublicEdition() || (signedIn && seniaOpen);
+  const sections = SECTIONS.filter((s) => (!s.nativeOnly || isNativeApp()) && (!s.schoolOnly || isSchoolEdition()) && (!s.publicOnly || !isSchoolEdition()) && (!s.accountOnly || isSupabaseConfigured) && (!s.aiOnly || ownAi));
   const [current, setCurrent] = useState(null);
 
   // À l'ouverture : la rubrique demandée, sinon Apparence en paysage, la liste en portrait.

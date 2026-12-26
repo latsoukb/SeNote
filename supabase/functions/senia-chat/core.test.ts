@@ -19,6 +19,7 @@ const make = (over: Partial<Deps> = {}) => {
     getUserId: (t) => Promise.resolve(t === "good" ? "user-1" : null),
     consume: () => { calls.consume++; return Promise.resolve({ allowed: true, used: 3, limit: 20 }); },
     refund: () => { calls.refund++; return Promise.resolve(); },
+    imposedLevel: () => Promise.resolve(null),
     providers: loadProviders((n) => (n === "GROQ_API_KEY" ? "k" : undefined)),
     callProvider: (_, p) => { calls.groq.push(p); return Promise.resolve(sseStream([delta("Bon"), delta("jour"), "data: [DONE]\n\n"])); },
     ...over,
@@ -191,4 +192,33 @@ test("aucun fournisseur ne reçoit la demande sans la règle « jamais la soluti
       assert.match(payload.messages[0].content, /si la personne insiste/, p.id);
     }
   }
+});
+
+const system = (calls: { groq: Record<string, any>[] }) => calls.groq[0].messages[0].content as string;
+const RULE = /Tu ne donnes jamais la solution/;
+
+test("SeNia par niveau : niveau déclaré par le compte, jamais de solution", async () => {
+  for (const [level, shown] of [["ce1", /CE1\. Phrases très courtes/], ["3e", /3e\. Vocabulaire accessible/], ["tle", /Terminale S2\. Attentes du lycée/], ["l1", /Licence 1\. Niveau universitaire/], [null, null]] as const) {
+    const { deps, calls } = make();
+    await (await handleChat(req({ ...ok, level: level ? { level, series: "S2" } : null }), deps)).text();
+    assert.match(system(calls), RULE);
+    if (shown) assert.match(system(calls), shown);
+    else assert.doesNotMatch(system(calls), /Niveau d'études/);
+  }
+});
+
+test("élève d'une classe : le niveau de l'enseignant remplace celui envoyé par l'appareil", async () => {
+  const { deps, calls } = make({ imposedLevel: (u) => Promise.resolve(u === "user-1" ? { level: "6e", series: null } : null) });
+  await (await handleChat(req({ ...ok, level: { level: "doctorat" } }), deps)).text();
+  assert.match(system(calls), /indiqué par la personne : 6e\./);
+  assert.doesNotMatch(system(calls), /Doctorat/);
+  assert.match(system(calls), RULE);
+});
+
+test("niveau imposé illisible : SeNia répond quand même, avec la règle", async () => {
+  const { deps, calls } = make({ imposedLevel: () => Promise.reject(new Error("panne")) });
+  const res = await handleChat(req(ok), deps);
+  assert.equal(res.status, 200);
+  await res.text();
+  assert.match(system(calls), RULE);
 });

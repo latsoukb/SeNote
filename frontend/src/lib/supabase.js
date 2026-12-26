@@ -1,8 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
-import { isPublicEdition } from './edition';
-
 /**
- * Client Supabase (authentification), édition publique uniquement.
+ * Client Supabase (compte Google), les deux éditions.
  * L'URL et la clé « publishable » sont publiques par conception : aucune clé
  * secrète n'est dans l'app (le secret Google reste dans le tableau de bord Supabase).
  */
@@ -18,7 +16,7 @@ export const NATIVE_AUTH_REDIRECT = 'senote://auth-callback';
 export const isSupabaseConfigured = Boolean(URL && ANON_KEY);
 
 export const supabase =
-  isPublicEdition() && isSupabaseConfigured
+  isSupabaseConfigured
     ? createClient(URL, ANON_KEY, {
         auth: {
           flowType: 'pkce',

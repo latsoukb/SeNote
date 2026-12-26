@@ -3,20 +3,18 @@ import { isPublicEdition } from '../edition';
 import { sendPublic } from './publicProvider';
 
 /**
- * Interface unique de SeNia côté application (spec section 1). Aujourd'hui elle
- * répond avec le module de démonstration ; plus tard, la même fonction appellera
- * `POST /senia/messages` sur le serveur JokkoNote (ticket senia/03), sans que
- * l'interface change.
+ * Interface unique de SeNia côté application (spec section 1). Vrai SeNia (serveur) dès qu'un compte est
+ * connecté, et toujours en édition publique ; démonstration sur une tablette d'école sans compte.
+ * En édition école, l'accès reste réservé au geste IT (voir access.js).
  */
-// Édition école : démonstration cachée derrière le geste IT (inchangée). Édition publique : vrai SeNia.
-export const SENIA_MODE = isPublicEdition() ? 'live' : 'demo';
+export const isSeniaLive = (user) => isPublicEdition() || Boolean(user);
 
 /**
  * Envoie un message de l'élève et renvoie la réponse de SeNia : { text, kind }.
  * `image` (page jointe) n'est utilisée que par le vrai fournisseur.
  */
-export const sendToSenia = async ({ history, text, image, images, documents, level, quotaExceeded, onDelta, signal }) => {
-  if (isPublicEdition()) return sendPublic({ history, text, images: images || (image ? [image] : []), documents: documents || [], level, onDelta, signal });
+export const sendToSenia = async ({ live, history, text, image, images, documents, level, quotaExceeded, onDelta, signal }) => {
+  if (live) return sendPublic({ history, text, images: images || (image ? [image] : []), documents: documents || [], level, onDelta, signal });
   await new Promise((r) => setTimeout(r, demoDelay()));
   return demoReply({ history, text, hasPage: Boolean(image), level, quotaExceeded });
 };

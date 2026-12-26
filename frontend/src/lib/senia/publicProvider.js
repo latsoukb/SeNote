@@ -1,9 +1,11 @@
 import { supabase } from '../supabase';
 import { ByokError, byokChat, loadByok } from './byok';
+import { loadUseOwnAi } from './ownAi';
 
 /**
- * SeNia grand public :
- * - d'abord la fonction Supabase `senia-chat` (fournisseurs gratuits côté serveur), avec quota par jour ;
+ * Vrai SeNia :
+ * - si « Utiliser mon IA » est activé et qu'une clé est connectée : la clé répond, sans passer par nous ;
+ * - sinon, d'abord la fonction Supabase `senia-chat` (fournisseurs gratuits côté serveur), avec quota par jour ;
  * - si elle ne peut pas répondre (tout est saturé, quota atteint, panne) et que l'utilisateur a connecté
  *   sa clé : appel direct à son fournisseur, signalé « via ton IA ». La clé ne passe jamais par nous.
  */
@@ -112,9 +114,22 @@ const callServer = async ({ messages, images, documents, level, onDelta, signal 
   return { text, quota: done ? { used: done.used, limit: done.limit } : null };
 };
 
-/** Renvoie { text, quota, via? } ; `via: 'byok'` quand la réponse vient de la clé personnelle. */
+const askOwnAi = async (byok, { messages, images, documents, level, onDelta, signal }) => {
+  const text = await byokChat({ provider: byok.provider, key: byok.key, messages, images, documents, level, signal });
+  onDelta?.(text);
+  return { text, via: 'byok', provider: byok.provider };
+};
+
+/**
+ * Renvoie { text, quota, via? } ; `via: 'byok'` quand la réponse vient de la clé personnelle,
+ * avec `fallback: true` si c'est en secours (quota atteint, saturation, panne).
+ */
 export const sendPublic = async ({ history, text, images = [], documents = [], level, onDelta, signal }) => {
   const messages = toChatMessages(history, text);
+  const request = { messages, images, documents, level, onDelta, signal };
+  const chosen = loadUseOwnAi() ? await loadByok() : null;
+  // Choix explicite : une clé qui ne répond pas est dite telle quelle, sans rien envoyer à SeNote à la place.
+  if (chosen) return { ...(await askOwnAi(chosen, request)), quota: null };
   try {
     return await callServer({ messages, images, documents, level, onDelta, signal });
   } catch (err) {
@@ -123,13 +138,12 @@ export const sendPublic = async ({ history, text, images = [], documents = [], l
     if (!byok) throw err;
     let reply;
     try {
-      reply = await byokChat({ provider: byok.provider, key: byok.key, messages, images, documents, level, signal });
+      reply = await askOwnAi(byok, request);
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
       throw err; // clé refusée ou épuisée : on garde le message de SeNia, sans détail technique
     }
-    onDelta?.(reply);
-    return { text: reply, quota: err instanceof QuotaError ? { used: err.used, limit: err.limit } : null, via: 'byok', provider: byok.provider };
+    return { ...reply, quota: err instanceof QuotaError ? { used: err.used, limit: err.limit } : null, fallback: true };
   }
 };
 

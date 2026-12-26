@@ -4,7 +4,9 @@ import { ArrowUp, AudioLines, FileImage, FileText, GraduationCap, MoreHorizontal
 import { cn } from '@/lib/utils';
 import { useSenia } from '../../context/SeniaContext';
 import { CYCLES, LEVELS, SERIES, levelInfo } from '../../lib/senia/storage';
-import { SENIA_MODE } from '../../lib/senia';
+import { isSeniaLive } from '../../lib/senia';
+import { useAuth } from '../../context/AuthContext';
+import { useAccountRole } from '../../context/AccountRoleContext';
 import { isPublicEdition } from '../../lib/edition';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { useSettingsLauncher } from '../TabletShell';
@@ -17,6 +19,7 @@ import AttachmentTray from './AttachmentTray';
 import NotebookPagePicker from './NotebookPagePicker';
 import VoiceButton from './VoiceButton';
 import ProviderPill from './ProviderPill';
+import ToggleSwitch from '../ui/toggle-switch';
 import { LIMITS, prepareFile, transcriptAttachment } from '../../lib/senia/attachments';
 import { transcribeAudio } from '../../lib/senia/transcribe';
 import { toast } from 'sonner';
@@ -196,9 +199,15 @@ const QuotaActions = () => {
 
 const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true }) => {
   const publicEdition = isPublicEdition();
+  const live = isSeniaLive(useAuth().user);
+  const student = useAccountRole().account?.role === 'student';
   const {
     current,
     level,
+    levelLocked,
+    ownProvider,
+    useOwnAi,
+    setUseOwnAi,
     setLevel,
     send,
     pending,
@@ -217,6 +226,9 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
   const [editingLevel, setEditingLevel] = useState(false);
   const listRef = useRef(null);
   const messages = current?.messages || [];
+  // Pastille à côté du nom : la clé répond (interrupteur), ou vient de répondre en secours.
+  const last = [...messages].reverse().find((m) => m.role === 'senia');
+  const pill = !live ? null : useOwnAi && ownProvider ? ownProvider : last?.fallback ? last.provider : null;
 
   // Garder le dernier message visible.
   useEffect(() => {
@@ -233,7 +245,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
     setDraft('');
     setPage(null);
     setAttachments([]);
-    await send(publicEdition ? { text, attachments: files } : { text, page: attached });
+    await send(live ? { text, attachments: files } : { text, page: attached });
   };
 
   const room = () => LIMITS.files - attachments.length - pendingFiles.length;
@@ -306,15 +318,15 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
     }
   };
 
-  // Édition publique : assistant libre, le niveau est facultatif et jamais demandé avant d'écrire.
-  const needsLevel = publicEdition ? editingLevel : !level || editingLevel;
+  // Un élève indique son niveau avant d'écrire (sauf s'il est fixé par sa classe) ; pour les autres comptes il est facultatif.
+  const needsLevel = !levelLocked && (editingLevel || (!level && (!live || student)));
 
   return (
     <div className={cn('flex min-h-0 flex-col text-ui-label', className)}>
       {showHeader ? (
         <div className="flex h-14 shrink-0 items-center gap-1 px-2">
           <div className="min-w-0 flex-1 px-2">
-            <p className="type-headline leading-tight"><SeniaName /></p>
+            <p className="type-headline leading-tight"><SeniaName />{pill ? <ProviderPill provider={pill} /> : null}</p>
             <p className="truncate type-caption text-ui-label-2">
               Ton répétiteur{level ? ` · ${levelLabel(level)}` : ''}
             </p>
@@ -327,16 +339,25 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
               <MenuItem icon={Plus} onSelect={newConversation}>
                 Nouvelle conversation
               </MenuItem>
-              <MenuItem icon={GraduationCap} onSelect={() => setEditingLevel(true)}>
-                {publicEdition ? 'Indiquer mon niveau' : 'Changer de niveau'}
-              </MenuItem>
+              {levelLocked ? null : (
+                <MenuItem icon={GraduationCap} onSelect={() => setEditingLevel(true)}>
+                  {level ? 'Changer de niveau' : 'Indiquer mon niveau'}
+                </MenuItem>
+              )}
             </MenuContent>
           </Menu>
           {onClose ? <IconButton icon={X} label="Fermer SeNia" onClick={onClose} /> : null}
         </div>
       ) : null}
 
-      {SENIA_MODE === 'demo' ? (
+      {live && ownProvider ? (
+        <label className="mx-3 mb-2 flex min-h-11 shrink-0 cursor-pointer items-center justify-between gap-3 rounded-xl bg-ui-fill/10 px-3">
+          <span className="type-footnote font-medium">Utiliser mon IA</span>
+          <ToggleSwitch checked={useOwnAi} onCheckedChange={setUseOwnAi} />
+        </label>
+      ) : null}
+
+      {!live ? (
         <p className="mx-3 mb-2 shrink-0 rounded-xl bg-amber-500/10 px-3 py-1.5 text-center type-caption font-semibold text-amber-800 dark:text-amber-200">
           Démonstration : réponses simulées
         </p>
@@ -407,7 +428,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                       <SeniaName />
                       {m.via === 'byok' ? <ProviderPill provider={m.provider} /> : null}
                     </p>
-                    {publicEdition ? (
+                    {live ? (
                       <div className="type-body">
                         <RevealText
                           markdown
@@ -442,7 +463,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   : 'Plus de messages pour aujourd’hui : reviens demain.'}
               </p>
             ) : null}
-            {!publicEdition && page ? (
+            {!live && page ? (
               <div className="mb-2 flex items-center gap-2">
                 <div className="relative">
                   <img src={page.preview} alt="Aperçu de ta page" className="h-20 rounded-md bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.15)]" />
@@ -460,9 +481,9 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                 <p className="type-caption text-ui-label-2">Ta page partira avec ton prochain message.</p>
               </div>
             ) : null}
-            {publicEdition ? <AttachmentTray attachments={attachments} pending={pendingFiles} onRemove={(id) => setAttachments((prev) => prev.filter((x) => x.id !== id))} /> : null}
+            {live ? <AttachmentTray attachments={attachments} pending={pendingFiles} onRemove={(id) => setAttachments((prev) => prev.filter((x) => x.id !== id))} /> : null}
             <div className="relative flex items-end gap-1">
-              {publicEdition ? (
+              {live ? (
                 <AttachMenu
                   onFiles={addFiles}
                   onPickNotebookPage={() => setPickerOpen(true)}
@@ -493,7 +514,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
                   rows={1}
                   placeholder={quotaLeft === 0 ? 'Reviens demain' : 'Écris ta question…'}
                   disabled={quotaLeft === 0 && messages.length > 0 && messages[messages.length - 1]?.kind === 'quota'}
-                  className={cn(publicEdition && 'field-input', 'max-h-32 min-h-11 w-full resize-none rounded-2xl bg-ui-fill/10 px-3.5 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500')}
+                  className={cn(live && 'field-input', 'max-h-32 min-h-11 w-full resize-none rounded-2xl bg-ui-fill/10 px-3.5 py-2.5 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500')}
                 />
               </label>
               {publicEdition ? <VoiceButton onText={insertVoiceText} disabled={pending || quotaLeft === 0} /> : null}
@@ -508,7 +529,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
           </form>
         </>
       )}
-      {publicEdition ? <NotebookPagePicker open={pickerOpen} onOpenChange={setPickerOpen} onPick={addPageShot} /> : null}
+      {live ? <NotebookPagePicker open={pickerOpen} onOpenChange={setPickerOpen} onPick={addPageShot} /> : null}
     </div>
   );
 };

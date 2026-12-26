@@ -4,6 +4,18 @@ Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablet
 
 ## Langage
 
+### Comptes
+
+**Rôle** :
+Enseignant, élève ou autre : choisi à l'inscription, lié au compte Google, changé seulement dans les Réglages avec confirmation.
+
+**Enseignant validé** :
+Un compte au rôle enseignant que l'administrateur a approuvé. Lui seul entre dans JokkoNote avec son compte Google et crée des classes. Choisir « enseignant » ne suffit pas.
+_À éviter_ : professeur vérifié, admin
+
+**Code de classe** :
+Le code qu'un enseignant donne pour qu'un compte rejoigne sa classe dans SeNia ; le niveau de la classe s'impose alors. Différent du code de la tablette, qui sert aux messages de JokkoNote.
+
 ### Mes cahiers
 
 **Mes cahiers** :

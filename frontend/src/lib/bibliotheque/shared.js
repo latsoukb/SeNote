@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
+import { isPublicEdition } from '../edition';
 import { useAuth } from '../../context/AuthContext';
 
 export const MAX_SHARED_BYTES = 10 * 1024 * 1024;
@@ -40,7 +41,7 @@ export const useShared = () => {
   const [state, setState] = useState({ available: false, docs: [], mine: [] });
   const userId = user?.id;
   const refresh = useCallback(async () => {
-    if (!supabase || !userId) return setState({ available: false, docs: [], mine: [] });
+    if (!supabase || !userId || !isPublicEdition()) return setState({ available: false, docs: [], mine: [] });
     const { data, error } = await supabase
       .from('library_submissions')
       .select('id,titre,niveau,matiere,annee,genre,source,licence,file_path,size_bytes,status')

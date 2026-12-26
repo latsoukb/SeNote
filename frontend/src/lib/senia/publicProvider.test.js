@@ -2,6 +2,7 @@ import { TextDecoder, TextEncoder } from 'util';
 import { QuotaError, SATURATED_MESSAGE, sendPublic, toChatMessages } from './publicProvider';
 import { byokChat, ByokError, loadByok } from './byok';
 import { sendToSenia } from '.';
+import { loadUseOwnAi, saveUseOwnAi } from './ownAi';
 
 jest.mock('../supabase', () => ({
   supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { access_token: 't' } } }) } },
@@ -27,6 +28,7 @@ const send = (over = {}) => sendPublic({ history: [], text: 'salut', ...over });
 const withKey = () => loadByok.mockResolvedValue({ provider: 'gemini', key: 'k' });
 
 beforeEach(() => {
+  localStorage.clear();
   jest.resetAllMocks();
   loadByok.mockResolvedValue(null);
   global.fetch = jest.fn();
@@ -56,7 +58,7 @@ test('saturation avec clé : bascule, « via ton IA », pièces jointes transmis
   byokChat.mockResolvedValue('Via clé');
   const onDelta = jest.fn();
   const documents = [{ name: 'a', text: 'b' }];
-  expect(await send({ images: ['img'], documents, onDelta })).toEqual({ text: 'Via clé', quota: null, via: 'byok', provider: 'gemini' });
+  expect(await send({ images: ['img'], documents, onDelta })).toEqual({ text: 'Via clé', quota: null, via: 'byok', provider: 'gemini', fallback: true });
   expect(byokChat).toHaveBeenCalledWith(expect.objectContaining({ images: ['img'], documents, provider: 'gemini' }));
   expect(onDelta).toHaveBeenLastCalledWith('Via clé');
 });
@@ -79,7 +81,7 @@ test.each([20, 100])('quota %s atteint avec clé : la clé prend le relais', asy
   withKey();
   fetch.mockResolvedValue(quotaRes(n)());
   byokChat.mockResolvedValue('ok');
-  expect(await send()).toEqual({ text: 'ok', quota: { used: n, limit: n }, via: 'byok', provider: 'gemini' });
+  expect(await send()).toEqual({ text: 'ok', quota: { used: n, limit: n }, via: 'byok', provider: 'gemini', fallback: true });
 });
 
 test('message trop long : refusé par SeNia, la clé répond (pas de limite perdue)', async () => {
@@ -116,4 +118,47 @@ test('mode école : démonstration locale, aucun appel réseau ni clé', async (
   expect(fetch).not.toHaveBeenCalled();
   expect(loadByok).not.toHaveBeenCalled();
   expect(byokChat).not.toHaveBeenCalled();
+});
+
+describe('interrupteur « Utiliser mon IA »', () => {
+  const turn = (on) => saveUseOwnAi(on);
+
+  test('activé avec une clé : la clé répond, rien ne part chez SeNote', async () => {
+    withKey();
+    turn(true);
+    byokChat.mockResolvedValue('Ma clé');
+    expect(await send({ level: { level: '3e' } })).toEqual({ text: 'Ma clé', quota: null, via: 'byok', provider: 'gemini' });
+    expect(byokChat).toHaveBeenCalledWith(expect.objectContaining({ level: { level: '3e' } }));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('désactivé : SeNia par défaut, sans mention de la clé', async () => {
+    withKey();
+    turn(false);
+    fetch.mockResolvedValue(ok());
+    const reply = await send();
+    expect(reply).toEqual({ text: 'Bonjour', quota: { used: 1, limit: 20 } });
+    expect(byokChat).not.toHaveBeenCalled();
+  });
+
+  test('activé mais clé retirée : SeNia par défaut', async () => {
+    turn(true);
+    fetch.mockResolvedValue(ok());
+    expect((await send()).text).toBe('Bonjour');
+  });
+
+  test('activé et clé refusée : l’erreur du fournisseur est dite, sans repli silencieux', async () => {
+    withKey();
+    turn(true);
+    byokChat.mockRejectedValue(new ByokError('Le fournisseur refuse cette clé.'));
+    await expect(send()).rejects.toBeInstanceOf(ByokError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('le choix est mémorisé sur l’appareil', () => {
+    expect(loadUseOwnAi()).toBe(false);
+    turn(true);
+    expect(localStorage.getItem('senote-senia-own-ai')).toBe('true');
+    expect(loadUseOwnAi()).toBe(true);
+  });
 });

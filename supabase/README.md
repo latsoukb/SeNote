@@ -2,6 +2,19 @@
 
 Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table `profiles` existe déjà avec l'ancienne colonne `plan_expires_at`), puis `profiles.sql`, puis `payments.sql`, puis `senia.sql`. Tous sont rejouables.
 
+## Rôles, enseignants et classes (`roles.sql`)
+
+À exécuter après `profiles.sql`, puis redéployer `senia-chat` (il lit le niveau imposé par la classe).
+Choisir « Enseignant » ne donne aucun droit : valider chaque demande dans le SQL Editor.
+
+```sql
+select * from public.teacher_requests();
+select public.approve_teacher('prof@exemple.sn');   -- retirer : select public.revoke_teacher('…');
+```
+
+Authentication → URL Configuration → Redirect URLs doit aussi contenir
+`https://latsoukb.github.io/SeNote/` (édition école web) et `https://latsoukb.github.io/JokkoNote/`.
+
 ## Paiement GeniusPay (`create-payment`, `verify-payment`, `webhook-paiement`)
 
 SQL : `payments.sql` puis `geniuspay.sql`. Doc fournisseur : https://v4.geniuspay.ci/doc

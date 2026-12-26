@@ -10,6 +10,8 @@ import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
 import AuthGate from './components/AuthGate';
 import AccountScope from './components/AccountScope';
+import { AccountRoleProvider } from './context/AccountRoleContext';
+import RoleGate from './components/account/RoleGate';
 import { EntitlementProvider } from './context/EntitlementContext';
 import { NotesProvider } from './context/NotesContext';
 import { SyncProvider } from './context/SyncContext';
@@ -78,6 +80,8 @@ function App() {
          <AuthProvider>
           <AuthGate>
           <AccountScope>
+          <AccountRoleProvider>
+          <RoleGate>
           {isPublicEdition() && <ReplayRecorder />}
           <EntitlementProvider>
           <NotesProvider>
@@ -102,6 +106,8 @@ function App() {
             </SyncProvider>
           </NotesProvider>
           </EntitlementProvider>
+          </RoleGate>
+          </AccountRoleProvider>
           </AccountScope>
           </AuthGate>
          </AuthProvider>

@@ -51,6 +51,9 @@ jobs:
         env:
           REACT_APP_KIOSK_MODE: 'true'
           REACT_APP_USE_BACKEND: 'false'
+          # Compte Google (valeurs publiques par conception, voir frontend/.env.example).
+          REACT_APP_SUPABASE_URL: 'https://yftgvqbqrflqcikmotcm.supabase.co'
+          REACT_APP_SUPABASE_ANON_KEY: 'sb_publishable_dxf6-BIHZCtdYbtbBOeQsA_Rx3hNzqu'
           REACT_APP_GOOGLE_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_CLIENT_ID }}
           REACT_APP_GOOGLE_WEB_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_WEB_CLIENT_ID }}
           REACT_APP_GOOGLE_TOKEN_URL: ${{ secrets.REACT_APP_GOOGLE_TOKEN_URL }}

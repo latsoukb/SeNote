@@ -2,7 +2,9 @@ import { track } from '../lib/telemetry';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { splitAttachments, withEarlierDocuments } from '../lib/senia/attachments';
 import { toast } from 'sonner';
-import { sendToSenia } from '../lib/senia';
+import { isSeniaLive, sendToSenia } from '../lib/senia';
+import { useAuth } from './AuthContext';
+import { useAccountRole } from './AccountRoleContext';
 import {
   DAILY_QUOTA,
   incrementQuota,
@@ -16,6 +18,7 @@ import { notifyUndo } from '../lib/notify';
 import { isPublicEdition } from '../lib/edition';
 import { supabase } from '../lib/supabase';
 import { loadByok, onByokChange } from '../lib/senia/byok';
+import { loadUseOwnAi, saveUseOwnAi } from '../lib/senia/ownAi';
 import { QuotaError } from '../lib/senia/publicProvider';
 
 /**
@@ -41,17 +44,29 @@ export const SeniaProvider = ({ children }) => {
     }))
   );
   const [currentId, setCurrentId] = useState(() => loadConversations()[0]?.id ?? null);
-  const [level, setLevelState] = useState(loadLevel);
+  const [ownLevel, setLevelState] = useState(loadLevel);
+  const { account } = useAccountRole();
+  // Élève d'une classe : le niveau de l'enseignant remplace le sien (le serveur l'impose de toute façon).
+  const classLevel = account?.class || null;
+  const level = useMemo(
+    () => (classLevel ? { level: classLevel.level, series: classLevel.series || null } : ownLevel),
+    [classLevel, ownLevel]
+  );
   const [quotaUsed, setQuotaUsed] = useState(loadQuotaUsed);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
-  // Édition publique : quota du serveur ({ used, limit }) et clé personnelle éventuelle (prend le relais, sans limite).
-  const publicEdition = isPublicEdition();
+  // Vrai SeNia : quota du serveur ({ used, limit }) et clé personnelle éventuelle (prend le relais, sans limite).
+  const live = isSeniaLive(useAuth().user);
   const [serverQuota, setServerQuota] = useState(null);
   const [byok, setByok] = useState(null);
+  const [useOwnAi, setUseOwnAiState] = useState(loadUseOwnAi);
+  const setUseOwnAi = useCallback((on) => {
+    saveUseOwnAi(on);
+    setUseOwnAiState(on);
+  }, []);
 
   useEffect(() => {
-    if (!publicEdition) return undefined;
+    if (!live) return undefined;
     let alive = true;
     const refresh = () => loadByok().then((v) => alive && setByok(v));
     refresh();
@@ -60,11 +75,11 @@ export const SeniaProvider = ({ children }) => {
       alive = false;
       off();
     };
-  }, [publicEdition]);
+  }, [live]);
 
   // Quota restant côté serveur, au démarrage.
   useEffect(() => {
-    if (!publicEdition || !supabase) return;
+    if (!live || !supabase) return;
     supabase
       .rpc('senia_quota')
       .then(({ data }) => {
@@ -72,7 +87,7 @@ export const SeniaProvider = ({ children }) => {
         if (row) setServerQuota({ used: row.used, limit: row.daily_limit });
       })
       .catch(() => {});
-  }, [publicEdition]);
+  }, [live]);
 
   // Enregistrement sur la tablette à chaque changement.
   useEffect(() => {
@@ -128,14 +143,14 @@ export const SeniaProvider = ({ children }) => {
       pendingRef.current = true;
       setPending(true);
 
-      const quotaExceeded = !publicEdition && loadQuotaUsed() >= DAILY_QUOTA;
+      const quotaExceeded = !live && loadQuotaUsed() >= DAILY_QUOTA;
       const now = Date.now();
       const studentMessage = {
         id: makeId('m'),
         role: 'eleve',
         text: trimmed,
         pagePreview: page?.preview || null,
-        // Édition publique : aperçus d'images/pages, noms des documents et texte relu pour les questions suivantes.
+        // Vrai SeNia : aperçus d'images/pages, noms des documents et texte relu pour les questions suivantes.
         ...(files.length
           ? {
               previews: files.map((a) => a.preview).filter(Boolean),
@@ -167,11 +182,11 @@ export const SeniaProvider = ({ children }) => {
           )
         );
       }
-      if (!publicEdition && !quotaExceeded) setQuotaUsed(incrementQuota());
+      if (!live && !quotaExceeded) setQuotaUsed(incrementQuota());
 
-      if (publicEdition) {
+      if (live) {
         track('senia_used', { mode: page ? 'page' : files.some((a) => a.fromAudio) ? 'voice' : files.length ? 'file' : 'text' });
-        // SeNia grand public : réponse écrite au fil de l'eau, quota décidé par le serveur.
+        // Vrai SeNia : réponse écrite au fil de l'eau, quota décidé par le serveur.
         const seniaId = makeId('m');
         const upsert = (textNow, extra = {}) =>
           setConversations((prev) =>
@@ -190,6 +205,7 @@ export const SeniaProvider = ({ children }) => {
         try {
           const sent = splitAttachments(files);
           const reply = await sendToSenia({
+            live,
             history,
             text: trimmed,
             images: sent.images,
@@ -197,13 +213,15 @@ export const SeniaProvider = ({ children }) => {
             level,
             onDelta: (t) => upsert(t),
           });
-          upsert(reply.text, reply.via ? { via: reply.via, provider: reply.provider } : {});
+          upsert(reply.text, reply.via ? { via: reply.via, provider: reply.provider, fallback: Boolean(reply.fallback) } : {});
           if (reply.quota) setServerQuota({ used: reply.quota.used, limit: reply.quota.limit });
         } catch (err) {
           if (err instanceof QuotaError) {
             setServerQuota({ used: err.used, limit: err.limit });
             upsert(
-              `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, passe à Premium (plus de messages par jour) ou connecte ta propre IA dans les Réglages : sans limite de notre côté.`,
+              isPublicEdition()
+                ? `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, passe à Premium (plus de messages par jour) ou connecte ta propre IA dans les Réglages : sans limite de notre côté.`
+                : `Tu as utilisé tes ${err.limit} messages d’aujourd’hui. Reviens demain, ou connecte ta propre IA dans les Réglages.`,
               { kind: 'quota' }
             );
           } else if (err?.code === 'saturated') {
@@ -248,7 +266,7 @@ export const SeniaProvider = ({ children }) => {
         setPending(false);
       }
     },
-    [current, currentId, level, publicEdition]
+    [current, currentId, level, live]
   );
 
   const value = useMemo(
@@ -257,14 +275,19 @@ export const SeniaProvider = ({ children }) => {
       current,
       currentId,
       level,
+      levelLocked: Boolean(classLevel),
       setLevel,
       quotaUsed,
-      quotaLeft: publicEdition
+      quotaLeft: live
         ? byok || !serverQuota
           ? Infinity
           : Math.max(0, serverQuota.limit - serverQuota.used)
         : Math.max(0, DAILY_QUOTA - quotaUsed),
       usingOwnKey: Boolean(byok),
+      // Fournisseur de la clé connectée (null sans clé) et interrupteur « Utiliser mon IA ».
+      ownProvider: byok?.provider || null,
+      useOwnAi,
+      setUseOwnAi,
       pending,
       send,
       newConversation,
@@ -272,7 +295,7 @@ export const SeniaProvider = ({ children }) => {
       deleteConversation,
       finishStreaming,
     }),
-    [conversations, current, currentId, level, setLevel, quotaUsed, publicEdition, byok, serverQuota, pending, send, newConversation, openConversation, deleteConversation, finishStreaming]
+    [conversations, current, currentId, level, classLevel, setLevel, quotaUsed, live, byok, useOwnAi, setUseOwnAi, serverQuota, pending, send, newConversation, openConversation, deleteConversation, finishStreaming]
   );
 
   return <SeniaContext.Provider value={value}>{children}</SeniaContext.Provider>;

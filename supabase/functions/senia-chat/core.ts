@@ -29,6 +29,8 @@ export interface Deps {
   getUserId(token: string): Promise<string | null>;
   consume(userId: string): Promise<{ allowed: boolean; used: number; limit: number }>;
   refund(userId: string): Promise<void>;
+  /** Niveau imposé par l'enseignant (classe rejointe), ou null : le compte le choisit alors lui-même. */
+  imposedLevel(userId: string): Promise<ChatInput["level"]>;
   /** Fournisseurs actifs, dans l'ordre d'essai. */
   providers: Provider[];
   /** Appelle un fournisseur en streaming (format OpenAI). */
@@ -263,6 +265,14 @@ export async function handleChat(req: Request, deps: Deps): Promise<Response> {
   });
   if (!quota) return json(500, { error: "quota_unavailable" });
   if (!quota.allowed) return json(429, { error: "quota", used: quota.used, limit: quota.limit });
+
+  // Élève d'une classe : le niveau envoyé par l'appareil est ignoré. En cas de panne, on répond quand même
+  // (la règle « jamais la solution » reste dans la consigne, quel que soit le niveau).
+  const imposed = await deps.imposedLevel(userId).catch((e) => {
+    deps.log(`senia_context a échoué : ${errMessage(e)}`);
+    return null;
+  });
+  if (imposed?.level) input.level = imposed;
 
   // Chaque fournisseur est essayé une seule fois ; le moindre échec (quota 429 compris) passe au suivant.
   for (const provider of deps.providers) {

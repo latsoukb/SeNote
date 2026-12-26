@@ -25,6 +25,7 @@ const make = (plan: Record<string, Behaviour>, over: Partial<Deps> = {}) => {
     getUserId: () => Promise.resolve("u"),
     consume: () => { calls.consume++; return Promise.resolve({ allowed: true, used: 1, limit: 20 }); },
     refund: () => { calls.refund++; return Promise.resolve(); },
+    imposedLevel: () => Promise.resolve(null),
     providers: loadProviders(env()),
     callProvider: async (p, payload, signal) => {
       calls.order.push(p.id);

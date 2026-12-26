@@ -56,6 +56,11 @@ function handle(req: Request): Promise<Response> {
     refund: async (userId) => {
       await admin.rpc("refund_senia_message", { p_user: userId });
     },
+    imposedLevel: async (userId) => {
+      const { data, error } = await admin.rpc("senia_context", { p_user: userId });
+      if (error) throw new Error(`rpc ${error.code ?? "?"} ${error.message}`);
+      return data ?? null;
+    },
     providers: providersNow(),
     callProvider: (provider, payload, signal) =>
       fetch(provider.url, {
