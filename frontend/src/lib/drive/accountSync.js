@@ -210,6 +210,8 @@ export const createAccountSync = ({ repo, workspace, store, legacy, newId, emit 
      */
     async recoverLost() {
       if (!legacy) return 0;
+      // Après la synchronisation en cours : ce que Drive apporte n'est pas « disparu ».
+      if (running) await running;
       const metas = [];
       for (let offset = 0; ; offset += 100) {
         const part = await legacy.api.list('notebooks', 0, offset, 100);

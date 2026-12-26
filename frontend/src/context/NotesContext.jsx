@@ -15,7 +15,7 @@ import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { addTrashed, restoreNotebook, trashNotebook } from '../lib/trashOps';
 import { markPurged, wasPurged } from '../lib/sync/purged';
-import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit, workspaceUnread } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
@@ -222,7 +222,7 @@ export const NotesProvider = ({ children }) => {
   // Ménage des images de pages, une fois par session, après les fusions du démarrage :
   // on ne supprime que ce que ni les cahiers, ni la corbeille, ni la copie de secours n'utilisent.
   useEffect(() => {
-    if (!bootSyncDone) return undefined;
+    if (!bootSyncDone || workspaceUnread()) return undefined;
     const timer = setTimeout(() => {
       const keep = collectPageImageRefs(workspaceRef.current);
       const keepSources = collectPdfSourceIds(workspaceRef.current);
@@ -332,7 +332,9 @@ export const NotesProvider = ({ children }) => {
     const onStorageFull = (e) => {
       const detail = e?.detail || {};
       toast.error(
-        detail.reason === 'too-large'
+        detail.reason === 'unread'
+          ? 'Tes cahiers n’ont pas pu être relus. Ferme complètement SeNote puis rouvre-le : rien n’est effacé.'
+          : detail.reason === 'too-large'
           ? 'Cahiers trop lourds pour le stockage local : supprimez des PDF ou des cahiers.'
           : 'Stockage local plein : vos notes ne sont plus sauvegardées. Supprimez des PDF ou des cahiers.',
         { id: 'senote-storage-full', duration: 10000 }

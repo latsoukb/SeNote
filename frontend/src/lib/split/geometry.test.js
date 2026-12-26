@@ -85,3 +85,11 @@ describe('redimensionnement par le coin', () => {
     expect(resizeFromCorner(win, 900, 900, VW, VH)).toEqual({ x: 300, y: 200, w: VW - SCREEN_MARGIN - 300, h: VH - SCREEN_MARGIN - 200 });
   });
 });
+
+test('le cahier se serre à côté du document posé à droite ou à gauche, pas quand il est au milieu', () => {
+  const { roomBeside } = require('./geometry');
+  expect(roomBeside({ x: 690, y: 60, w: 480, h: 600 }, 1194)).toEqual({ left: 0, right: 504 });
+  expect(roomBeside({ x: 8, y: 60, w: 420, h: 600 }, 1194)).toEqual({ left: 428, right: 0 });
+  expect(roomBeside({ x: 350, y: 60, w: 480, h: 600 }, 1194)).toEqual({ left: 0, right: 0 });
+  expect(roomBeside({ x: 180, y: 60, w: 240, h: 600 }, 430)).toEqual({ left: 0, right: 0 });
+});

@@ -136,7 +136,7 @@ const NotebookEditor = () => {
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const [seniaOpen, setSeniaOpen] = useState(false);
   const [splitPickerOpen, setSplitPickerOpen] = useState(false);
-  const { reference: splitReference, openSubject, closeReference } = useSplit();
+  const { reference: splitReference, openSubject, closeReference, tucked: splitTucked, setTucked: setSplitTucked } = useSplit();
   const seniaAccess = useSeniaEnabled();
   const seniaEnabled = seniaAccess && !exam;
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -352,6 +352,13 @@ const NotebookEditor = () => {
     const isSubject = splitReference.doc.kind === 'subject';
     if (exam ? !isSubject : isSubject) closeReference();
   }, [exam, splitReference, closeReference]);
+  // L'épreuve commence sujet ouvert, à côté de la copie (une fois : on reste libre de le fermer).
+  const subjectShownFor = useRef(null);
+  useEffect(() => {
+    if (!exam || !notebook || !subjectPages || subjectShownFor.current === exam.id) return;
+    subjectShownFor.current = exam.id;
+    openSubject(notebook, subjectPages);
+  }, [exam, notebook, subjectPages, openSubject]);
 
   if (!notebook) {
     return (
@@ -718,8 +725,12 @@ const NotebookEditor = () => {
               onFinish={finishExam}
               onExpire={finishExam}
               onAbandon={abandonExam}
-              subjectOpen={subjectOpen}
-              onToggleSubject={() => (subjectOpen ? closeReference() : openSubject(notebook, subjectPages))}
+              subjectOpen={subjectOpen && !splitTucked}
+              onToggleSubject={() => {
+                if (subjectOpen && splitTucked) setSplitTucked(false);
+                else if (subjectOpen) closeReference();
+                else openSubject(notebook, subjectPages);
+              }}
             />
           ) : (
             <OpenNotebookTabBar activeId={id} alwaysShow />

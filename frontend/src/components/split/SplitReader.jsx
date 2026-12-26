@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Minus, Plus, RotateCw, Rows3, Square, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCw, Rows3, Square, X, PanelRightClose } from 'lucide-react';
 import SourceLink from '../bibliotheque/SourceLink';
 import { dragToScroll } from '../../lib/penScroll';
 import { cn } from '@/lib/utils';
@@ -211,7 +211,7 @@ const VideoBody = ({ video, title }) => (
  * `headerProps` : la poignée de déplacement.
  */
 const SplitReader = ({ headerProps }) => {
-  const { reference, page, setPage, zoom, setZoom, mode, setMode, rotate, closeReference } = useSplit();
+  const { reference, page, setPage, zoom, setZoom, mode, setMode, rotate, closeReference, setTucked } = useSplit();
   if (!reference) return null;
   const video = reference.video;
   const total = reference.pages.length;
@@ -235,6 +235,7 @@ const SplitReader = ({ headerProps }) => {
             Lecture seule
           </span>
         ) : null}
+        <ReaderButton icon={PanelRightClose} label="Ranger sur le côté" onClick={() => setTucked(true)} />
         <ReaderButton icon={X} label="Fermer le document" onClick={closeReference} />
       </header>
 

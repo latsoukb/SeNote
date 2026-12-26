@@ -1,4 +1,4 @@
-import { countByRank, facets, filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
+import { countByRank, optionsFor, settle, ranksOf, filterDocs, groupDocs, RANGS, rankForClass, rankOf } from './rangement';
 import { sanitize } from './catalogue';
 
 const matieres = { maths: 'Mathématiques', 'histoire-geo': 'Histoire-Géographie', lettres: 'Lettres' };
@@ -14,7 +14,7 @@ const ids = (list) => list.map((d) => d.id);
 
 test('chaque niveau ne montre que ses documents', () => {
   const found = Object.fromEntries(RANGS.map((r) => [r.id, ids(filterDocs(docs, matieres, { rang: r.id }))]));
-  expect(found).toEqual({ cfee: [], college: ['e'], bfem: [], lycee: [], bac: ['a', 'b', 'c'], universite: ['d'] });
+  expect(found).toEqual({ elementaire: [], cfee: [], college: ['e'], bfem: [], lycee: [], bac: ['a', 'b', 'c'], universite: ['d'] });
 });
 
 test('chaque matière se filtre', () => {
@@ -64,6 +64,64 @@ test('filtres année, type et série, compteurs par niveau', () => {
   expect(ids({ genre: 'sujet' })).toEqual(['a']);
   expect(ids({ serie: 'S1' })).toEqual(['a']);
   expect(ids({ serie: 'S2', annee: 2024 })).toEqual(['b']);
-  expect(facets(docs)).toEqual({ annees: [2025, 2024], genres: ['sujet', 'corrige', 'cours'], series: ['S1', 'S2'] });
+  const o = optionsFor(docs, {}, {});
+  expect([o.annee, o.genre, o.serie]).toEqual([[2025, 2024], ['sujet', 'corrige', 'cours'], ['S1', 'S2']]);
   expect(countByRank(docs)).toEqual({ all: 3, bac: 2, bfem: 1 });
+});
+
+const classes = [
+  doc('p', { niveau: 'elementaire', classe: 'cm1' }),
+  doc('q', { niveau: 'cfee', classe: 'cm2' }),
+  doc('r', { niveau: 'bfem', classe: '3e' }),
+  doc('t', { classe: 'tle', serie: 'S1' }),
+  doc('u', { niveau: 'lycee', classe: '1re', serie: 'S2' }),
+];
+
+test('une classe apparaît dans tous ses niveaux', () => {
+  expect(classes.map(ranksOf)).toEqual([['elementaire'], ['elementaire', 'cfee'], ['college', 'bfem'], ['lycee', 'bac'], ['lycee']]);
+  expect(countByRank(classes)).toEqual({ all: 5, elementaire: 2, cfee: 1, college: 1, bfem: 1, lycee: 2, bac: 1 });
+});
+
+test('aucun choix proposé ne mène à une liste vide, et une recherche contradictoire lâche les filtres', () => {
+  const lycee = { rang: 'lycee', serie: 'S2' };
+  expect(optionsFor(classes, {}, lycee).classe).toEqual(['1re']);
+  const asked = { q: 'bfem', rang: 'bac', serie: 'S1', classe: 'all' };
+  const found = settle(classes, {}, { ...asked, q: '3e' });
+  expect(ids(filterDocs(classes, {}, found))).toEqual(['r']);
+  expect(found.rang).toBe('all');
+  const nothing = { q: 'zzz', rang: 'bac' };
+  expect(settle(classes, {}, nothing)).toBe(nothing);
+});
+
+test('catalogue réel : chaque combinaison de filtres affichée contient des documents', () => {
+  const file = process.env.SENOTE_CATALOGUE;
+  if (!file) return;
+  const data = sanitize(JSON.parse(require('fs').readFileSync(file, 'utf8')));
+  const names = Object.fromEntries(data.matieres.map((m) => [m.id, m.libelle]));
+  const report = {};
+  let checked = 0;
+  const empty = [];
+  const check = (selection) => {
+    checked += 1;
+    const n = filterDocs(data.documents, names, selection).length;
+    if (!n) empty.push(selection);
+    return n;
+  };
+  const ranks = countByRank(data.documents);
+  RANGS.filter((r) => ranks[r.id]).forEach((r) => {
+    const base = { rang: r.id };
+    report[r.id] = { total: check(base) };
+    // Un puis deux filtres, comme on les touche à l'écran : le second est choisi parmi ce que le premier laisse.
+    Object.entries(optionsFor(data.documents, names, base)).forEach(([key, values]) => {
+      values.forEach((value) => {
+        const one = { ...base, [key]: value };
+        (report[r.id][key] ||= {})[value] = check(one);
+        Object.entries(optionsFor(data.documents, names, one)).forEach(([second, more]) => {
+          if (second !== key) more.forEach((v) => check({ ...one, [second]: v }));
+        });
+      });
+    });
+  });
+  expect(empty).toEqual([]);
+  require('fs').writeFileSync(`${file}.rapport.json`, JSON.stringify({ checked, report }, null, 1));
 });

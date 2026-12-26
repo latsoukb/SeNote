@@ -6,19 +6,19 @@ import { cn } from '@/lib/utils';
 import ActionButton from '../ui/action-button';
 import BottomSheet from '../ui/bottom-sheet';
 import ConfirmDialog from '../ui/confirm-dialog';
-import EmptyState from '../ui/empty-state';
 import IconButton from '../ui/icon-button';
 import DocumentRow from '../bibliotheque/DocumentRow';
 import { useNotes } from '../../context/NotesContext';
 import { useEntitlement } from '../../context/EntitlementContext';
 import { useSenia } from '../../context/SeniaContext';
 import { coverForColor, useCatalogue } from '../../lib/bibliotheque/catalogue';
-import { rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
+import { rankForClass, ranksOf } from '../../lib/bibliotheque/rangement';
 import { getNotebookSections } from '../../lib/notebookSections';
 import { loadAnswerKey, loadExam, originOf, subjectBackgrounds } from '../../lib/exam/prepare';
 import { enterFullscreen } from '../../lib/exam/fullscreen';
 import { examStore } from '../../lib/exam/correction';
 import { formatDuration, removeResult, saveSession, useExamHistory } from '../../lib/exam/store';
+import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import ExamResult, { scoreText } from './ExamResult';
 import { userMessage } from '../../lib/userMessage';
 
@@ -28,6 +28,7 @@ const DEFAULT_DURATION = 60;
 const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
   const navigate = useNavigate();
   const { importPdfNotebook, updateNotebookMeta, addPage, canCreateNotebook } = useNotes();
+  const { updateNotebookSession } = useOpenNotebooks();
   const { openPremium } = useEntitlement();
   const [exam, setExam] = useState(null);
   const [error, setError] = useState(null);
@@ -81,6 +82,8 @@ const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
         startedAt: now,
         endsAt: now + minutes * 60000,
       });
+      // La copie s'ouvre sur la page de réponse ; le sujet flotte à côté.
+      updateNotebookSession(nb.id, { currentPageIdx: exam.subjectPages });
       navigate(`/notebook/${nb.id}`);
     } catch (e) {
       toast.error('L’examen n’a pas pu commencer', { description: userMessage(e) });
@@ -159,7 +162,7 @@ const ExamsView = () => {
   const docs = useMemo(() => {
     const rang = rankForClass(level?.level);
     return (catalogue.data?.documents || [])
-      .filter((d) => d.genre === 'sujet' && rankOf(d) === rang)
+      .filter((d) => d.genre === 'sujet' && ranksOf(d).includes(rang))
       .sort((a, b) => (b.annee || 0) - (a.annee || 0))
       .slice(0, 12);
   }, [catalogue.data, level]);
@@ -180,22 +183,21 @@ const ExamsView = () => {
   return (
     <div>
       <h2 className="mb-3 type-headline">Choisir une épreuve</h2>
-      {docs.length ? (
-        <ul className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
-          {docs.map((d) => (
-            <DocumentRow key={d.id} doc={d} matiere={matieres.get(d.matiere)?.libelle} onOpen={() => setPicked(d)} />
-          ))}
-        </ul>
-      ) : (
-        <EmptyState title={catalogue.status === 'loading' ? 'Chargement…' : 'Aucune épreuve pour ton niveau'}>
-          {catalogue.status === 'error'
-            ? 'La Bibliothèque est injoignable : vérifie ta connexion.'
-            : 'Choisis un sujet dans la Bibliothèque, puis « Passer en examen ».'}
-        </EmptyState>
-      )}
-      <ActionButton className="mt-3" onClick={() => setParams({ view: 'bibliotheque' }, { replace: true })}>
-        Tous les sujets dans la Bibliothèque
+      <ActionButton variant="primary" className="mb-3" onClick={() => setParams({ view: 'bibliotheque', epreuves: '1' }, { replace: true })}>
+        Choisir une épreuve dans la Bibliothèque
       </ActionButton>
+      {docs.length ? (
+        <>
+          <p className="mb-2 type-footnote text-ui-label-2">Les plus récentes pour ton niveau :</p>
+          <ul className="overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
+            {docs.map((d) => (
+              <DocumentRow key={d.id} doc={d} matiere={matieres.get(d.matiere)?.libelle} onOpen={() => setPicked(d)} />
+            ))}
+          </ul>
+        </>
+      ) : catalogue.status === 'error' ? (
+        <p role="status" className="type-callout text-ui-label-2">La Bibliothèque est injoignable : vérifie ta connexion.</p>
+      ) : null}
 
       <h2 className="mb-2 mt-8 type-headline">Mes résultats</h2>
       {history.length ? (

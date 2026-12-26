@@ -22,6 +22,7 @@ export const SplitProvider = ({ children }) => {
   const [page, setPageRaw] = useState(0);
   const [zoom, setZoomRaw] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const [tucked, setTucked] = useState(false); // rangé sur le côté
 
   useEffect(() => {
     saveSplitPrefs(prefs);
@@ -39,6 +40,10 @@ export const SplitProvider = ({ children }) => {
       return { ...p, positions: { ...p.positions, [docId]: { page, zoom, rotation } } };
     });
   }, [docId, page, zoom, rotation]);
+
+  // Un autre document, ou la fermeture : la fenêtre revient à l'écran.
+  const shownId = reference?.doc.id;
+  useEffect(() => setTucked(false), [shownId]);
 
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -116,6 +121,8 @@ export const SplitProvider = ({ children }) => {
       zoom,
       rotation,
       rotate,
+      tucked,
+      setTucked,
       mode: prefs.mode,
       float: prefs.float,
       recents: prefs.recents,
@@ -130,7 +137,7 @@ export const SplitProvider = ({ children }) => {
       /** Place de la fenêtre (rectangle en px). */
       floatAt: (float) => patchPrefs({ float }),
     }),
-    [reference, page, zoom, rotation, rotate, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, rotation, rotate, tucked, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

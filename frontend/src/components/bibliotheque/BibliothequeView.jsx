@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   BookPlus,
@@ -25,11 +25,12 @@ import { useSplit } from '../../context/SplitContext';
 import { loadReferenceDoc } from '../../lib/split/referenceDocs';
 import { levelInfo } from '../../lib/senia/storage';
 import { coverForColor, folderForSubject, formatSize, licenceLabel, useCatalogue } from '../../lib/bibliotheque/catalogue';
-import { countByRank, facets, filterDocs, genreLabel, groupDocs, rangLabel, RANGS, rankOf } from '../../lib/bibliotheque/rangement';
+import { classeLabel, countByRank, filterDocs, genreLabel, groupDocs, optionsFor, rangLabel, RANGS, rankOf, settle } from '../../lib/bibliotheque/rangement';
 import { removeFile, saveToDevice, storedIds } from '../../lib/bibliotheque/files';
 import { report, useShared, withdraw } from '../../lib/bibliotheque/shared';
 import PublishSheet from './PublishSheet';
 import DocumentRow from './DocumentRow';
+import DocumentPreview from './DocumentPreview';
 import PdfViewer from './PdfViewer';
 import SourceLink from './SourceLink';
 import { downloadDocumentPages, originOf } from '../../lib/bibliotheque/download';
@@ -379,6 +380,7 @@ const DocumentSheet = ({ doc, matiere, open, onOpenChange, kept, onKept, onRead,
         )
       }
     >
+      <DocumentPreview doc={doc} />
       {doc.description ? <p className="mb-4 type-body text-ui-label">{doc.description}</p> : null}
       <div className="mb-4 flex flex-wrap gap-2">
         <ActionButton variant="primary" onClick={onRead}>Ouvrir</ActionButton>
@@ -574,7 +576,7 @@ const FilterMenu = ({ label, allLabel, value, options, onChange, text = String }
   </Menu>
 );
 
-const NO_FILTER = { matiere: 'all', annee: 'all', genre: 'all', serie: 'all' };
+const NO_FILTER = { matiere: 'all', classe: 'all', filiere: 'all', annee: 'all', genre: 'all', serie: 'all' };
 
 /** Bibliothèque : par niveau, puis matière, puis année ; recherche par mots et filtres. */
 const BibliothequeView = () => {
@@ -582,6 +584,10 @@ const BibliothequeView = () => {
   const shared = useShared();
   const [publishing, setPublishing] = useState(false);
   const [rang, setRang] = useState('all');
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  // « Choisir une épreuve » depuis les examens : seuls les sujets, et un appui ouvre l'examen.
+  const forExam = params.get('epreuves') === '1';
   const [filters, setFilters] = useState(NO_FILTER);
   const setFilter = (key) => (value) => setFilters((f) => ({ ...f, [key]: value }));
   const [q, setQ] = useState('');
@@ -605,25 +611,35 @@ const BibliothequeView = () => {
   );
   const byId = useMemo(() => new Map(everything.map((d) => [d.id, d])), [everything]);
   const all = useMemo(() => {
-    const docs = everything;
+    let docs = everything;
+    if (forExam) docs = docs.filter((d) => d.genre === 'sujet' && !d.submissionId);
     return onlyKept ? docs.filter((d) => kept.has(d.id)) : docs;
-  }, [everything, kept, onlyKept]);
-  const forRank = useMemo(() => filterDocs(all, names, { rang }), [all, names, rang]);
-  const subjects = useMemo(() => [...new Set(forRank.map((d) => d.matiere))].sort((a, b) => (names[a] || a).localeCompare(names[b] || b, 'fr')), [forRank, names]);
-  const options = useMemo(() => facets(forRank), [forRank]);
-  const docs = useMemo(() => filterDocs(forRank, names, { q, ...filters }), [forRank, names, q, filters]);
+  }, [everything, forExam, kept, onlyKept]);
+  const selection = useMemo(() => ({ q, rang, ...filters }), [q, rang, filters]);
+  // Une recherche qui contredit les filtres les lâche, plutôt que de montrer une liste vide.
+  const effective = useMemo(() => settle(all, names, selection), [all, names, selection]);
+  useEffect(() => {
+    if (effective === selection) return;
+    const { q: _, rang: nextRank, ...nextFilters } = effective;
+    setRang(nextRank);
+    setFilters(nextFilters);
+  }, [effective, selection]);
+  const options = useMemo(() => optionsFor(all, names, effective), [all, names, effective]);
+  const docs = useMemo(() => filterDocs(all, names, effective), [all, names, effective]);
   // Compteurs : ce que chaque niveau montrerait avec la recherche et les filtres communs à tous.
   const counts = useMemo(
-    () => countByRank(filterDocs(all, names, { q, annee: filters.annee, genre: filters.genre })),
-    [all, names, q, filters.annee, filters.genre]
+    () => countByRank(filterDocs(all, names, { q, annee: effective.annee, genre: effective.genre })),
+    [all, names, q, effective.annee, effective.genre]
   );
   const filtered = Boolean(q.trim()) || rang !== 'all' || onlyKept || Object.values(filters).some((v) => v !== 'all');
-  // Rien à ce niveau, filtres ou pas : il se remplira.
-  const emptyLevel = rang !== 'all' && !everything.some((d) => rankOf(d) === rang);
-  const groups = useMemo(() => (q.trim() ? [] : groupDocs(docs, names, rang === 'all')), [docs, names, q, rang]);
+  const groups = useMemo(
+    () => (q.trim() ? [] : groupDocs(docs, names, effective.rang === 'all', effective.rang)),
+    [docs, names, q, effective.rang]
+  );
+  const choose = (id) => (forExam ? navigate(`/?view=examens&sujet=${encodeURIComponent(id)}`) : setOpenId(id));
   const openDoc = byId.get(openId) || null;
   const matiereOf = (d) => (data?.matieres || []).find((m) => m.id === d.matiere);
-  const row = (d) => <DocumentRow key={d.id} doc={d} matiere={names[d.matiere]} kept={kept.has(d.id)} onOpen={() => setOpenId(d.id)} />;
+  const row = (d) => <DocumentRow key={d.id} doc={d} matiere={names[d.matiere]} kept={kept.has(d.id)} onOpen={() => choose(d.id)} />;
 
   if (!data) {
     return status === 'loading' ? (
@@ -648,7 +664,7 @@ const BibliothequeView = () => {
   // Matière et série n'ont de sens que dans un niveau : elles repartent à zéro quand il change.
   const pick = (next) => {
     setRang(next);
-    setFilters((f) => ({ ...f, matiere: 'all', serie: 'all' }));
+    setFilters((f) => ({ ...f, matiere: 'all', classe: 'all', filiere: 'all', serie: 'all' }));
   };
   const reset = () => {
     setRang('all');
@@ -666,6 +682,13 @@ const BibliothequeView = () => {
         </p>
       ) : null}
 
+      {forExam ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 type-headline">Choisis ton épreuve</p>
+          <ActionButton onClick={() => navigate('/?view=examens')}>Retour aux examens</ActionButton>
+        </div>
+      ) : null}
+
       <label className="mb-3 flex min-h-11 items-center gap-2 rounded-full bg-ui-fill/15 px-4 focus-within:ring-2 focus-within:ring-brand-500">
         <Icon icon={Search} size="menu" className="text-ui-label-2" />
         <span className="sr-only">Chercher un document</span>
@@ -679,7 +702,7 @@ const BibliothequeView = () => {
       </label>
 
       <div role="radiogroup" aria-label="Niveau" className="thin-scroll -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1">
-        {[...RANGS, { id: 'all', label: 'Tous' }].map((r) => (
+        {[{ id: 'all', label: 'Tous' }, ...RANGS.filter((r) => counts[r.id])].map((r) => (
           <button key={r.id} type="button" role="radio" aria-checked={rang === r.id} onClick={() => pick(r.id)} className={chipClass(rang === r.id)}>
             {r.label}
             <span className="type-caption tabular-nums opacity-70">{counts[r.id] || 0}</span>
@@ -688,19 +711,25 @@ const BibliothequeView = () => {
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <FilterMenu label="Matière" allLabel="Toutes les matières" value={filters.matiere} options={subjects} text={(id) => names[id]} onChange={setFilter('matiere')} />
-        {options.annees.length ? (
-          <FilterMenu label="Année" allLabel="Toutes les années" value={filters.annee} options={options.annees} onChange={setFilter('annee')} />
+        {[
+          { key: 'classe', label: 'Classe', allLabel: 'Toutes les classes', text: classeLabel },
+          { key: 'filiere', label: 'Filière', allLabel: 'Toutes les filières' },
+          { key: 'matiere', label: 'Matière', allLabel: 'Toutes les matières', text: (id) => names[id] },
+          { key: 'annee', label: 'Année', allLabel: 'Toutes les années' },
+          { key: 'genre', label: 'Type', allLabel: 'Tous les types', text: genreLabel },
+          { key: 'serie', label: 'Série', allLabel: 'Toutes les séries', text: (v) => `Série ${v}` },
+        ]
+          // La filière n'a de sens qu'à l'université ; un filtre à choix unique n'apporte rien.
+          .filter((m) => m.key !== 'filiere' || rang === 'universite')
+          .filter((m) => filters[m.key] !== 'all' || options[m.key].length > 1)
+          .map(({ key, ...m }) => (
+            <FilterMenu key={key} {...m} value={filters[key]} options={options[key]} onChange={setFilter(key)} />
+          ))}
+        {kept.size || onlyKept ? (
+          <button type="button" aria-pressed={onlyKept} onClick={() => setOnlyKept((v) => !v)} className={chipClass(onlyKept)}>
+            Hors ligne
+          </button>
         ) : null}
-        {options.genres.length > 1 || filters.genre !== 'all' ? (
-          <FilterMenu label="Type" allLabel="Tous les types" value={filters.genre} options={options.genres} text={genreLabel} onChange={setFilter('genre')} />
-        ) : null}
-        {options.series.length ? (
-          <FilterMenu label="Série" allLabel="Toutes les séries" value={filters.serie} options={options.series} text={(s) => `Série ${s}`} onChange={setFilter('serie')} />
-        ) : null}
-        <button type="button" aria-pressed={onlyKept} onClick={() => setOnlyKept((v) => !v)} className={chipClass(onlyKept)}>
-          Hors ligne
-        </button>
         {filtered ? (
           <button type="button" onClick={reset} className="h-11 shrink-0 rounded-full px-3 type-footnote font-semibold text-brand-700 outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300">
             Réinitialiser les filtres
@@ -711,7 +740,7 @@ const BibliothequeView = () => {
         </span>
       </div>
 
-      {shared.available ? (
+      {shared.available && !forExam ? (
         <div className="mb-4">
           <ActionButton icon={Upload} onClick={() => setPublishing(true)}>Proposer un document</ActionButton>
           {shared.mine.length ? (
@@ -723,15 +752,8 @@ const BibliothequeView = () => {
       ) : null}
 
       {docs.length === 0 ? (
-        <EmptyState icon={LibraryIcon} title={emptyLevel ? 'Bientôt disponible' : 'Rien à afficher'} className="py-10">
-          {emptyLevel
-            ? `Les documents du niveau ${rangLabel(rang)} arrivent.`
-            : onlyKept && !kept.size
-              ? 'Ouvre un document : il restera disponible sans Internet.'
-              : 'Aucun document ne correspond à cette recherche.'}
-          {!emptyLevel && rang !== 'all' && q.trim() && counts.all ? (
-            <ActionButton className="mt-3" onClick={() => pick('all')}>Chercher dans tous les niveaux</ActionButton>
-          ) : null}
+        <EmptyState icon={LibraryIcon} title="Rien à afficher" className="py-10">
+          {onlyKept && !kept.size ? 'Ouvre un document : il restera disponible sans Internet.' : 'Aucun document ne correspond à cette recherche.'}
         </EmptyState>
       ) : q.trim() ? (
         <>

@@ -28,6 +28,20 @@ export const clampFloat = (r, vw, vh) => {
   };
 };
 
+/** Largeur minimale laissée au cahier quand on lui fait de la place à côté du document. */
+export const MIN_PAGE_W = 360;
+
+/**
+ * La place à réserver au bord de l'écran pour que le cahier soit À CÔTÉ du document et non dessous :
+ * `{ left, right }` en px. Rien si la fenêtre est au milieu ou s'il ne resterait pas assez pour écrire.
+ */
+export const roomBeside = (r, vw) => {
+  const none = { left: 0, right: 0 };
+  if (r.x >= vw / 2 - SCREEN_MARGIN) return r.x >= MIN_PAGE_W ? { left: 0, right: Math.round(vw - r.x) } : none;
+  if (r.x + r.w <= vw / 2 + SCREEN_MARGIN) return vw - r.x - r.w >= MIN_PAGE_W ? { left: Math.round(r.x + r.w), right: 0 } : none;
+  return none;
+};
+
 /** Redimensionnement par le haut : le bas reste fixe, la hauteur change. */
 export const resizeFromTop = (r, dy, vh) => {
   const bottom = r.y + r.h;

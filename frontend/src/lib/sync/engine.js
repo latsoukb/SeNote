@@ -175,6 +175,12 @@ export const createSyncEngine = ({ api, workspace, store, images, now = Date.now
         state.notebooks[id] = { version: row.version, fp: entryFp };
         return;
       }
+      // Dans la Corbeille ici sans avoir jamais été synchronisé (cahier retrouvé), et la version
+      // distante n'est pas plus récente : la Corbeille l'emporte, elle sera envoyée.
+      if (!k && mine.trashed && !row.trashed && (row.client_updated || 0) <= (mine.nb.updatedAt || 0)) {
+        state.notebooks[id] = { version: row.version, fp: null };
+        return;
+      }
       // Conflit : modifié ici ET ailleurs depuis la dernière synchronisation.
       const localNewer = (mine.nb.updatedAt || 0) > (row.client_updated || 0);
       if (localNewer) {

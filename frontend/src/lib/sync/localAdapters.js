@@ -1,4 +1,5 @@
 import { scopedKey } from '../accountScope';
+import { createStore as createWorkspaceStore } from '../idbStore';
 import {
   currentImageDbName,
   deleteImageDatabase,
@@ -49,7 +50,10 @@ export const localImages = {
 export const captureAccountData = () => {
   const keys = ['senote-data-v3', 'senote-data-v3.bak', 'senote-sync-v1', 'senote-drive-sync-v1', 'senote-drive-v1', 'senote-purged-v1', 'senote-senia-v1', 'senote-senia-level', 'senote-senia-quota', 'senote-byok'].map(scopedKey);
   const imageDb = currentImageDbName();
+  const overflow = createWorkspaceStore('senote-workspace');
+  const apart = ['senote-data-v3', 'senote-data-v3.bak'].map(scopedKey);
   return async () => {
+    await Promise.all(apart.map((k) => overflow.remove(k)));
     keys.forEach((k) => {
       try {
         localStorage.removeItem(k);

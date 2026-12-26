@@ -57,6 +57,9 @@ export const fetchWithProgress = async (url, onProgress) => {
 
 const isPdf = (buffer) => String.fromCharCode(...new Uint8Array(buffer.slice(0, 5))) === '%PDF-';
 
+/** La copie gardée sur l'appareil, s'il y en a une. */
+export const keptBuffer = async (id) => (await store.get(id))?.slice(0) || null;
+
 /** Le contenu du PDF : celui de l'appareil s'il y est, sinon téléchargé puis gardé. */
 export const getDocumentBuffer = async (doc, onProgress) => {
   const kept = await store.get(doc.id);

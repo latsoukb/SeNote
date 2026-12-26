@@ -1,5 +1,6 @@
 /** Rangement de la Bibliothèque : niveau, puis matière, puis année ; à l'université, filière, cycle, matière. */
 export const RANGS = [
+  { id: 'elementaire', label: 'Élémentaire' },
   { id: 'cfee', label: 'CFEE' },
   { id: 'college', label: 'Collège' },
   { id: 'bfem', label: 'BFEM' },
@@ -21,6 +22,17 @@ export const rankOf = (doc) => {
   return 'college';
 };
 
+export const CLASSES = ['ci', 'cp', 'ce1', 'ce2', 'cm1', 'cm2', '6e', '5e', '4e', '3e', '2nde', '1re', 'tle'];
+export const classeLabel = (id) => (id === 'tle' ? 'Terminale' : /^\d/.test(id) ? id : id.toUpperCase());
+
+/** Les niveaux qu'une classe fait apparaître : une 3e est au Collège et au BFEM, une Terminale au Lycée et au Bac. */
+const RANKS_OF_CLASS = {
+  ci: ['elementaire'], cp: ['elementaire'], ce1: ['elementaire'], ce2: ['elementaire'], cm1: ['elementaire'], cm2: ['elementaire', 'cfee'],
+  '6e': ['college'], '5e': ['college'], '4e': ['college'], '3e': ['college', 'bfem'],
+  '2nde': ['lycee'], '1re': ['lycee'], tle: ['lycee', 'bac'],
+};
+export const ranksOf = (doc) => (doc.niveau !== 'universite' && RANKS_OF_CLASS[doc.classe]) || [rankOf(doc)];
+
 /** Rang proposé à l'ouverture, d'après la classe choisie pour SeNia. */
 export const rankForClass = (level) =>
   ({ '6e': 'college', '5e': 'college', '4e': 'college', '3e': 'bfem', '2nde': 'lycee', '1re': 'lycee', tle: 'bac' })[level] || 'bac';
@@ -37,7 +49,7 @@ const haystack = new WeakMap();
 const textOf = (doc, matieres) => {
   let t = haystack.get(doc);
   if (t === undefined) {
-    t = ` ${fold([doc.titre, matieres[doc.matiere], doc.matiere, doc.annee, doc.serie, doc.source, doc.filiere, genreLabel(doc.genre), rangLabel(rankOf(doc))].filter(Boolean).join(' '))}`;
+    t = ` ${fold([doc.titre, matieres[doc.matiere], doc.matiere, doc.annee, doc.serie, doc.source, doc.filiere, genreLabel(doc.genre), doc.classe && classeLabel(doc.classe), rangLabel(rankOf(doc))].filter(Boolean).join(' '))}`;
     haystack.set(doc, t);
   }
   return t;
@@ -46,39 +58,77 @@ const textOf = (doc, matieres) => {
 /** Les séries d'un document : « S1A, S2A » en compte deux. */
 export const seriesOf = (doc) => String(doc.serie || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Années, natures et séries présentes dans ces documents, pour proposer seulement des filtres utiles. */
-export const facets = (docs) => ({
-  annees: [...new Set(docs.map((d) => d.annee).filter(Boolean))].sort((a, b) => b - a),
-  genres: Object.keys(GENRES).filter((g) => docs.some((d) => d.genre === g)),
-  series: [...new Set(docs.flatMap(seriesOf))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })),
-});
+/** Les filtres, du plus précis au plus large : c'est l'ordre dans lequel on les lâche. */
+const VALUES = {
+  serie: seriesOf,
+  classe: (d) => (d.classe ? [d.classe] : []),
+  filiere: (d) => (d.filiere ? [d.filiere] : []),
+  annee: (d) => (d.annee ? [d.annee] : []),
+  genre: (d) => (GENRES[d.genre] ? [d.genre] : []),
+  matiere: (d) => [d.matiere],
+};
+
+const ORDER = {
+  serie: (a, b) => a.localeCompare(b, 'fr', { numeric: true }),
+  classe: (a, b) => CLASSES.indexOf(a) - CLASSES.indexOf(b),
+  annee: (a, b) => b - a,
+  genre: (a, b) => Object.keys(GENRES).indexOf(a) - Object.keys(GENRES).indexOf(b),
+};
 
 /** Nombre de documents par niveau, et au total (`all`). */
 export const countByRank = (docs) =>
-  docs.reduce((n, d) => ({ ...n, [rankOf(d)]: (n[rankOf(d)] || 0) + 1 }), { all: docs.length });
+  docs.reduce(
+    (n, d) => ranksOf(d).reduce((m, r) => ({ ...m, [r]: (m[r] || 0) + 1 }), n),
+    { all: docs.length }
+  );
 
 /** Tous les mots tapés doivent commencer un mot du document. Un filtre à 'all' laisse tout voir. */
-export const filterDocs = (docs, matieres, { q = '', rang = 'all', matiere = 'all', annee = 'all', genre = 'all', serie = 'all' } = {}) => {
+export const filterDocs = (docs, matieres, { q = '', rang = 'all', ...filters } = {}) => {
   const words = fold(q).split(' ').filter(Boolean);
+  const active = Object.entries(filters).filter(([, value]) => value !== 'all');
   return docs.filter(
     (d) =>
-      (rang === 'all' || rankOf(d) === rang) &&
-      (matiere === 'all' || d.matiere === matiere) &&
-      (annee === 'all' || d.annee === annee) &&
-      (genre === 'all' || d.genre === genre) &&
-      (serie === 'all' || seriesOf(d).includes(serie)) &&
+      (rang === 'all' || ranksOf(d).includes(rang)) &&
+      active.every(([key, value]) => VALUES[key](d).includes(value)) &&
       words.every((w) => textOf(d, matieres).includes(` ${w}`))
   );
+};
+
+/**
+ * Les choix proposés par chaque filtre : seulement ceux qui, avec la recherche, le niveau et les
+ * AUTRES filtres, gardent au moins un document. Aucun choix affiché ne mène à une liste vide.
+ */
+export const optionsFor = (docs, matieres, selection) =>
+  Object.fromEntries(
+    Object.entries(VALUES).map(([key, of]) => {
+      const found = [...new Set(filterDocs(docs, matieres, { ...selection, [key]: 'all' }).flatMap(of))];
+      const byName = (a, b) => String(matieres[a] || a).localeCompare(String(matieres[b] || b), 'fr');
+      return [key, found.sort(ORDER[key] || byName)];
+    })
+  );
+
+/**
+ * Une recherche qui contredit les filtres les lâche, un à un, jusqu'à montrer des documents.
+ * La sélection est rendue telle quelle si elle en montre déjà, ou si le mot n'existe nulle part.
+ */
+export const settle = (docs, matieres, selection) => {
+  if (filterDocs(docs, matieres, selection).length || !filterDocs(docs, matieres, { q: selection.q }).length) return selection;
+  const next = { ...selection };
+  for (const key of [...Object.keys(VALUES), 'rang']) {
+    next[key] = 'all';
+    if (filterDocs(docs, matieres, next).length) break;
+  }
+  return next;
 };
 
 /**
  * Sections repliables, dans l'ordre : `{ key, titre, count, years: [{ annee, docs }] }`.
  * Le titre dit le niveau (quand on les montre tous), la filière et le cycle (université), puis la matière.
  */
-export const groupDocs = (docs, matieres, showRank = false) => {
+export const groupDocs = (docs, matieres, showRank = false, selected = 'all') => {
   const groups = new Map();
   docs.forEach((d) => {
-    const rang = rankOf(d);
+    const rang = selected === 'all' ? rankOf(d) : selected;
     const parts = [
       showRank ? rangLabel(rang) : null,
       rang === 'universite' ? d.filiere : null,

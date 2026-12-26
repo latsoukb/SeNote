@@ -14,7 +14,7 @@ create table if not exists public.library_submissions (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid        not null references auth.users (id) on delete cascade,
   titre      text        not null check (char_length(titre) between 4 and 160),
-  niveau     text        not null check (niveau in ('cfee','college','bfem','lycee','bac','universite')),
+  niveau     text        not null check (niveau in ('elementaire','cfee','college','bfem','lycee','bac','universite')),
   matiere    text        not null check (matiere ~ '^[a-z-]{2,30}$'),
   annee      integer     check (annee between 1990 and 2100),
   genre      text        not null check (genre in ('sujet','corrige','cours','exercices','fascicule')),

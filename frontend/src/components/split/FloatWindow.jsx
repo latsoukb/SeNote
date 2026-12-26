@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSplit } from '../../context/SplitContext';
 import { clampFloat, defaultFloat, resizeFromCorner, resizeFromLeft, resizeFromTop } from '../../lib/split/geometry';
+import { cn } from '@/lib/utils';
 import SplitReader from './SplitReader';
 import { capture } from '../../lib/pointer';
 
@@ -26,7 +27,7 @@ export const useViewport = () => {
  * La page lue vit dans le contexte : elle ne se perd pas.
  */
 const FloatWindow = ({ vp }) => {
-  const { reference, float: stored, floatAt } = useSplit();
+  const { reference, float: stored, floatAt, tucked, setTucked } = useSplit();
   const base = clampFloat(stored || defaultFloat(vp.w, vp.h), vp.w, vp.h);
   const [live, setLive] = useState(null); // rectangle pendant un geste
   const gesture = useRef(null);
@@ -66,13 +67,41 @@ const FloatWindow = ({ vp }) => {
   const leftProps = handle((r, dx) => resizeFromLeft(r, dx, vp.w));
   const cornerProps = handle((r, dx, dy) => resizeFromCorner(r, dx, dy, vp.w, vp.h));
 
+  // Rangée, la fenêtre glisse hors de l'écran par le bord le plus proche, et une languette la rappelle.
+  const onRight = rect.x + rect.w / 2 >= vp.w / 2;
+  const away = onRight ? vp.w - rect.x : -(rect.x + rect.w);
+  const title = reference.doc.titre;
+
   return (
+    <>
+    {tucked ? (
+      <button
+        type="button"
+        data-split-tab
+        onClick={() => setTucked(false)}
+        aria-label={`Ressortir : ${title}`}
+        className={cn(
+          'fixed top-1/2 z-[46] flex min-h-24 w-11 -translate-y-1/2 items-center justify-center bg-brand-600 py-3 type-footnote font-semibold text-white shadow-[0_4px_16px_rgb(0_0_0/0.3)] outline-none focus-visible:ring-2 focus-visible:ring-brand-300',
+          onRight ? 'right-0 rounded-l-2xl' : 'left-0 rounded-r-2xl'
+        )}
+      >
+        <span className="max-h-40 truncate [writing-mode:vertical-rl]">{title}</span>
+      </button>
+    ) : null}
     <div
       data-split-float
+      data-tucked={tucked || undefined}
       role="dialog"
       aria-label="Document en fenêtre flottante"
-      className="fixed z-[45] overflow-hidden rounded-2xl bg-ui-surface shadow-[0_8px_30px_rgb(0_0_0/0.35),0_0_0_0.5px_rgb(0_0_0/0.2)]"
-      style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
+      className="fixed z-[45] overflow-hidden rounded-2xl bg-ui-surface shadow-[0_8px_30px_rgb(0_0_0/0.35),0_0_0_0.5px_rgb(0_0_0/0.2)] transition-[transform,visibility] duration-300 ease-out motion-reduce:transition-none"
+      style={{
+        left: rect.x,
+        top: rect.y,
+        width: rect.w,
+        height: rect.h,
+        transform: tucked ? `translateX(${away}px)` : undefined,
+        visibility: tucked ? 'hidden' : 'visible',
+      }}
     >
       <SplitReader headerProps={headerProps} />
       <div
@@ -101,6 +130,7 @@ const FloatWindow = ({ vp }) => {
         <span aria-hidden="true" className="h-4 w-4 rounded-br-lg border-b-[3px] border-r-[3px] border-ui-label-2/70" />
       </div>
     </div>
+    </>
   );
 };
 
