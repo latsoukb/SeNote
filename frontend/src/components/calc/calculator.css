@@ -85,24 +85,22 @@
 .cc-brand {
   left: calc(var(--u) * 108); top: calc(var(--u) * 84); color: var(--ink); font-size: calc(var(--u) * 54); font-weight: 700; letter-spacing: -.01em;
 }
-/* Réglages : à côté de la coque, jamais dessus. 44 px au doigt ; 30 px sur l'arête quand l'écran n'a plus de place. */
-.cc-dock { display: flex; gap: 8px; --d: 44px; }
-.cc-dock-left { right: calc(100% + 10px); flex-direction: column; }
-.cc-dock-right { left: calc(100% + 10px); flex-direction: column; }
-.cc-dock-below { top: calc(100% + 12px); left: 50%; transform: translateX(-50%); }
-.cc-dock-above { bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
-.cc-dock-corner { left: -9px; top: -9px; z-index: 3; gap: 6px; --d: 30px; }
-.cc-tool, .cc-swatch {
-  position: relative; flex: none; width: var(--d); height: var(--d); padding: 0; border-radius: 50%; outline: none; cursor: pointer;
-  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgb(0 0 0 / .4); transition: transform .1s ease-out;
+/* Couleur : petit bouton et menu à côté de la coque, jamais dessus. */
+.cc-dock { display: flex; }
+.cc-dock-left { right: calc(100% + 8px); }
+.cc-dock-right { left: calc(100% + 8px); }
+.cc-tool {
+  position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid rgb(255 255 255 / .55);
+  border-radius: 50%; color: #fff; background: rgb(58 58 60 / .72); box-shadow: 0 1px 4px rgb(0 0 0 / .25); outline: none; cursor: pointer;
 }
-.cc-tool { display: grid; place-items: center; color: #fff; background: #3a3a3c; }
-.cc-tool svg { width: calc(var(--d) * .45); height: calc(var(--d) * .45); }
-.cc-tool:disabled { color: rgb(255 255 255 / .35); cursor: default; }
-.cc-swatch { background: radial-gradient(circle at 35% 28%, var(--body-hi), var(--body) 55%, var(--body-lo)); }
-.cc-swatch[aria-pressed='true'] { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #0a84ff, 0 3px 8px rgb(0 0 0 / .4); }
-.cc-dock-corner .cc-tool::after, .cc-dock-corner .cc-swatch::after { content: ''; position: absolute; inset: -7px -3px; }
-.cc-tool:active:not(:disabled), .cc-swatch:active { transform: scale(.9); }
+.cc-tool::after { content: ''; position: absolute; inset: -8px; }
+.cc-menu { display: flex; flex-direction: column; padding: 2px; border-radius: 16px; background: rgb(58 58 60 / .9); box-shadow: 0 3px 10px rgb(0 0 0 / .3); }
+.cc-swatch { position: relative; width: 28px; height: 28px; padding: 0; border: 0; background: none; outline: none; cursor: pointer; }
+.cc-swatch::before {
+  content: ''; position: absolute; inset: 5px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, var(--body-hi), var(--body) 55%, var(--body-lo));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
+}
+.cc-swatch[aria-pressed='true']::before { box-shadow: 0 0 0 2px #fff; }
 
 .cc-solar {
   left: calc(var(--u) * 400); top: calc(var(--u) * 70); width: calc(var(--u) * 393); height: calc(var(--u) * 150); border-radius: calc(var(--u) * 14);
@@ -236,7 +234,7 @@
 .cc-launcher:focus-visible { outline: 2px solid hsl(var(--ui-label)); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc-cap, .cc-close, .cc-tool, .cc-swatch, .cc-pop::before { transition: none; }
+  .cc-cap, .cc-close, .cc-pop::before { transition: none; }
   .cc-pop, .is-open > .cc-pop { transform: none; transition: opacity .16s ease-out; }
   .cc-cursor { animation: none; }
 }

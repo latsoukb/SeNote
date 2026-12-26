@@ -1,5 +1,4 @@
 /** Préférences de la calculatrice (couleur, unité, format, position), gardées sur cet appareil. */
-import { MAX_SCALE, MIN_SCALE } from './layout';
 import { UNITS } from './math';
 
 const KEY = 'senote-calc-prefs';
@@ -37,7 +36,6 @@ export const DEFAULT_PREFS = {
   mode: 'COMP',
   io: 'math',
   fracMode: 'd/c',
-  scale: 1,
 };
 
 /** Ne garde que des valeurs connues : une préférence corrompue ne casse pas la calculatrice. */
@@ -54,7 +52,6 @@ export const sanitizePrefs = (raw) => {
     mode: MODE_IDS.includes(p.mode) ? p.mode : DEFAULT_PREFS.mode,
     io: p.io === 'line' ? 'line' : 'math',
     fracMode: p.fracMode === 'ab/c' ? 'ab/c' : 'd/c',
-    scale: Number.isFinite(p.scale) && p.scale >= MIN_SCALE && p.scale <= MAX_SCALE ? p.scale : 1,
   };
 };
 

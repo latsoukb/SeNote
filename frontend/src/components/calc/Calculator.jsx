@@ -1,13 +1,13 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'framer-motion';
-import { Calculator as CalculatorIcon, Minus, Palette, Plus, X } from 'lucide-react';
+import { Calculator as CalculatorIcon, Palette, X } from 'lucide-react';
 import { startPanelDrag } from '@/lib/panelDrag';
 import { FADE, PRESS_SCALE, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib/motion';
 import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
 import { initialState, press, prefsOf, wake } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
-import { dockSide, fitSize, roomForDock, stepScale } from '@/lib/calc/layout';
+import { dockSide, fitSize, roomForDock } from '@/lib/calc/layout';
 import { BODY, FACE } from './faceplate';
 import './calculator.css';
 import { capture } from '../../lib/pointer';
@@ -148,40 +148,43 @@ const Lcd = memo(({ state }) => {
 Lcd.displayName = 'Lcd';
 
 /**
- * Réglages posés à côté de la coque, jamais dessus : taille et couleur. Les couleurs ne s'affichent
- * que le temps d'en choisir une. Sur un écran sans aucune place, ils tiennent sur l'arête du haut.
+ * Couleur de la coque : un petit bouton à côté, jamais dessus, et un menu qui ne montre les couleurs que le
+ * temps d'en choisir une.
  */
-const Dock = ({ side, top, size, shell, onScale, onShell }) => {
-  const [choosing, setChoosing] = useState(false);
+const ColorMenu = ({ side, top, shell, onShell }) => {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  // Un appui ailleurs le referme, sans avaler le geste.
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => !root.current?.contains(e.target) && setOpen(false);
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [open]);
+
   return (
-    <div className={`cc-dock cc-dock-${side}`} style={side === 'below' || side === 'above' ? undefined : { top }} role="group" aria-label="Réglages de la calculatrice">
-      {choosing ? (
-        SHELLS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            data-shell={s.id}
-            className="cc-swatch"
-            aria-label={`Couleur ${s.label}`}
-            aria-pressed={shell === s.id}
-            onClick={() => {
-              onShell(s.id);
-              setChoosing(false);
-            }}
-          />
-        ))
+    <div ref={root} className={`cc-dock cc-dock-${side}`} style={{ top }}>
+      {open ? (
+        <div className="cc-menu" role="group" aria-label="Couleurs">
+          {SHELLS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              data-shell={s.id}
+              className="cc-swatch"
+              aria-label={`Couleur ${s.label}`}
+              aria-pressed={shell === s.id}
+              onClick={() => {
+                onShell(s.id);
+                setOpen(false);
+              }}
+            />
+          ))}
+        </div>
       ) : (
-        <>
-          <button type="button" className="cc-tool" aria-label="Couleur de la calculatrice" aria-expanded={false} onClick={() => setChoosing(true)}>
-            <Palette aria-hidden="true" />
-          </button>
-          <button type="button" className="cc-tool" aria-label="Réduire la calculatrice" disabled={!size.canShrink} onClick={() => onScale(-1)}>
-            <Minus aria-hidden="true" />
-          </button>
-          <button type="button" className="cc-tool" aria-label="Agrandir la calculatrice" disabled={!size.canGrow} onClick={() => onScale(1)}>
-            <Plus aria-hidden="true" />
-          </button>
-        </>
+        <button type="button" className="cc-tool" aria-label="Couleur de la calculatrice" aria-expanded={false} onClick={() => setOpen(true)}>
+          <Palette size={14} strokeWidth={2} aria-hidden="true" />
+        </button>
       )}
     </div>
   );
@@ -190,12 +193,11 @@ const Dock = ({ side, top, size, shell, onScale, onShell }) => {
 const Calculator = ({ open, onOpenChange }) => {
   const [saved] = useState(loadPrefs);
   const [state, setState] = useState(() => initialState(saved));
-  const [scale, setScale] = useState(saved.scale);
-  const [size, setSize] = useState(() => fitSize(screen(), saved.scale));
-  const [dock, setDock] = useState({ side: 'left', top: 40 });
-  /** La taille et le côté affichés, pour garder les boutons sous le doigt quand la taille change. */
-  const shown = useRef({ size: null, side: null });
+  const [size, setSize] = useState(() => fitSize(screen()));
   const [held, setHeld] = useState(false);
+  const [dock, setDock] = useState({ side: 'left', top: 40 });
+  /** Le côté du bouton de couleur, gardé tant qu'il a sa place. */
+  const side = useRef(null);
   const spot = useRef(saved.x === null || saved.y === null ? null : { x: saved.x, y: saved.y });
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -209,8 +211,8 @@ const Calculator = ({ open, onOpenChange }) => {
   const prefs = prefsOf(state);
   const prefsKey = JSON.stringify(prefs);
   const remember = useCallback(() => {
-    savePrefs({ ...JSON.parse(prefsKey), scale, x: spot.current?.x ?? null, y: spot.current?.y ?? null });
-  }, [prefsKey, scale]);
+    savePrefs({ ...JSON.parse(prefsKey), x: spot.current?.x ?? null, y: spot.current?.y ?? null });
+  }, [prefsKey]);
   useEffect(remember, [remember]);
 
   // SHIFT puis AC (OFF) range la calculatrice. Elle ne se rallume qu'à la prochaine ouverture :
@@ -222,32 +224,20 @@ const Calculator = ({ open, onOpenChange }) => {
     if (open) setState(wake);
   }, [open]);
 
-  /** Choisit le côté des réglages pour la coque posée en `at`. */
+  /** Choisit le côté du bouton de couleur pour la coque posée en `at`. */
   const park = useCallback((at, next) => {
-    const side = dockSide(at, next, screen(), shown.current.side);
-    shown.current.side = side;
-    // Coque plus haute que l'écran et remontée : les réglages restent visibles.
-    setDock({ side, top: side === 'corner' ? Math.max(-9, 4 - at.y) : Math.max(40, 12 - at.y) });
+    side.current = dockSide(at, next, screen(), side.current);
+    // Coque plus haute que l'écran et remontée : le bouton reste visible.
+    setDock({ side: side.current, top: Math.max(40, 12 - at.y) });
   }, []);
 
-  // Ouverture, changement de taille, rotation : toujours à la bonne taille et dans l'écran.
+  // Ouverture, rotation, fenêtre redimensionnée : toujours à la bonne taille et dans l'écran.
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = () => {
-      const next = fitSize(screen(), scale);
-      setSize(next);
-      const old = shown.current.size;
-      shown.current.size = next;
-      let from = spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 };
-      // Changement de taille : le bord qui porte les réglages ne bouge pas.
-      if (old && old.width !== next.width) {
-        from = {
-          x: x.get() + (shown.current.side === 'right' ? old.width - next.width : 0),
-          y: y.get() + (shown.current.side === 'below' ? old.height - next.height : 0),
-        };
-      }
-      const at = settle(from, next);
-      if (old && old.width !== next.width) spot.current = at;
+      const next = fitSize(screen());
+      setSize((old) => (old.width === next.width && old.height === next.height ? old : next));
+      const at = settle(spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 }, next);
       x.stop();
       y.stop();
       x.set(at.x);
@@ -257,9 +247,7 @@ const Calculator = ({ open, onOpenChange }) => {
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [open, scale, x, y, park]);
-
-  const rescale = (direction) => setScale(stepScale(size.scale, direction));
+  }, [open, x, y, park]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -357,13 +345,11 @@ const Calculator = ({ open, onOpenChange }) => {
         <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
           <X size={15} strokeWidth={2.6} aria-hidden="true" />
         </button>
-        <Dock
+        <ColorMenu
           key={open ? 'open' : 'closed'}
           side={dock.side}
           top={dock.top}
-          size={size}
           shell={state.shell}
-          onScale={rescale}
           onShell={(id) => setState((st) => ({ ...st, shell: id }))}
         />
       </div>
