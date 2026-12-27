@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   ClipboardList,
+  ShieldCheck,
   Copy,
   Folder,
   Inbox,
@@ -194,6 +195,8 @@ const LibrarySidebar = ({
   showStudy,
   showDevoirs,
   devoirsBadge,
+  showAdmin,
+  adminBadge,
   showExams,
   showFriends,
   friendsBadge,
@@ -234,6 +237,15 @@ const LibrarySidebar = ({
           badge={devoirsBadge > 0 ? devoirsBadge : null}
           active={view === 'devoirs'}
           onClick={() => onNavigate('devoirs')}
+        />
+      ) : null}
+      {showAdmin ? (
+        <SidebarRow
+          icon={ShieldCheck}
+          label="Administration"
+          badge={adminBadge > 0 ? adminBadge : null}
+          active={view === 'admin'}
+          onClick={() => onNavigate('admin')}
         />
       ) : null}
       {showSenia ? (

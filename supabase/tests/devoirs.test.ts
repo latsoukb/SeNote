@@ -248,17 +248,16 @@ test("notifications : classe à la création, enseignant à la remise, élève a
   assert.deepEqual(await outbox(), [[AWA, "Copie corrigée", "view=devoirs"]]);
 });
 
-test("suppression : les fichiers s'effacent, puis le devoir et les copies", async () => {
+test("supprimer un devoir l’archive : fichiers, copies et notes restent", async () => {
   const { as, root, one, removes, assign, submit, copyPath, db } = await setup();
   const d = await assign();
   await submit(d, AWA);
   await as(PROF);
-  const files: string[] = await one(`select devoir_files('${d}')`);
-  assert.deepEqual(files.sort(), [copyPath(d, AWA), `sujets/${PROF}/${file(1)}`].sort());
-  for (const f of files) assert.ok(await removes(f), f);
+  assert.deepEqual(await one(`select devoir_files('${d}')`), []);
+  for (const f of [copyPath(d, AWA), `sujets/${PROF}/${file(1)}`]) assert.equal(await removes(f), false, f);
   await one(`select devoir_delete('${d}')`);
   await root();
-  assert.equal((await db.query("select 1 from devoir_copies")).rows.length, 0);
+  assert.equal((await db.query("select 1 from devoir_copies")).rows.length, 1);
 });
 
 test("supprimer une classe l’archive : rien n’est effacé, et elle se restaure", async () => {

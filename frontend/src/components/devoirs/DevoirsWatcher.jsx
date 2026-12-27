@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useExamSession } from '../../lib/exam/store';
@@ -8,11 +8,13 @@ import { announcements } from '../../lib/devoirs/status';
 
 const POLL_MS = 60_000;
 
-/** Tient la liste des devoirs à jour et annonce les nouveautés (jamais pendant une épreuve). */
+/** Tient la liste des devoirs à jour et annonce les nouveautés (jamais pendant une épreuve ni dans un cahier). */
 const DevoirsWatcher = () => {
   const { user } = useAuth();
   const { data, userId } = useDevoirs();
   const navigate = useNavigate();
+  // Dans un cahier, le message couvrirait les boutons du bas : il attend le retour à l'accueil.
+  const writing = useLocation().pathname.startsWith('/notebook/');
   const exam = useExamSession();
   const go = useRef(navigate);
   go.current = navigate;
@@ -36,7 +38,7 @@ const DevoirsWatcher = () => {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!userId || !data || exam) return;
+    if (!userId || !data || exam || writing) return;
     const key = `senote-devoirs-seen:${userId}`;
     let seen;
     try {
@@ -58,7 +60,7 @@ const DevoirsWatcher = () => {
       duration: 8000,
       action: { label: 'Voir', onClick: () => go.current(`/?view=devoirs${fresh.length > 1 ? '' : `&devoir=${first.devoir}`}`) },
     });
-  }, [data, userId, exam]);
+  }, [data, userId, exam, writing]);
 
   return null;
 };

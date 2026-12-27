@@ -1,4 +1,4 @@
-import { announcements, duration, parseMark, pending, planningEvents, studentState, teacherState } from './status';
+import { announcements, duration, pending, planningEvents, schoolYear, schoolYearLabel, studentState } from './status';
 import { eventError } from '../planning/events';
 
 const NOW = Date.parse('2026-03-10T10:00:00Z');
@@ -11,16 +11,10 @@ test('couleurs : blanc, jaune, rouge, vert', () => {
   expect(studentState({ due_at: due(1), copy: { late: true } }, NOW).label).toBe('Remis en retard');
   expect(studentState({ due_at: due(-25), copy: null }, NOW).label).toBe('En retard de 1 j 1 h');
   expect(studentState({ due_at: due(1), copy: { returned_at: due(0) } }, NOW).id).toBe('returned');
-  expect(teacherState({ due_at: due(-1) }, NOW).id).toBe('closed');
 });
 
 test('durées', () => {
   expect([duration(1000), duration(3600_000), duration(3660_000), duration(48 * 3600_000)]).toEqual(['1 min', '1 h', '1 h 1 min', '2 j']);
-});
-
-test('note saisie', () => {
-  expect([parseMark('15,5', 20), parseMark('0', 20), parseMark('', 20)]).toEqual([15.5, 0, null]);
-  ['21', '-1', 'abc', '1e1', '12.345'].forEach((v) => expect(parseMark(v, 20)).toBeNaN());
 });
 
 test('agenda : seulement ce qui reste à rendre, événements valides même à minuit', () => {
@@ -36,9 +30,9 @@ test('agenda : seulement ce qui reste à rendre, événements valides même à m
 });
 
 test('annonces : une seule fois chacune', () => {
-  const data = { learning: [{ id: 'a', title: 'T', due_at: due(5), copy: null }], teaching: [{ id: 'b', title: 'U', submitted: 2, graded: 1 }] };
+  const data = { learning: [{ id: 'a', title: 'T', due_at: due(5), copy: null }] };
   const first = announcements(data, new Set());
-  expect(first.fresh).toHaveLength(2);
+  expect(first.fresh).toHaveLength(1);
   expect(announcements(data, new Set(first.keys)).fresh).toHaveLength(0);
 });
 
@@ -46,9 +40,15 @@ test('classe archivée : plus rien à rendre ni à annoncer, la correction reste
   const now = Date.parse('2026-12-01T12:00:00Z');
   const d = { id: 'a', title: 'T', archived: true, due_at: '2026-12-02T12:00:00Z' };
   expect(studentState(d, now).label).toBe('Classe archivée');
-  expect(teacherState(d, now).label).toBe('Classe archivée');
   expect(pending([d], now)).toEqual([]);
   expect(planningEvents([d])).toEqual([]);
   expect(announcements({ learning: [d] }, new Set()).fresh).toEqual([]);
   expect(studentState({ ...d, copy: { returned_at: '2026-12-01T10:00:00Z' } }, now).label).toBe('Corrigé');
+});
+
+test('année scolaire : elle change au 1er septembre', () => {
+  expect([schoolYear('2026-08-31T23:59:00Z'), schoolYear('2026-09-01T00:00:00Z'), schoolYear('2027-07-15T12:00:00Z')]).toEqual([2025, 2026, 2026]);
+  expect(schoolYearLabel(2026)).toBe('2026-2027');
+  const past = { id: 'vieux', title: 'T', due_at: '2026-06-10T10:00:00Z', copy: null };
+  expect(pending([past], Date.parse('2026-10-01T10:00:00Z'))).toEqual([]);
 });

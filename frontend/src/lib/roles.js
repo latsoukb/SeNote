@@ -6,7 +6,7 @@ import { supabase } from './supabase';
 
 export const ROLES = [
   { id: 'student', label: 'Élève', detail: 'SeNia t’aide selon ton niveau, sans jamais donner la solution.' },
-  { id: 'teacher', label: 'Enseignant', detail: 'Classes sur JokkoNote, après validation de ton compte.' },
+  { id: 'teacher', label: 'Enseignant', detail: 'Tes classes et tes devoirs sont dans JokkoNote.' },
   { id: 'other', label: 'Autre', detail: 'Usage libre. SeNia guide aussi sans donner la solution.' },
 ];
 export const roleLabel = (id) => ROLES.find((r) => r.id === id)?.label || '';

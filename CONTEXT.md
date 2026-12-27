@@ -71,7 +71,7 @@ Dans la Bibliothèque, tout autre support qui n'est ni un fascicule, ni un livre
 ### Ma classe
 
 **JokkoNote** :
-L'application du professeur, distincte de SeNote, qui envoie les communications aux élèves. L'élève ne voit jamais ce nom.
+Le bureau du professeur, distinct de SeNote : classes, devoirs, correction, notes et communications. SeNote n'a plus de fonctions de professeur ; il y renvoie l'enseignant. L'élève n'en a pas l'usage.
 
 **Communication** :
 Un document ou un message envoyé par le professeur via JokkoNote à l'élève.
@@ -93,6 +93,16 @@ _À éviter_ : turnin, assignment
 
 **Classe archivée** :
 Ce que devient une classe « supprimée » par son enseignant : plus de nouveaux membres, devoirs ni remises ; les élèves, devoirs, copies et notes sont conservés et la classe peut être restaurée.
+
+**Devoir supprimé** :
+Archivé, jamais effacé : les copies et les notes restent, et l'enseignant peut le restaurer.
+
+**Année scolaire** :
+De septembre à août (calendrier sénégalais) ; un devoir appartient à l'année de sa date limite. Les années passées forment l'archive.
+_À éviter_ : session
+
+**Pré-correction** :
+Ce que SeNia propose à l'enseignant sur une copie : erreurs repérées et note selon le barème. Jamais une note tant que l'enseignant ne l'a pas enregistrée.
 
 **Remise** :
 L'envoi de sa copie par l'élève, datée par le serveur ; « en retard » après la date limite.

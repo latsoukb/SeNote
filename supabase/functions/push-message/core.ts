@@ -19,7 +19,7 @@ export interface MessageClaim {
 }
 /** Demande d'ami, cahier reçu, invitation ou rappel (file `push_outbox`). */
 export interface NoticeClaim {
-  type: "friend" | "share" | "invite" | "planning" | "devoir";
+  type: "friend" | "share" | "invite" | "planning" | "devoir" | "admin";
   title: string;
   body: string;
   tag: string;

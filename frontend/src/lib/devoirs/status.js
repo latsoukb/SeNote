@@ -5,6 +5,15 @@ export const SOON_MS = 3 * DAY;
 
 export const timeOf = (iso) => new Date(iso).getTime();
 
+/** Année scolaire sénégalaise (octobre à juillet), comptée à partir du 1er septembre. Dakar est à UTC+0. */
+export const schoolYear = (at) => {
+  const d = new Date(at);
+  return d.getUTCMonth() >= 8 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+};
+export const schoolYearLabel = (year) => `${year}-${year + 1}`;
+/** L'année d'un devoir est celle de sa date limite. */
+export const devoirYear = (devoir) => schoolYear(devoir.due_at);
+
 /** « 3 j 4 h », « 5 h 12 min », « 12 min » : arrondi à la minute supérieure. */
 export const duration = (ms) => {
   const min = Math.max(1, Math.ceil(Math.abs(ms) / 60_000));
@@ -23,19 +32,11 @@ export const studentState = (devoir, now) => {
   const copy = devoir.copy;
   if (copy?.returned_at) return { id: 'returned', tone: 'green', label: 'Corrigé' };
   if (copy) return { id: 'done', tone: 'green', label: copy.late ? 'Remis en retard' : 'Remis' };
-  if (devoir.archived) return { id: 'archived', tone: 'white', label: 'Classe archivée' };
+  if (devoir.archived) return { id: 'archived', tone: 'white', label: devoir.removed ? 'Retiré' : devoir.left ? 'Classe quittée' : 'Classe archivée' };
   const left = timeOf(devoir.due_at) - now;
   if (left <= 0) return { id: 'overdue', tone: 'red', label: `En retard de ${duration(left)}` };
   const tone = left <= DAY ? 'red' : left <= SOON_MS ? 'yellow' : 'white';
   return { id: 'todo', tone, label: `Reste ${duration(left)}` };
-};
-
-/** Pour l'enseignant : le temps qu'il reste à la classe. */
-export const teacherState = (devoir, now) => {
-  if (devoir.archived) return { id: 'archived', tone: 'white', label: 'Classe archivée' };
-  const left = timeOf(devoir.due_at) - now;
-  if (left <= 0) return { id: 'closed', tone: 'white', label: 'Date passée' };
-  return { id: 'open', tone: left <= DAY ? 'red' : left <= SOON_MS ? 'yellow' : 'white', label: `Reste ${duration(left)}` };
 };
 
 export const TONES = {
@@ -48,19 +49,11 @@ export const TONES = {
 export const formatDate = (iso) =>
   new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-/** « 15,5 » → 15.5 ; null si vide ; NaN si ce n'est pas une note entre 0 et `max`. */
-export const parseMark = (text, max) => {
-  const raw = String(text ?? '').trim().replace(',', '.');
-  if (!raw) return null;
-  const value = /^\d+(\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
-  return value >= 0 && value <= max ? value : NaN;
-};
-
 export const formatMark = (mark, max) => `${String(mark).replace('.', ',')} / ${max}`;
 
 /** À rendre, du plus urgent au moins urgent. Une classe archivée n'attend plus rien. */
 export const pending = (learning, now) =>
-  (learning || []).filter((d) => !d.copy && !d.archived).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at));
+  (learning || []).filter((d) => !d.copy && !d.archived && devoirYear(d) >= schoolYear(now)).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at));
 
 const pad = (n) => String(n).padStart(2, '0');
 /** La date limite dans l'emploi du temps : une demi-heure qui finit à l'heure limite, sans franchir minuit. */
@@ -91,9 +84,6 @@ export const announcements = (data, seen) => {
   (data?.learning || []).forEach((d) => {
     if (!d.copy && !d.archived) items.push({ key: `new:${d.id}:${d.due_at}`, devoir: d.id, title: 'Devoir à rendre', body: `${d.title} · ${formatDate(d.due_at)}` });
     if (d.copy?.returned_at) items.push({ key: `ret:${d.id}:${d.copy.returned_at}`, devoir: d.id, title: 'Copie corrigée', body: d.title });
-  });
-  (data?.teaching || []).forEach((d) => {
-    if (d.submitted > d.graded) items.push({ key: `sub:${d.id}:${d.submitted}`, devoir: d.id, title: 'Copie à corriger', body: `${d.title} · ${d.submitted} remise(s)` });
   });
   return { keys: items.map((i) => i.key), fresh: items.filter((i) => !seen.has(i.key)) };
 };

@@ -18,6 +18,7 @@ import {
   hasStudentLockPin,
   setStudentLockPin,
 } from '../lib/studentScreenLock';
+import { userMessage } from '../lib/userMessage';
 
 const StudentScreenLockSettings = () => {
   const [deviceOwner, setDeviceOwner] = useState(false);
@@ -46,7 +47,7 @@ const StudentScreenLockSettings = () => {
       await openSystemSettings('security');
       toast.message('Configurez votre PIN dans le panneau Android, puis revenez à SeNote.');
     } catch (e) {
-      toast.error(e.message || 'Panneau indisponible — activez Device Owner d\'abord.');
+      toast.error(userMessage(e, 'Panneau indisponible — activez Device Owner d\'abord.'));
     }
   };
 
@@ -65,7 +66,7 @@ const StudentScreenLockSettings = () => {
       setConfirm('');
       await refresh();
     } catch (e) {
-      toast.error(e.message || 'Enregistrement impossible');
+      toast.error(userMessage(e, 'Enregistrement impossible'));
     } finally {
       setSaving(false);
     }

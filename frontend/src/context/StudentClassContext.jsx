@@ -19,6 +19,7 @@ import {
   saveStoredStudentName,
 } from '../lib/classSync';
 import { isPublicEdition } from '../lib/edition';
+import { userMessage } from '../lib/userMessage';
 
 const SEEN_KEY = 'senote-seen-comms';
 const ANNOUNCED_KEY = 'senote-announced-comms';
@@ -160,7 +161,7 @@ export const StudentClassProvider = ({ children }) => {
       }
       return { ok: true, newItems };
     } catch (err) {
-      setSyncError(err?.message || 'Sync impossible');
+      setSyncError(userMessage(err, 'Sync impossible'));
       return { ok: false, newItems: [] };
     } finally {
       setSyncing(false);

@@ -33,6 +33,35 @@ create table if not exists public.school_classes (
 -- Une classe ne s'efface pas : elle s'archive (élèves, devoirs, copies et notes restent), puis se restaure.
 alter table public.school_classes add column if not exists archived_at timestamptz;
 
+-- Supprimer le compte d'un enseignant n'efface rien : ses classes restent, sans enseignant, et sont archivées.
+alter table public.school_classes alter column teacher_id drop not null;
+alter table public.school_classes drop constraint if exists school_classes_teacher_id_fkey;
+alter table public.school_classes add constraint school_classes_teacher_id_fkey
+  foreign key (teacher_id) references auth.users (id) on delete set null;
+
+create or replace function public._archive_classes_of_deleted()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.school_classes set archived_at = coalesce(archived_at, now()) where teacher_id = old.id;
+  return old;
+end;
+$$;
+revoke all on function public._archive_classes_of_deleted() from public, anon, authenticated;
+drop trigger if exists archive_classes_of_deleted on auth.users;
+create trigger archive_classes_of_deleted before delete on auth.users
+  for each row execute function public._archive_classes_of_deleted();
+
+-- Demandes refusées (la ligne reste ; une nouvelle demande, faite ensuite, réapparaît).
+create table if not exists public.teacher_rejections (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  rejected_at timestamptz not null default now()
+);
+
+-- Administrateurs de SeNote. Aucune écriture depuis l'app : voir set_admin() à la fin du fichier.
+create table if not exists public.app_admins (
+  user_id uuid primary key references auth.users (id) on delete cascade
+);
+
 create table if not exists public.school_class_members (
   class_id     uuid not null references public.school_classes (id) on delete cascade,
   user_id      uuid not null references auth.users (id) on delete cascade,
@@ -45,6 +74,9 @@ alter table public.account_roles enable row level security;
 alter table public.teacher_approvals enable row level security;
 alter table public.school_classes enable row level security;
 alter table public.school_class_members enable row level security;
+alter table public.teacher_rejections enable row level security;
+alter table public.app_admins enable row level security;
+revoke all on public.teacher_rejections, public.app_admins from anon, authenticated;
 revoke all on public.account_roles, public.teacher_approvals, public.school_classes, public.school_class_members
   from anon, authenticated;
 
@@ -52,6 +84,18 @@ create or replace function public._is_teacher(p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.account_roles r join public.teacher_approvals a using (user_id)
                   where r.user_id = p_user and r.role = 'teacher');
+$$;
+
+-- Une demande « enseignant » est refusée tant que le compte n'en a pas refait une.
+create or replace function public._is_rejected(p_user uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.teacher_rejections x join public.account_roles r using (user_id)
+                  where x.user_id = p_user and x.rejected_at >= coalesce(r.changed_at, r.chosen_at));
+$$;
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.app_admins a where a.user_id = auth.uid());
 $$;
 
 -- La classe qui fixe le niveau d'un compte : la dernière rejointe qui a un niveau. Un enseignant validé n'est pas concerné.
@@ -77,7 +121,12 @@ begin
     'user_id', v_uid,
     'role', v_role,
     'teacher', case when v_role is distinct from 'teacher' then 'none'
-                    when public._is_teacher(v_uid) then 'approved' else 'pending' end,
+                    when public._is_teacher(v_uid) then 'approved'
+                    when public._is_rejected(v_uid) then 'rejected' else 'pending' end,
+    'admin', public.is_admin(),
+    'requests', case when public.is_admin() then (
+                  select count(*) from public.account_roles r where r.role = 'teacher' and not public._is_teacher(r.user_id)
+                     and not public._is_rejected(r.user_id)) else 0 end,
     'class', (select to_jsonb(k) from public._imposed_class(v_uid) k),
     'classes', (select coalesce(jsonb_agg(c.name order by c.name), '[]'::jsonb)
                   from public.school_class_members m join public.school_classes c on c.id = m.class_id
@@ -184,6 +233,16 @@ begin
 end;
 $$;
 
+create or replace function public.teacher_archived_classes()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null or not public._is_teacher(v_uid) then raise exception 'not_a_teacher'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('sync_id', c.sync_id, 'name', c.name) order by c.name), '[]'::jsonb)
+            from public.school_classes c where c.teacher_id = v_uid and c.archived_at is not null);
+end;
+$$;
+
 create or replace function public.teacher_remove_member(p_class uuid, p_user uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -224,6 +283,7 @@ language sql stable security definer set search_path = '' as $$
   select u.email::text, coalesce(r.changed_at, r.chosen_at)
     from public.account_roles r join auth.users u on u.id = r.user_id
    where r.role = 'teacher' and not exists (select 1 from public.teacher_approvals a where a.user_id = r.user_id)
+     and not public._is_rejected(r.user_id)
    order by 2;
 $$;
 
@@ -235,6 +295,7 @@ begin
    where lower(u.email) = lower(trim(p_email)) and r.role = 'teacher';
   if v_user is null then raise exception 'Aucun compte « enseignant » avec cet e-mail'; end if;
   insert into public.teacher_approvals (user_id) values (v_user) on conflict do nothing;
+  delete from public.teacher_rejections where user_id = v_user;
   return 'Validé : ' || p_email;
 end;
 $$;
@@ -244,6 +305,22 @@ returns void language sql security definer set search_path = '' as $$
   delete from public.teacher_approvals a using auth.users u
    where u.id = a.user_id and lower(u.email) = lower(trim(p_email));
 $$;
+
+-- Désigne l'administrateur (SQL Editor seulement). L'adresse n'est jamais écrite dans le dépôt.
+create or replace function public.set_admin(p_email text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare v_user uuid;
+begin
+  select u.id into v_user from auth.users u where lower(u.email) = lower(trim(p_email));
+  if v_user is null then raise exception 'Aucun compte avec cet e-mail : connecte-toi d''abord une fois à SeNote'; end if;
+  insert into public.app_admins (user_id) values (v_user) on conflict do nothing;
+  return 'Administrateur : ' || p_email;
+end;
+$$;
+revoke all on function public.set_admin(text), public._is_rejected(uuid) from public, anon, authenticated;
+grant execute on function public.set_admin(text) to service_role;
+revoke all on function public.is_admin(), public.teacher_archived_classes() from public, anon;
+grant execute on function public.is_admin(), public.teacher_archived_classes() to authenticated;
 
 revoke all on function public._is_teacher(uuid), public._imposed_class(uuid), public.senia_context(uuid),
   public.teacher_requests(), public.approve_teacher(text), public.revoke_teacher(text)

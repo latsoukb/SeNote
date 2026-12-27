@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { isNativeApp } from '../lib/platform';
 import { getKioskStatus } from '../lib/kioskLock';
 import { WifiConnect } from '../plugins/wifiConnect';
+import { userMessage } from '../lib/userMessage';
 
 const signalLabel = (level) => {
   if (level >= -55) return 'Excellent';
@@ -80,7 +81,7 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
     try {
       await WifiConnect.openWifiPanel();
     } catch (e) {
-      toast.error(e.message || 'Panneau Wi‑Fi indisponible.');
+      toast.error(userMessage(e, 'Panneau Wi‑Fi indisponible.'));
     }
   };
 
@@ -95,7 +96,7 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
       toast.success('Wi‑Fi activé');
       await handleScan();
     } catch (e) {
-      toast.error(e.message || 'Impossible d\'activer le Wi‑Fi');
+      toast.error(userMessage(e, 'Impossible d\'activer le Wi‑Fi'));
     }
   };
 

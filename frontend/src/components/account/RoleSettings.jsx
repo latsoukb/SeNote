@@ -4,15 +4,17 @@ import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { accountInfo, useAuth } from '../../context/AuthContext';
-import { JOKKONOTE_URL, ROLES, roleLabel } from '../../lib/roles';
+import TeacherNotice from './TeacherNotice';
+import { ROLES, roleLabel } from '../../lib/roles';
 import { levelInfo } from '../../lib/senia/storage';
 import { isSchoolEdition } from '../../lib/edition';
+import { userMessage } from '../../lib/userMessage';
 
 export const classLevelText = (klass) =>
   klass ? [levelInfo(klass.level)?.label || klass.level, klass.series].filter(Boolean).join(' ') : '';
 
 const CHANGE_WARNING = {
-  teacher: 'Ton compte devra être validé avant d’accéder à JokkoNote.',
+  teacher: 'Les classes et les devoirs se gèrent dans JokkoNote, après validation de ton compte.',
   student: 'SeNia s’adaptera à ton niveau.',
   other: 'Usage libre. Si tu es dans une classe, son niveau reste appliqué.',
 };
@@ -40,7 +42,7 @@ const JoinClass = ({ focus = false }) => {
       setCode('');
       toast.success('Tu as rejoint la classe');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(userMessage(err, 'Impossible pour le moment. Réessaie.'));
     } finally {
       setBusy(false);
     }
@@ -94,7 +96,7 @@ const RoleSettings = ({ focusCode = false }) => {
       await change(next);
       toast.success(`Ton rôle : ${roleLabel(next)}`);
     } catch (e) {
-      toast.error(e.message);
+      toast.error(userMessage(e, 'Impossible pour le moment. Réessaie.'));
     }
   };
 
@@ -126,20 +128,7 @@ const RoleSettings = ({ focusCode = false }) => {
               </button>
             ))}
           </div>
-          {account.role === 'teacher' ? (
-            <div className="rounded-2xl bg-ui-fill/10 p-4">
-              {account.teacher === 'approved' ? (
-                <>
-                  <p className="type-body">Compte enseignant validé. Connecte-toi à JokkoNote avec ce même compte Google.</p>
-                  <a className="mt-2 inline-block type-body font-semibold text-brand-600 dark:text-brand-300" href={JOKKONOTE_URL} target="_blank" rel="noreferrer">
-                    Ouvrir JokkoNote
-                  </a>
-                </>
-              ) : (
-                <p className="type-body">Compte en attente de validation. JokkoNote et la création de classes restent fermés d’ici là.</p>
-              )}
-            </div>
-          ) : null}
+          {account.role === 'teacher' ? <TeacherNotice /> : null}
           {account.teacher !== 'approved' ? <JoinClass focus={focusCode} /> : null}
         </>
       )}

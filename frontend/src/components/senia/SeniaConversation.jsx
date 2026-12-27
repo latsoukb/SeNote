@@ -25,6 +25,7 @@ import { transcribeAudio } from '../../lib/senia/transcribe';
 import { toast } from 'sonner';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 import { completePartialMarkdown } from '../../lib/senia/markdown';
+import { userMessage } from '../../lib/userMessage';
 
 // Le rendu markdown (et KaTeX) n'est chargé qu'à la première réponse affichée, en édition publique.
 const Markdown = React.lazy(() => import('./Markdown'));
@@ -279,7 +280,7 @@ const SeniaConversation = ({ onAttachPage, onClose, className, showHeader = true
           }
           addAttachment(item);
         } catch (e) {
-          toast.error('Fichier non joint', { description: e?.message || 'Impossible de lire ce fichier.' });
+          toast.error('Fichier non joint', { description: userMessage(e, 'Impossible de lire ce fichier.') });
         } finally {
           setPendingFiles((prev) => prev.filter((p) => p.id !== id));
         }

@@ -47,6 +47,8 @@ import StudentLogin from '../components/StudentLogin';
 import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
 import DevoirsView from '../components/devoirs/DevoirsView';
+import AdminView from '../components/admin/AdminView';
+import { useAccountRole } from '../context/AccountRoleContext';
 import { useDevoirs } from '../lib/devoirs/store';
 import { pending as pendingDevoirs } from '../lib/devoirs/status';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -207,8 +209,13 @@ const Library = () => {
   const [endTarget, setEndTarget] = useState(null); // cahier partagé à détacher
   const friendsBadge = friendsRawBadge + (inviteCount || 0);
   const planningBadge = useMissedReminders(usePlanning()).length;
+  const { account: role } = useAccountRole();
+  // L'écran n'est qu'un affichage : chaque action est refusée par la base aux autres comptes.
+  const isAdmin = Boolean(authUser && role?.admin);
   const mainView =
-    viewParam === 'reception' && school
+    viewParam === 'admin' && isAdmin
+      ? 'admin'
+      : viewParam === 'reception' && school
       ? 'inbox'
       : viewParam === 'echeances' && school
         ? 'deadlines'
@@ -226,7 +233,7 @@ const Library = () => {
   const [selectedFolder, setSelectedFolder] = useState('all');
   const { data: devoirs } = useDevoirs();
   const toSubmit = pendingDevoirs(devoirs?.learning).length;
-  const devoirsBadge = toSubmit + (devoirs?.teaching || []).reduce((n, d) => n + Math.max(0, d.submitted - d.graded), 0);
+  const devoirsBadge = toSubmit;
 
   const [itAdminOpen, setItAdminOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -259,6 +266,7 @@ const Library = () => {
     else if (target === 'senia') setSearchParams({ view: 'senia' }, { replace: true });
     else if (target === 'friends') setSearchParams({ view: 'friends' }, { replace: true });
     else if (target === 'devoirs') setSearchParams({ view: 'devoirs' }, { replace: true });
+    else if (target === 'admin') setSearchParams({ view: 'admin' }, { replace: true });
     else if (target === 'bibliotheque') setSearchParams({ view: 'bibliotheque' }, { replace: true });
     else if (target === 'planning' || target === 'examens') setSearchParams({ view: target }, { replace: true });
     else {
@@ -363,6 +371,8 @@ const Library = () => {
           ? 'Bibliothèque'
         : view === 'devoirs'
           ? 'Devoirs'
+        : view === 'admin'
+          ? 'Administration'
         : view === 'planning'
           ? 'Emploi du temps'
         : view === 'examens'
@@ -399,6 +409,8 @@ const Library = () => {
             ? 'Sujets, corrigés et cours, par niveau et par matière'
           : view === 'devoirs'
             ? 'Les devoirs de tes classes, avec leur date limite'
+          : view === 'admin'
+            ? 'Enseignants, classes et signalements'
           : view === 'planning'
             ? 'Tes cours et tes programmes, avec des rappels'
           : view === 'examens'
@@ -680,6 +692,8 @@ const Library = () => {
     deadlineCount: deadlinePendingCount + toSubmit,
     showDevoirs: isSupabaseConfigured,
     devoirsBadge,
+    showAdmin: isAdmin,
+    adminBadge: role?.requests || 0,
     showClass: school,
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || toSubmit > 0 || view === 'deadlines'),
     showSenia: seniaEnabled,
@@ -803,6 +817,7 @@ const Library = () => {
     }
     if (view === 'deadlines') return enrolled || toSubmit ? <DeadlineView /> : <StudentWaiting />;
     if (view === 'devoirs') return <DevoirsView />;
+    if (view === 'admin') return <AdminView />;
     if (view === 'senia') return <SeniaLibraryView />;
     if (view === 'friends') return <FriendsView />;
     if (view === 'bibliotheque') return <BibliothequeView />;
@@ -811,7 +826,7 @@ const Library = () => {
     return null;
   };
 
-  const sidebarBadge = devoirsBadge > 0 || newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
+  const sidebarBadge = (isAdmin && role?.requests > 0) || devoirsBadge > 0 || newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
   const canSelect = showsNotebookGrid && gridNotebooks.length > 0;
 
   return (

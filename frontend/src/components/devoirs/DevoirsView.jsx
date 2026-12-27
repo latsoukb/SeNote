@@ -1,17 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardList, Plus } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import ActionButton from '../ui/action-button';
 import EmptyState from '../ui/empty-state';
 import CountdownBadge from './CountdownBadge';
-import NewDevoirSheet from './NewDevoirSheet';
 import StudentDevoirSheet from './StudentDevoirSheet';
-import TeacherDevoirSheet from './TeacherDevoirSheet';
+import TeacherNotice from '../account/TeacherNotice';
 import { useAuth } from '../../context/AuthContext';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { useSettingsLauncher } from '../TabletShell';
 import { refreshDevoirs, useDevoirs, useNow } from '../../lib/devoirs/store';
-import { formatDate, formatMark, studentState, teacherState, timeOf } from '../../lib/devoirs/status';
+import { devoirYear, formatDate, formatMark, schoolYear, schoolYearLabel, studentState, timeOf } from '../../lib/devoirs/status';
 
 const Card = ({ title, line, detail, state, onClick }) => (
   <button
@@ -36,16 +35,18 @@ const Section = ({ title, children }) =>
     </section>
   ) : null;
 
-/** Rubrique Devoirs, commune aux deux éditions : ce que je donne (enseignant validé) et ce que je rends. */
+/** Rubrique Devoirs de l'élève, commune aux deux éditions. L'enseignant travaille dans JokkoNote. */
 const DevoirsView = () => {
   const { user } = useAuth();
   const { account } = useAccountRole();
   const { data, status } = useDevoirs();
   const now = useNow();
   const [params, setParams] = useSearchParams();
-  const [creating, setCreating] = useState(false);
   const openId = params.get('devoir');
-  const teacher = account?.teacher === 'approved';
+  const thisYear = schoolYear(now);
+  const [year, setYear] = useState(null); // null : l'année en cours
+  const shown = year ?? thisYear;
+  const teacher = account?.role === 'teacher';
   const classCount = account?.classes?.length || 0;
   const { openSettings, settingsDialog } = useSettingsLauncher();
   const join = <ActionButton variant="primary" onClick={() => openSettings('classe')}>Rejoindre ma classe</ActionButton>;
@@ -67,10 +68,10 @@ const DevoirsView = () => {
 
   const open = (id) => setParams({ view: 'devoirs', devoir: id }, { replace: true });
   const close = () => setParams({ view: 'devoirs' }, { replace: true });
-  const teaching = data?.teaching || [];
-  const learning = data?.learning || [];
-  const taught = teaching.find((d) => d.id === openId);
-  const learnt = learning.find((d) => d.id === openId);
+  const allLearning = data?.learning || [];
+  const years = [...new Set([thisYear, ...allLearning.map(devoirYear)])].sort((a, b) => b - a);
+  const learning = allLearning.filter((d) => devoirYear(d) === shown);
+  const learnt = allLearning.find((d) => d.id === openId);
   const learner = (list) =>
     list.map((d) => (
       <Card
@@ -91,41 +92,32 @@ const DevoirsView = () => {
           <ActionButton variant="plain" onClick={refreshDevoirs}>Réessayer</ActionButton>
         </p>
       ) : null}
-      {teacher ? (
-        <div className="mb-5 flex">
-          <ActionButton variant="primary" onClick={() => setCreating(true)}>
-            <Plus size={18} aria-hidden="true" /> Nouveau devoir
-          </ActionButton>
-        </div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        {years.length > 1 ? (
+          <label className="flex items-center gap-2 type-footnote text-ui-label-2">
+            Année scolaire
+            <select value={shown} onChange={(e) => setYear(Number(e.target.value))} className="min-h-11 rounded-full bg-ui-fill/15 px-4 type-callout font-semibold text-ui-label outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              {years.map((y) => <option key={y} value={y}>{schoolYearLabel(y)}{y < thisYear ? ' · archive' : ''}</option>)}
+            </select>
+          </label>
+        ) : data ? <p className="type-footnote text-ui-label-2">Année scolaire {schoolYearLabel(thisYear)}</p> : <span />}
+      </div>
+      {teacher ? <TeacherNotice className="mb-5" /> : null}
+      {shown < thisYear ? (
+        <p className="mb-4 rounded-2xl bg-ui-fill/10 px-4 py-3 type-footnote">Archive {schoolYearLabel(shown)} : devoirs, copies et notes sont conservés.</p>
       ) : null}
-      <Section title="Devoirs donnés">
-        {teaching.map((d) => (
-          <Card
-            key={d.id}
-            title={d.title}
-            line={`${d.class_name} · ${formatDate(d.due_at)}`}
-            detail={`${d.submitted} / ${d.members} remise${d.submitted > 1 ? 's' : ''}${d.late ? ` · ${d.late} en retard` : ''}${d.returned ? ` · ${d.returned} renvoyée${d.returned > 1 ? 's' : ''}` : ''}`}
-            state={teacherState(d, now)}
-            onClick={() => open(d.id)}
-          />
-        ))}
-      </Section>
       <Section title="À rendre">{learner(learning.filter((d) => !d.copy && !d.archived).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at)))}</Section>
       <Section title="Remis">{learner(learning.filter((d) => d.copy && !d.copy.returned_at))}</Section>
       <Section title="Corrigés">{learner(learning.filter((d) => d.copy?.returned_at))}</Section>
-      <Section title="Non remis, classe archivée">{learner(learning.filter((d) => !d.copy && d.archived))}</Section>
-      {data && !teaching.length && !learning.length ? (
-        <EmptyState icon={ClipboardList} title="Aucun devoir" action={teacher ? null : join}>
-          {teacher ? 'Touche « Nouveau devoir » pour en donner un à ta classe.' : classCount ? 'Ta classe n’a pas encore de devoir.' : 'Rejoins ta classe avec le code de ton professeur.'}
+      <Section title="Non remis, classe fermée">{learner(learning.filter((d) => !d.copy && d.archived))}</Section>
+      {data && !learning.length && !teacher ? (
+        <EmptyState icon={ClipboardList} title="Aucun devoir" action={join}>
+          {classCount ? 'Ta classe n’a pas encore de devoir.' : 'Rejoins ta classe avec le code de ton professeur.'}
         </EmptyState>
       ) : !data && status === 'loading' ? (
         <p className="type-body text-ui-label-2">Chargement…</p>
       ) : null}
 
-      {creating ? <NewDevoirSheet userId={user.id} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); refreshDevoirs(); }} /> : null}
-      {taught ? (
-        <TeacherDevoirSheet key={taught.id} devoir={taught} now={now} openStudent={params.get('copie')} onClose={close} onChanged={refreshDevoirs} />
-      ) : null}
       {learnt ? <StudentDevoirSheet key={learnt.id} devoir={learnt} userId={user.id} now={now} onClose={close} onChanged={refreshDevoirs} /> : null}
       {settingsDialog}
     </>

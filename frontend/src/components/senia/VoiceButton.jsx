@@ -9,6 +9,7 @@ import { useEntitlement } from '../../context/EntitlementContext';
 import { transcribeAudio } from '../../lib/senia/transcribe';
 import { useVoiceRecorder } from '../../lib/senia/useVoiceRecorder';
 import { capture } from '../../lib/pointer';
+import { userMessage } from '../../lib/userMessage';
 
 const MIN_SECONDS = 0.6;
 /** Distance (px) au-delà de laquelle relâcher hors du bouton annule l'enregistrement. */
@@ -41,7 +42,7 @@ const VoiceButton = ({ onText, disabled }) => {
       onText(await transcribeAudio(result.blob, result.filename));
     } catch (e) {
       if (e?.code === 'premium') openPremium('voice');
-      else toast.error('Transcription impossible', { description: e?.message });
+      else toast.error('Transcription impossible', { description: userMessage(e) });
     } finally {
       setTranscribing(false);
     }

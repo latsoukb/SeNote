@@ -36,9 +36,13 @@ export const AccountRoleProvider = ({ children }) => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };
+    // Une notification arrivée (demande d'enseignant, décision) : relu sans attendre.
+    const onPush = ({ data }) => data?.type === 'senote-refresh' && refresh();
+    navigator.serviceWorker?.addEventListener('message', onPush);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', refresh);
     return () => {
+      navigator.serviceWorker?.removeEventListener('message', onPush);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', refresh);
     };

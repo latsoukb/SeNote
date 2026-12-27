@@ -81,6 +81,10 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
     expect(box.textContent).not.toContain('MES CAHIERS');
     await act(async () => button(label).click());
     expect(calls).toContainEqual(['choose_role', { p_role: role }]);
+    if (role === 'teacher') {
+      expect(box.textContent).toContain('Ton bureau de professeur est JokkoNote');
+      await act(async () => button('Continuer dans SeNote').click());
+    }
     expect(box.textContent).toContain('MES CAHIERS');
   });
 

@@ -19,6 +19,7 @@ import {
 import { verifyItPin, setItPin, hasCustomItPin, hasFactoryItPin } from '../lib/itAdminPin';
 import { setSeniaEnabled, useSeniaEnabled } from '../lib/senia/access';
 import ToggleSwitch from './ui/toggle-switch';
+import { userMessage } from '../lib/userMessage';
 
 /** 7× logo SeNote → mot de passe IT → activer / désactiver le verrou uniquement. */
 const TabletItAdminDialog = ({ open, onOpenChange }) => {
@@ -94,7 +95,7 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
       setAuthenticated(true);
       await refresh();
     } catch (e) {
-      toast.error(e.message || 'Création impossible');
+      toast.error(userMessage(e, 'Création impossible'));
     } finally {
       setLoading(false);
     }
@@ -112,7 +113,7 @@ const TabletItAdminDialog = ({ open, onOpenChange }) => {
       }
       await refresh();
     } catch (e) {
-      toast.error(e.message || 'Action impossible');
+      toast.error(userMessage(e, 'Action impossible'));
     } finally {
       setLoading(false);
     }

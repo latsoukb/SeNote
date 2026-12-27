@@ -11,6 +11,7 @@ import {
   SIGNATURE_CONFLICT_HELP,
 } from '../lib/appUpdate';
 import { toast } from 'sonner';
+import { userMessage } from '../lib/userMessage';
 
 const AppUpdateSettings = () => {
   const [installed, setInstalled] = useState(null);
@@ -50,7 +51,7 @@ const AppUpdateSettings = () => {
       }
     } catch (e) {
       console.warn('App update check', e);
-      toast.error(e.message || 'Vérification impossible');
+      toast.error(userMessage(e, 'Vérification impossible'));
     } finally {
       setChecking(false);
     }
@@ -83,7 +84,7 @@ const AppUpdateSettings = () => {
       );
     } catch (e) {
       console.warn('App update install', e);
-      toast.error(e.message || 'Mise à jour impossible');
+      toast.error(userMessage(e, 'Mise à jour impossible'));
     } finally {
       setInstalling(false);
       setDownloadPercent(null);

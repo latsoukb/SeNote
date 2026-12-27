@@ -22,7 +22,9 @@ self.addEventListener('push', (event) => {
       const inApp = windows.some((w) => w.visibilityState === 'visible');
       const notice = data.type && data.type !== 'message';
       // Dans l'app, la pastille suffit. Un rappel, lui, s'affiche toujours.
-      if (inApp && !isApple() && data.type !== 'planning') return;
+      // Une demande d'enseignant aussi : l'administrateur doit la voir tout de suite.
+      const always = data.type === 'planning' || data.type === 'admin';
+      if (inApp && !isApple() && !always) return;
       const tag = notice ? data.tag : `msg:${data.from || ''}`;
       const name = data.title || 'SeNote';
       await self.registration.showNotification(data.unread > 1 ? `${name} (${data.unread} messages)` : name, {
@@ -32,7 +34,7 @@ self.addEventListener('push', (event) => {
         icon: new URL('icons/icon-192.png', self.registration.scope).href,
         data: notice ? { url: data.url } : { from: data.from || null },
       });
-      if (inApp && data.type !== 'planning') (await self.registration.getNotifications({ tag })).forEach((n) => n.close());
+      if (inApp && !always) (await self.registration.getNotifications({ tag })).forEach((n) => n.close());
     })()
   );
 });

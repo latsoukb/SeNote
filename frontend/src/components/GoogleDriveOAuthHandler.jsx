@@ -4,6 +4,7 @@ import { useNotes } from '../context/NotesContext';
 import { ensureAppConfig } from '../lib/appConfig';
 import { isNativeApp } from '../lib/platform';
 import { completeWebOAuthRedirect } from '../lib/googleDriveSync';
+import { userMessage } from '../lib/userMessage';
 
 const finishOAuthReturn = async (returnUrl, syncNowToDrive) => {
   const result = await completeWebOAuthRedirect(returnUrl);
@@ -39,7 +40,7 @@ const GoogleDriveOAuthHandler = () => {
         await finishOAuthReturn(undefined, syncNowToDrive);
       } catch (e) {
         console.warn('Google Drive OAuth return', e);
-        toast.error(e.message || 'Connexion Google Drive impossible');
+        toast.error(userMessage(e, 'Connexion Google Drive impossible'));
       }
 
       if (!isNativeApp()) return;
@@ -52,7 +53,7 @@ const GoogleDriveOAuthHandler = () => {
           await finishOAuthReturn(url, syncNowToDrive);
         } catch (e) {
           console.warn('Google Drive OAuth deep link', e);
-          toast.error(e.message || 'Connexion Google Drive impossible');
+          toast.error(userMessage(e, 'Connexion Google Drive impossible'));
         }
       });
     })();

@@ -26,6 +26,14 @@ create index if not exists devoirs_class_idx on public.devoirs (class_id, due_at
 alter table public.devoirs drop constraint if exists devoirs_class_id_fkey;
 alter table public.devoirs add constraint devoirs_class_id_fkey foreign key (class_id) references public.school_classes (id);
 
+-- « Supprimer » un devoir l'archive ; copies, notes et fichiers restent. Restaurable.
+alter table public.devoirs add column if not exists archived_at timestamptz;
+-- Le compte de l'enseignant peut disparaître : le devoir et les copies restent.
+alter table public.devoirs alter column teacher_id drop not null;
+alter table public.devoirs drop constraint if exists devoirs_teacher_id_fkey;
+alter table public.devoirs add constraint devoirs_teacher_id_fkey
+  foreign key (teacher_id) references auth.users (id) on delete set null;
+
 create table if not exists public.devoir_copies (
   devoir_id      uuid not null references public.devoirs (id) on delete cascade,
   student_id     uuid not null references auth.users (id) on delete cascade,
@@ -39,6 +47,9 @@ create table if not exists public.devoir_copies (
   returned_at    timestamptz,
   primary key (devoir_id, student_id)
 );
+
+-- La copie et la note d'un élève restent dans la classe même si son compte est supprimé.
+alter table public.devoir_copies drop constraint if exists devoir_copies_student_id_fkey;
 
 alter table public.devoirs enable row level security;
 alter table public.devoir_copies enable row level security;
@@ -62,6 +73,12 @@ create or replace function public._devoir_archived(p_devoir uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.devoirs d join public.school_classes k on k.id = d.class_id
                   where d.id = p_devoir and k.archived_at is not null);
+$$;
+
+-- Une copie de ce compte suffit pour revoir le devoir, même après avoir quitté la classe.
+create or replace function public._devoir_has_copy(p_devoir uuid, p_user uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.devoir_copies c where c.devoir_id = p_devoir and c.student_id = p_user);
 $$;
 
 -- Une notification ratée (ou notifications non installées) ne fait jamais échouer l'action.
@@ -99,7 +116,8 @@ begin
     return (part[2] = me::text and public._is_teacher(me))
         or exists (select 1 from public.devoirs d
                     where d.file_path = p_name
-                      and ((d.teacher_id = me and public._is_teacher(me)) or public._devoir_member(d.id, me)));
+                      and ((d.teacher_id = me and public._is_teacher(me)) or public._devoir_member(d.id, me)
+                           or public._devoir_has_copy(d.id, me)));
   end if;
   v_devoir := public._uuid(part[2]);
   v_student := public._uuid(part[3]);
@@ -132,23 +150,12 @@ begin
   if part[1] = 'copies' then
     -- Vingt fichiers au plus par élève et par devoir : remettre à nouveau reste possible, remplir le stockage non.
     return v_student = me and public._devoir_member(v_devoir, me) and not public._devoir_archived(v_devoir)
+       and not exists (select 1 from public.devoirs d where d.id = v_devoir and d.archived_at is not null)
        and (select count(*) from storage.objects o
              where o.bucket_id = 'devoirs' and o.name like 'copies/' || v_devoir || '/' || me || '/%') < 20;
   end if;
   return part[1] = 'corriges' and public._devoir_owner(v_devoir, me)
      and exists (select 1 from public.devoir_copies c where c.devoir_id = v_devoir and c.student_id = v_student);
-end;
-$$;
-
-create or replace function public.devoir_file_delete(p_name text)
-returns boolean language plpgsql stable security definer set search_path = '' as $$
-declare
-  me uuid := auth.uid();
-  part text[] := string_to_array(p_name, '/');
-begin
-  if me is null or not public._is_teacher(me) then return false; end if;
-  if part[1] = 'sujets' then return part[2] = me::text; end if;
-  return public._uuid(part[2]) is not null and public._devoir_owner(public._uuid(part[2]), me);
 end;
 $$;
 
@@ -195,6 +202,7 @@ declare
 begin
   if me is null or not public._devoir_owner(p_id, me) then raise exception 'not_allowed'; end if;
   if public._devoir_archived(p_id) then raise exception 'class_archived'; end if;
+  if exists (select 1 from public.devoirs d where d.id = p_id and d.archived_at is not null) then raise exception 'devoir_archived'; end if;
   select * into old from public.devoirs where id = p_id for update;
   if coalesce(trim(p_title), '') = '' then raise exception 'title_missing'; end if;
   if p_due is null or (p_due <> old.due_at and p_due <= now()) then raise exception 'due_in_past'; end if;
@@ -210,25 +218,29 @@ begin
 end;
 $$;
 
--- Les fichiers d'un devoir, pour les effacer avant de le supprimer.
+-- Aucun fichier ne s'efface. La fonction reste pour les versions déjà ouvertes, qui l'appellent avant de supprimer.
 create or replace function public.devoir_files(p_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare me uuid := auth.uid();
 begin
-  if me is null or not public._devoir_owner(p_id, me) then raise exception 'not_allowed'; end if;
-  return (select coalesce(jsonb_agg(o.name), '[]'::jsonb) from storage.objects o
-           where o.bucket_id = 'devoirs'
-             and (o.name like 'copies/' || p_id || '/%' or o.name like 'corriges/' || p_id || '/%'
-                  or o.name = (select d.file_path from public.devoirs d where d.id = p_id
-                               and not exists (select 1 from public.devoirs x where x.file_path = d.file_path and x.id <> d.id))));
+  if auth.uid() is null or not public._devoir_owner(p_id, auth.uid()) then raise exception 'not_allowed'; end if;
+  return '[]'::jsonb;
 end;
 $$;
 
+-- « Supprimer » = archiver (même nom de fonction que les versions déjà en ligne).
 create or replace function public.devoir_delete(p_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null or not public._devoir_owner(p_id, auth.uid()) then raise exception 'not_allowed'; end if;
-  delete from public.devoirs where id = p_id;
+  update public.devoirs set archived_at = coalesce(archived_at, now()) where id = p_id;
+end;
+$$;
+
+create or replace function public.devoir_restore(p_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not public._devoir_owner(p_id, auth.uid()) then raise exception 'not_allowed'; end if;
+  update public.devoirs set archived_at = null where id = p_id;
 end;
 $$;
 
@@ -324,6 +336,7 @@ begin
   if me is null or not public._devoir_member(p_id, me) then raise exception 'not_allowed'; end if;
   if public._devoir_archived(p_id) then raise exception 'class_archived'; end if;
   select * into d from public.devoirs where id = p_id;
+  if d.archived_at is not null then raise exception 'devoir_archived'; end if;
   if p_path is null or not (p_path like 'copies/' || p_id || '/' || me || '/%'
       and exists (select 1 from storage.objects o where o.bucket_id = 'devoirs' and o.name = p_path)) then
     raise exception 'bad_path';
@@ -359,7 +372,8 @@ begin
     'now', now(),
     'teaching', case when v_teacher then (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', d.id, 'class_id', d.class_id, 'class_name', k.name, 'archived', k.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
+               'id', d.id, 'class_id', d.class_id, 'class_name', k.name, 'removed', d.archived_at is not null,
+               'archived', k.archived_at is not null or d.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
                'file_path', d.file_path, 'file_name', d.file_name, 'due_at', d.due_at, 'max_mark', d.max_mark,
                'created_at', d.created_at,
                'members', (select count(*) from public.school_class_members m where m.class_id = d.class_id and m.user_id <> me),
@@ -372,7 +386,8 @@ begin
        where d.teacher_id = me) else '[]'::jsonb end,
     'learning', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', d.id, 'class_name', k.name, 'archived', k.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
+               'id', d.id, 'class_name', k.name, 'removed', d.archived_at is not null,
+               'archived', k.archived_at is not null or d.archived_at is not null or m.user_id is null, 'left', m.user_id is null, 'title', d.title, 'instructions', d.instructions,
                'file_path', d.file_path, 'file_name', d.file_name, 'due_at', d.due_at, 'max_mark', d.max_mark,
                'created_at', d.created_at,
                'copy', (select jsonb_build_object(
@@ -386,10 +401,55 @@ begin
              ) order by d.due_at desc), '[]'::jsonb)
         from public.devoirs d
         join public.school_classes k on k.id = d.class_id
-        join public.school_class_members m on m.class_id = d.class_id and m.user_id = me
-       where d.teacher_id <> me));
+        left join public.school_class_members m on m.class_id = d.class_id and m.user_id = me
+       -- Un devoir retiré (ou une classe quittée) reste visible pour qui a remis une copie.
+       where d.teacher_id is distinct from me
+         and (public._devoir_has_copy(d.id, me) or (m.user_id is not null and d.archived_at is null))));
 end;
 $$;
+
+-- SeNia aide à corriger (fonction `correction-assist`) ------------------------------------------------
+-- Elle ne fait que PROPOSER : aucune de ces fonctions n'écrit de note.
+
+create table if not exists public.assist_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day     date not null default ((now() at time zone 'utc')::date),
+  count   integer not null default 0,
+  primary key (user_id, day)
+);
+alter table public.assist_usage enable row level security;
+revoke all on public.assist_usage from anon, authenticated;
+
+-- Serveur seulement : vérifie que ce compte est l'enseignant de ce devoir, que la copie existe, et compte
+-- une aide (80 par jour). Le nom de l'élève n'en fait pas partie : il n'est envoyé à aucune IA.
+create or replace function public.devoir_assist_context(p_user uuid, p_devoir uuid, p_student uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  d public.devoirs;
+  n integer;
+begin
+  if not public._devoir_owner(p_devoir, p_user) then raise exception 'not_allowed'; end if;
+  if not exists (select 1 from public.devoir_copies c where c.devoir_id = p_devoir and c.student_id = p_student) then
+    raise exception 'copy_not_found';
+  end if;
+  insert into public.assist_usage as u (user_id, count) values (p_user, 1)
+  on conflict (user_id, day) do update set count = u.count + 1 where u.count < 80
+  returning count into n;
+  if n is null then raise exception 'assist_quota'; end if;
+  select * into d from public.devoirs where id = p_devoir;
+  return jsonb_build_object('title', d.title, 'instructions', d.instructions, 'max', d.max_mark);
+end;
+$$;
+
+-- Rend l'aide quand aucune IA n'a répondu.
+create or replace function public.devoir_assist_refund(p_user uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.assist_usage set count = greatest(count - 1, 0)
+   where user_id = p_user and day = (now() at time zone 'utc')::date;
+$$;
+revoke all on function public.devoir_assist_context(uuid, uuid, uuid), public.devoir_assist_refund(uuid)
+  from public, anon, authenticated;
+grant execute on function public.devoir_assist_context(uuid, uuid, uuid), public.devoir_assist_refund(uuid) to service_role;
 
 -- La veille : un rappel à ceux qui n'ont rien remis.
 create or replace function public._devoir_tick()
@@ -400,7 +460,7 @@ declare
 begin
   for d in select * from public.devoirs
             where reminded_at is null and due_at > now() and due_at <= now() + interval '24 hours'
-              and created_at < now() - interval '1 hour' and not public._devoir_archived(id)
+              and created_at < now() - interval '1 hour' and archived_at is null and not public._devoir_archived(id)
             for update skip locked loop
     update public.devoirs set reminded_at = now() where id = d.id;
     for m in select s.user_id from public.school_class_members s
@@ -414,17 +474,17 @@ end;
 $$;
 
 revoke all on function public._devoir_owner(uuid, uuid), public._devoir_member(uuid, uuid), public._devoir_archived(uuid),
-  public._devoir_notify(uuid, text, text, text), public._devoir_date(timestamptz), public._uuid(text), public._devoir_tick()
+  public._devoir_has_copy(uuid, uuid), public._devoir_notify(uuid, text, text, text), public._devoir_date(timestamptz), public._uuid(text), public._devoir_tick()
   from public, anon, authenticated;
 
-revoke all on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_file_delete(text),
+revoke all on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_restore(uuid),
   public.devoir_create(uuid, text, text, timestamptz, text, text, numeric), public.devoir_update(uuid, text, text, timestamptz),
   public.devoir_files(uuid), public.devoir_delete(uuid), public.devoir_copies_of(uuid),
   public.devoir_grade(uuid, uuid, text, numeric, text, text), public.devoir_return(uuid, uuid),
   public.devoir_submit(uuid, text), public.devoirs_list()
   from public, anon;
 -- Les politiques de stockage s'exécutent avec les droits du compte : sans « execute », tout serait refusé.
-grant execute on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_file_delete(text),
+grant execute on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_restore(uuid),
   public.devoir_create(uuid, text, text, timestamptz, text, text, numeric), public.devoir_update(uuid, text, text, timestamptz),
   public.devoir_files(uuid), public.devoir_delete(uuid), public.devoir_copies_of(uuid),
   public.devoir_grade(uuid, uuid, text, numeric, text, text), public.devoir_return(uuid, uuid),
@@ -441,9 +501,9 @@ create policy "devoirs_read" on storage.objects for select to authenticated
 drop policy if exists "devoirs_write" on storage.objects;
 create policy "devoirs_write" on storage.objects for insert to authenticated
   with check (bucket_id = 'devoirs' and public.devoir_file_write(name));
+-- Personne n'efface un fichier depuis l'app.
 drop policy if exists "devoirs_delete" on storage.objects;
-create policy "devoirs_delete" on storage.objects for delete to authenticated
-  using (bucket_id = 'devoirs' and public.devoir_file_delete(name));
+drop function if exists public.devoir_file_delete(text);
 
 do $$
 begin

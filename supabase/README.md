@@ -5,7 +5,7 @@ Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table
 ## Rôles, enseignants et classes (`roles.sql`)
 
 À exécuter après `profiles.sql`, puis redéployer `senia-chat` (il lit le niveau imposé par la classe).
-Choisir « Enseignant » ne donne aucun droit : valider chaque demande dans le SQL Editor.
+Choisir « Enseignant » ne donne aucun droit : l'administrateur valide dans SeNote (rubrique Administration, voir plus bas), ou dans le SQL Editor :
 
 ```sql
 select * from public.teacher_requests();
@@ -173,3 +173,25 @@ minute les rappels dus (`planning_reminders`, un jeu par appareil abonné).
 « Supprimer » une classe l'archive (`school_classes.archived_at`) : élèves, devoirs, copies et notes restent, et
 `teacher_restore_class` la rétablit. La base refuse d'effacer une classe qui a des devoirs. Après une mise à jour :
 rejouer `roles.sql`, puis `devoirs.sql`.
+
+« Supprimer » un devoir l'archive aussi (`devoirs.archived_at`) : copies, notes et fichiers restent, `devoir_restore`
+le rétablit. Supprimer le compte d'un professeur archive ses classes ; les élèves gardent leurs copies et leurs notes.
+Le bureau du professeur est dans JokkoNote.
+
+## Administration (`admin.sql`)
+
+À exécuter après `friends.sql`, `notify.sql`, `roles.sql` et `devoirs.sql` (`library.sql` facultatif). Puis, une fois,
+dans le SQL Editor, désigner l'administrateur (l'adresse n'est jamais écrite dans le dépôt) :
+
+```sql
+select public.set_admin('adresse-du-compte-google');
+```
+
+La rubrique « Administration » apparaît alors pour ce seul compte. La base refuse tout autre compte, quoi que fasse
+l'application. Les notifications de nouvelle demande n'arrivent que sur le web public, notifications activées.
+
+## Pré-correction SeNia (`functions/correction-assist`)
+
+`supabase functions deploy correction-assist` (mêmes secrets que `senia-chat`). Réservée au professeur validé,
+propriétaire du devoir ; n'écrit ni note ni remarque ; 80 aides par jour. Gemini gratuit est écarté par défaut pour les
+copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).

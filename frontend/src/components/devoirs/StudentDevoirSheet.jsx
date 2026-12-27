@@ -8,6 +8,7 @@ import { useNotes } from '../../context/NotesContext';
 import { downloadFile, submitCopy } from '../../lib/devoirs/api';
 import { blankWork, copyToPdf, findWork, notebookFromPdf, sujetFromPdf } from '../../lib/devoirs/files';
 import { formatDate, formatMark, studentState, timeOf } from '../../lib/devoirs/status';
+import { userMessage } from '../../lib/userMessage';
 
 const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
   const navigate = useNavigate();
@@ -27,7 +28,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
     try {
       await action();
     } catch (e) {
-      toast.error(e.message || 'Impossible pour le moment.');
+      toast.error(userMessage(e, 'Impossible pour le moment.'));
     } finally {
       setBusy('');
     }
@@ -114,7 +115,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
             </>
           ) : (
             <p className="type-footnote text-ui-label-2">
-              {devoir.archived ? 'La classe est archivée : on ne remet plus de copie.' : copy.locked ? 'Ton professeur corrige ta copie.' : 'La date est passée : ta copie ne peut plus être remplacée.'}
+              {devoir.removed ? 'Ton professeur a retiré ce devoir : on ne remet plus de copie.' : devoir.archived ? 'La classe est fermée : on ne remet plus de copie.' : copy.locked ? 'Ton professeur corrige ta copie.' : 'La date est passée : ta copie ne peut plus être remplacée.'}
             </p>
           )}
         </div>
