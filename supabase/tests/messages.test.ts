@@ -117,7 +117,11 @@ test("message privé : seule la tablette visée le voit et l'ouvre", async () =>
   await t.call(PROF, "jokko_enroll", { p_class: "MATHS3E-A", p_device: "FFFF0000", p_name: "Modou" });
   const comm = await send(t, { targetDeviceIds: ["dev-FFFF0000"] });
   assert.equal((await t.call(null, "jokko_inbox", { p_device: TAB })).communications.length, 0);
-  assert.equal((await t.call(null, "jokko_inbox", { p_device: AUTRE_TAB })).communications.length, 1);
+  const recu = (await t.call(null, "jokko_inbox", { p_device: AUTRE_TAB })).communications;
+  assert.equal(recu.length, 1);
+  assert.equal(recu[0].targetDeviceIds, undefined, "la liste des destinataires reste chez le professeur");
+  assert.equal((await t.call(null, "jokko_message", { p_device: AUTRE_TAB, p_class: "MATHS3E-A", p_id: comm.id })).targetDeviceIds, undefined);
+  assert.deepEqual((await t.call(PROF, "jokko_class", { p_class: "MATHS3E-A" })).communications[0].targetDeviceIds, ["dev-FFFF0000"]);
   await assert.rejects(t.call(null, "jokko_message", { p_device: TAB, p_class: "MATHS3E-A", p_id: comm.id }), /not_found/);
 });
 
@@ -192,6 +196,7 @@ test("fichiers : seuls PDF et images en base64, dix au plus ; gros fichier de 10
   await assert.rejects(send(t, { attachments: Array(11).fill(PDF) }), /invalid/);
   const big = { ...PDF, dataUrl: `data:application/pdf;base64,${"A".repeat(13_400_000)}` };
   const comm = await send(t, { attachments: [big] });
+  await t.call(null, "jokko_inbox", { p_device: TAB });
   const full = await t.call(null, "jokko_message", { p_device: TAB, p_class: "MATHS3E-A", p_id: comm.id });
   assert.equal(full.attachments[0].dataUrl.length, big.dataUrl.length);
 });
@@ -235,4 +240,37 @@ test("reprise de l'ancien serveur : classes, tablettes, messages, lectures, comp
 
   for (let i = 0; i < 10; i += 1) await login({ login: "diallo", password: "faux" });
   assert.equal((await login({ login: "diallo", password: "secret-123" })).status, 429);
+});
+
+test("connaître le code ne suffit pas : l'inscription est liée à la tablette", async () => {
+  const t = await withRoom();
+  const comm = await send(t);
+  // Même code, identifiant différent : ce qu'un camarade ou un curieux peut fabriquer.
+  const faux = "dev-ab12cd34-ffff-4fff-8fff-ffffffffffff";
+  for (const device of ["dev-AB12CD34", "dev-ab12cd34"]) {
+    assert.equal((await t.call(null, "jokko_inbox", { p_device: device })).enrolled, false, device);
+  }
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: TAB })).communications.length, 1);
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: faux })).enrolled, false);
+  await assert.rejects(t.call(null, "jokko_message", { p_device: faux, p_class: "MATHS3E-A", p_id: comm.id }), /not_found/);
+  await t.call(null, "jokko_seen", { p_device: TAB, p_class: "MATHS3E-A", p_id: comm.id, p_name: "Awa" });
+  // Le professeur ne reçoit jamais l'identifiant complet.
+  assert.doesNotMatch(JSON.stringify(await t.call(PROF, "jokko_class", { p_class: "MATHS3E-A" })), /ab12cd34-0000/i);
+
+  // Une autre classe inscrit le même code : seule la tablette déjà liée y entre.
+  await t.call(COLLEGUE, "jokko_class_create", { p_class: "SVT", p_name: "SVT" });
+  await t.call(COLLEGUE, "jokko_enroll", { p_class: "SVT", p_device: "AB12CD34", p_name: "Awa" });
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: faux })).enrolled, false);
+  assert.deepEqual((await t.call(null, "jokko_inbox", { p_device: TAB })).classIds.sort(), ["MATHS3E-A", "SVT"]);
+
+  // Liée par erreur à une autre : le professeur réinscrit le code, la bonne tablette reprend.
+  await t.call(PROF, "jokko_class_create", { p_class: "ERREUR", p_name: "E" });
+  await t.call(PROF, "jokko_enroll", { p_class: "ERREUR", p_device: "EEEE1111", p_name: "x" });
+  const premier = "dev-eeee1111-1111-4111-8111-111111111111";
+  const bon = "dev-eeee1111-2222-4222-8222-222222222222";
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: premier })).enrolled, true);
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: bon })).enrolled, false);
+  await t.call(PROF, "jokko_enroll", { p_class: "ERREUR", p_device: "EEEE1111", p_name: "x" });
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: bon })).enrolled, true);
+  assert.equal((await t.call(null, "jokko_inbox", { p_device: premier })).enrolled, false);
 });

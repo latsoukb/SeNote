@@ -2,7 +2,9 @@
 -- À exécuter APRÈS roles.sql. Rejouable sans danger.
 --
 -- Sécurité : toutes les tables sont fermées ; on n'y accède que par les fonctions ci-dessous.
---   · tablette (sans compte) : son identifiant ; elle ne voit que les classes où elle est inscrite ;
+--   · tablette (sans compte) : le professeur l'inscrit avec son code à 8 caractères, qui n'ouvre rien à lui seul.
+--     La première tablette qui relève avec ce code est liée à l'inscription par son identifiant complet (secret,
+--     jamais montré ni gardé en clair) ; réinscrire le code défait ce lien ;
 --   · enseignant : compte Google validé, ou jeton d'un ancien compte (fonction `jokko-login`) ;
 --     il n'agit que sur ses propres classes.
 
@@ -19,6 +21,7 @@ create table if not exists public.jokko_devices (
   display_name text not null,
   enrolled_at  bigint not null,
   updated_at   bigint,
+  secret_hash  text,                       -- empreinte de l'identifiant complet de la tablette liée
   primary key (class_id, device_id)
 );
 -- Les fichiers sans leur contenu : calculé une fois, pour que la relève d'une tablette ne relise jamais des Mo.
@@ -91,6 +94,16 @@ create or replace function public._jokko_device(p_input text) returns text langu
     else 'dev-' || upper(trim(p_input)) end;
 $$;
 
+-- La forme montrée et gardée : « dev-XXXXXXXX », jamais l'identifiant complet.
+create or replace function public._jokko_short(p_device text) returns text language sql immutable set search_path = '' as $$
+  select 'dev-' || public._jokko_code(public._jokko_device(p_device));
+$$;
+-- L'empreinte d'un identifiant complet ; rien pour un code seul ou un identifiant incomplet.
+create or replace function public._jokko_secret(p_device text) returns text language sql immutable set search_path = '' as $$
+  select case when p_device ~* '^dev-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    then encode(sha256(convert_to(lower(p_device), 'utf8')), 'hex') end;
+$$;
+
 create or replace function public._jokko_teacher(p_session text) returns text
 language plpgsql stable security definer set search_path = '' as $$
 declare v_id text; v_user uuid := auth.uid();
@@ -135,16 +148,23 @@ $$;
 /* ── Tablettes ── */
 
 create or replace function public.jokko_inbox(p_device text) returns jsonb
-language plpgsql stable security definer set search_path = '' as $$
-declare v_code text := public._jokko_code(p_device); v_classes text[];
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_code text := public._jokko_code(p_device); v_secret text := public._jokko_secret(p_device); v_classes text[];
 begin
+  -- Première relève : l'inscription se lie à cette tablette (sauf si ce code est déjà lié à une autre ailleurs).
+  if v_secret is not null then
+    update public.jokko_devices d set secret_hash = v_secret
+     where d.secret_hash is null and public._jokko_code(d.device_id) = v_code
+       and not exists (select 1 from public.jokko_devices o
+                        where public._jokko_code(o.device_id) = v_code and o.secret_hash <> v_secret);
+  end if;
   select coalesce(array_agg(distinct r.class_id), '{}') into v_classes
     from public.jokko_devices d join public.jokko_rooms r using (class_id)
-   where r.archived_at is null and v_code is not null and public._jokko_code(d.device_id) = v_code;
+   where r.archived_at is null and public._jokko_code(d.device_id) = v_code and d.secret_hash = v_secret;
   return jsonb_build_object(
     'enrolled', cardinality(v_classes) > 0,
     'classIds', to_jsonb(v_classes),
-    'communications', (select coalesce(jsonb_agg(public._jokko_lite(m.id, m.class_id, m.created_at, m.data, m.files) order by m.created_at desc), '[]'::jsonb)
+    'communications', (select coalesce(jsonb_agg(public._jokko_lite(m.id, m.class_id, m.created_at, m.data - 'targetDeviceIds', m.files) order by m.created_at desc), '[]'::jsonb)
                          from public.jokko_messages m
                         where m.class_id = any (v_classes) and m.deleted_at is null and public._jokko_visible(m.data, v_code)));
 end;
@@ -157,7 +177,8 @@ language sql stable security definer set search_path = '' as $$
    where m.id = p_id and m.class_id = upper(p_class) and m.deleted_at is null and r.archived_at is null
      and public._jokko_visible(m.data, public._jokko_code(p_device))
      and exists (select 1 from public.jokko_devices d
-                  where d.class_id = m.class_id and public._jokko_code(d.device_id) = public._jokko_code(p_device));
+                  where d.class_id = m.class_id and public._jokko_code(d.device_id) = public._jokko_code(p_device)
+                    and d.secret_hash = public._jokko_secret(p_device));
 $$;
 
 create or replace function public.jokko_message(p_device text, p_class text, p_id text) returns jsonb
@@ -165,7 +186,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare v_id text := public._jokko_for_device(p_device, p_class, p_id);
 begin
   if v_id is null then raise exception 'not_found'; end if;
-  return (select m.data || jsonb_build_object('id', m.id, 'classId', m.class_id, 'createdAt', m.created_at,
+  return (select (m.data - 'targetDeviceIds') || jsonb_build_object('id', m.id, 'classId', m.class_id, 'createdAt', m.created_at,
             'attachments', m.attachments, 'attachment', m.attachments -> 0)
             from public.jokko_messages m where m.id = v_id);
 end;
@@ -177,7 +198,7 @@ declare v_id text := public._jokko_for_device(p_device, p_class, p_id);
 begin
   if v_id is null then return; end if;
   insert into public.jokko_reads (message_id, device_id, display_name, seen_at)
-  values (v_id, left(p_device, 100), left(coalesce(nullif(trim(p_name), ''), 'Élève'), 80), public._jokko_now())
+  values (v_id, public._jokko_short(p_device), left(coalesce(nullif(trim(p_name), ''), 'Élève'), 80), public._jokko_now())
   on conflict (message_id, device_id) do update set display_name = excluded.display_name, seen_at = excluded.seen_at;
 end;
 $$;
@@ -253,11 +274,11 @@ $$;
 create or replace function public.jokko_enroll(p_class text, p_device text, p_name text, p_session text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v_id text := public._jokko_own(p_class, p_session);
-  v_device text := left(public._jokko_device(p_device), 100);
+  v_device text := public._jokko_short(p_device);
   v_name text := left(nullif(trim(p_name), ''), 80);
 begin
   if public._jokko_code(v_device) is null then raise exception 'bad_device'; end if;
-  update public.jokko_devices set display_name = coalesce(v_name, display_name), updated_at = public._jokko_now()
+  update public.jokko_devices set display_name = coalesce(v_name, display_name), updated_at = public._jokko_now(), secret_hash = null
    where class_id = v_id and public._jokko_code(device_id) = public._jokko_code(v_device);
   if not found then
     insert into public.jokko_devices (class_id, device_id, display_name, enrolled_at)
@@ -293,10 +314,10 @@ begin
           or coalesce(f ->> 'dataUrl', '') !~ '^data:(application/pdf|image/[a-zA-Z0-9.+-]+);base64,') then
     raise exception 'invalid';
   end if;
-  select jsonb_agg(public._jokko_device(t)) into v_targets
+  select jsonb_agg(public._jokko_short(t)) into v_targets
     from jsonb_array_elements_text(case when jsonb_typeof(p_payload -> 'targetDeviceIds') = 'array'
            then p_payload -> 'targetDeviceIds' else '[]'::jsonb end) t
-   where public._jokko_device(t) is not null;
+   where public._jokko_short(t) is not null;
   if v_teacher like 'sb-%' then
     select coalesce(nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', ''), 'Professeur') into v_name
       from auth.users u where u.id = auth.uid();
@@ -374,7 +395,7 @@ begin
     get diagnostics n = row_count; n_classes := n_classes + n;
     for s in select * from jsonb_array_elements(coalesce(c -> 'students', '[]')) loop
       insert into public.jokko_devices (class_id, device_id, display_name, enrolled_at)
-      values (v_class, s ->> 'deviceId', coalesce(s ->> 'displayName', 'Élève'), coalesce((s ->> 'enrolledAt')::bigint, public._jokko_now()))
+      values (v_class, coalesce(public._jokko_short(s ->> 'deviceId'), s ->> 'deviceId'), coalesce(s ->> 'displayName', 'Élève'), coalesce((s ->> 'enrolledAt')::bigint, public._jokko_now()))
       on conflict do nothing;
     end loop;
     for m in select * from jsonb_array_elements(coalesce(c -> 'communications', '[]')) loop
@@ -388,7 +409,7 @@ begin
       get diagnostics n = row_count; n_messages := n_messages + n;
       for r in select * from jsonb_array_elements(coalesce(m -> 'readBy', '[]')) loop
         insert into public.jokko_reads (message_id, device_id, display_name, seen_at)
-        values (v_id, r ->> 'deviceId', coalesce(r ->> 'displayName', 'Élève'), coalesce((r ->> 'seenAt')::bigint, public._jokko_now()))
+        values (v_id, coalesce(public._jokko_short(r ->> 'deviceId'), r ->> 'deviceId'), coalesce(r ->> 'displayName', 'Élève'), coalesce((r ->> 'seenAt')::bigint, public._jokko_now()))
         on conflict do nothing;
       end loop;
     end loop;
@@ -413,7 +434,7 @@ create trigger jokko_archive_of_deleted before delete on auth.users
 
 revoke all on function
   public._jokko_now(), public._jokko_code(text), public._jokko_device(text), public._jokko_teacher(text),
-  public._jokko_own(text, text, boolean), public._jokko_visible(jsonb, text), public._jokko_lite(text, text, bigint, jsonb, jsonb), public._jokko_files(jsonb),
+  public._jokko_own(text, text, boolean), public._jokko_visible(jsonb, text), public._jokko_lite(text, text, bigint, jsonb, jsonb), public._jokko_files(jsonb), public._jokko_short(text), public._jokko_secret(text),
   public._jokko_for_device(text, text, text), public._jokko_archive_of_deleted(),
   public.jokko_inbox(text), public.jokko_message(text, text, text), public.jokko_seen(text, text, text, text),
   public.jokko_classes_list(text), public.jokko_class_create(text, text, text), public.jokko_class(text, text),
