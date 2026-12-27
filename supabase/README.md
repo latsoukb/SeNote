@@ -195,3 +195,14 @@ l'application. Les notifications de nouvelle demande n'arrivent que sur le web p
 `supabase functions deploy correction-assist` (mêmes secrets que `senia-chat`). Réservée au professeur validé,
 propriétaire du devoir ; n'écrit ni note ni remarque ; 80 aides par jour. Gemini gratuit est écarté par défaut pour les
 copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).
+
+## Messages JokkoNote → tablettes (`messages.sql`, `functions/jokko-login`)
+
+À exécuter après `roles.sql`, **avant** de déployer les applications. Les tables `jokko_*` sont fermées : les tablettes
+(sans compte) et les enseignants passent par des fonctions qui vérifient leur identifiant ou leur compte.
+« Supprimer » un message le retire de l'affichage sans l'effacer. Les fichiers joints sont gardés dans la base (500 Mo
+en offre gratuite).
+
+`supabase functions deploy jokko-login --no-verify-jwt` : seulement pour les anciens comptes à identifiant.
+
+Reprendre les données de l'ancien serveur : `scripts/reprendre-anciens-messages.mjs` dans le dépôt JokkoNote.

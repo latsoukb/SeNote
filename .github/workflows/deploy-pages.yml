@@ -39,7 +39,6 @@ jobs:
           REACT_APP_SUPABASE_URL: 'https://yftgvqbqrflqcikmotcm.supabase.co'
           REACT_APP_SUPABASE_ANON_KEY: 'sb_publishable_dxf6-BIHZCtdYbtbBOeQsA_Rx3hNzqu'
           REACT_APP_BETA_PIN: ${{ secrets.REACT_APP_BETA_PIN }}
-          REACT_APP_JOKKO_SYNC_URL: ${{ secrets.REACT_APP_JOKKO_SYNC_URL }}
           REACT_APP_GOOGLE_WEB_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_WEB_CLIENT_ID }}
           REACT_APP_GOOGLE_TOKEN_URL: ${{ secrets.REACT_APP_GOOGLE_TOKEN_URL }}
           CI: false
