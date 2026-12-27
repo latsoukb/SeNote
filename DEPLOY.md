@@ -28,7 +28,7 @@ URL : **https://latsoukb.github.io/SeNote/**
 
 Chaque `git push` sur `main` redéploie automatiquement.
 
-### Messagerie prof (JokkoNote → SeNote)
+### Messagerie prof (JokooNote → SeNote)
 
 Tout est dans Supabase (`supabase/messages.sql` et la fonction `jokko-login`) : voir [supabase/README.md](supabase/README.md).
 Les élèves voient les envois dans **Réception**.
@@ -86,7 +86,7 @@ Une seule base de code, deux éditions, choisies à la fabrication par `REACT_AP
 | `school` (défaut) | `npm run build:school` (ou `npm run build`) | APK des tablettes d'école |
 | `public` | `npm run build:public` | App Store / Play Store |
 
-L'édition `public` masque : kiosque, codes appareil, accès IT, Ma classe, JokkoNote, Réception, Échéances.
+L'édition `public` masque : kiosque, codes appareil, accès IT, Ma classe, JokooNote, Réception, Échéances.
 SenIA y est toujours accessible (sans le panneau IT). Pour une app native, enchaîner ensuite avec `npx cap sync`.
 
 ### Connexion Supabase (édition publique)

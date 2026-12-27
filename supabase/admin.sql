@@ -89,7 +89,7 @@ begin
   begin
     perform public._notify(p_user, 'admin',
       case when p_approve then 'Compte enseignant validé' else 'Demande enseignant refusée' end,
-      case when p_approve then 'Tu peux ouvrir JokkoNote avec ce compte.' else 'Contacte l’équipe SeNote si c’est une erreur.' end,
+      case when p_approve then 'Tu peux ouvrir JokooNote avec ce compte.' else 'Contacte l’équipe SeNote si c’est une erreur.' end,
       'teacher-answer', '');
   exception when others then
     null; -- une notification ratée ne fait jamais échouer la décision

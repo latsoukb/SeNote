@@ -5,8 +5,8 @@ Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table
 ## Rôles, enseignants et classes (`roles.sql`)
 
 À exécuter après `profiles.sql`, puis redéployer `senia-chat` (il lit le niveau imposé par la classe).
-SeNote n'a que deux rôles, élève et autre. L'accès enseignant se demande dans JokkoNote (`ask_teacher`, table `teacher_asks`),
-sans lien avec le rôle SeNote ; l'administrateur valide dans JokkoNote (rubrique Administration), ou dans le SQL Editor :
+SeNote n'a que deux rôles, élève et autre. L'accès enseignant se demande dans JokooNote (`ask_teacher`, table `teacher_asks`),
+sans lien avec le rôle SeNote ; l'administrateur valide dans JokooNote (rubrique Administration), ou dans le SQL Editor :
 
 ```sql
 select * from public.teacher_requests();
@@ -190,7 +190,7 @@ rejouer `roles.sql`, puis `devoirs.sql`.
 
 « Supprimer » un devoir l'archive aussi (`devoirs.archived_at`) : copies, notes et fichiers restent, `devoir_restore`
 le rétablit. Supprimer le compte d'un professeur archive ses classes ; les élèves gardent leurs copies et leurs notes.
-Le bureau du professeur est dans JokkoNote.
+Le bureau du professeur est dans JokooNote.
 
 Destinataires : `devoir_create(…, p_students)` donne le devoir à des élèves choisis (`devoir_targets`) ; sans ce
 paramètre, à toute la classe. Un élève non choisi ne voit ni le devoir, ni son sujet, ni sa notification.
@@ -204,7 +204,7 @@ contenu scolaire n'y passe. Sans ce fichier, les applications relisent chaque mi
 ## Mise à jour du 27 décembre 2026 (destinataires, messages aux comptes, direct, note vérifiée)
 
 Dans l'ordre : `messages.sql`, `devoirs.sql`, `library.sql` (si installé), `admin.sql`, `direct.sql` ; puis
-`supabase functions deploy correction-assist` ; puis SeNote et JokkoNote. Les anciennes applications continuent de marcher
+`supabase functions deploy correction-assist` ; puis SeNote et JokooNote. Les anciennes applications continuent de marcher
 avec la nouvelle base, et les nouvelles avec l'ancienne base (devoir ou message à des élèves choisis : refusé avec une phrase).
 
 ## Administration (`admin.sql`)
@@ -216,9 +216,9 @@ dans le SQL Editor, désigner l'administrateur (l'adresse n'est jamais écrite d
 select public.set_admin('adresse-du-compte-google');
 ```
 
-Dans JokkoNote, la rubrique « Administration » (demandes, enseignants, classes) apparaît alors pour ce seul compte ; dans SeNote,
+Dans JokooNote, la rubrique « Administration » (demandes, enseignants, classes) apparaît alors pour ce seul compte ; dans SeNote,
 « Signalements » (documents et comptes). La base refuse tout autre compte. Les notifications de nouvelle demande arrivent dans
-JokkoNote, une fois activées dans Profil.
+JokooNote, une fois activées dans Profil.
 
 ## Pré-correction SeNia (`functions/correction-assist`)
 
@@ -228,7 +228,7 @@ copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).
 
 Le sujet est lu en image avec la copie. La note est la somme des points, calculée par le code, et seulement si chaque réponse a
 été lue et si le barème (sujet, consignes ou champ « Barème ») est complet ; sinon aucune note, et la raison est affichée. Les
-mêmes règles sont dans JokkoNote (`frontend/src/lib/correctionPrompt.js`) pour la clé Gemini : à changer ensemble.
+mêmes règles sont dans JokooNote (`frontend/src/lib/correctionPrompt.js`) pour la clé Gemini : à changer ensemble.
 
 ## Messagerie : nom affiché, présence, accusés, groupes, photos, vocaux, réponses, suppression, recherche (`chat.sql`)
 
@@ -238,11 +238,11 @@ applications. Aucune fonction à redéployer : les notifications de groupe passe
 Photos et vocaux : seau privé `chat-media` (4 Mo par fichier, 60 par jour et par personne), lisible par ceux qui lisent le
 message. L'app de l'expéditeur efface les siens après 90 jours ou à la suppression du message.
 
-## Classes JokkoNote : école, matière, classe, code unique (`classes.sql`)
+## Classes JokooNote : école, matière, classe, code unique (`classes.sql`)
 
-À exécuter après `roles.sql` et `messages.sql`, avant de publier JokkoNote. Les classes existantes ne changent pas.
+À exécuter après `roles.sql` et `messages.sql`, avant de publier JokooNote. Les classes existantes ne changent pas.
 
-## Messages JokkoNote → élèves (`messages.sql`, `functions/jokko-login`)
+## Messages JokooNote → élèves (`messages.sql`, `functions/jokko-login`)
 
 Un élève accepté dans la classe lit les messages avec son compte (`my_class_messages`), sans tablette inscrite.
 `jokko_send_to` écrit à des comptes choisis.

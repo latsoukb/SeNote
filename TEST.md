@@ -101,7 +101,7 @@ Copier `frontend/.env.example` → `frontend/.env` avec vos IDs Google (voir [GO
 - [ ] **Mode clair** : barres haut et bas blanches (pas noires)
 - [ ] Interrupteurs (sync auto, etc.) **verts** quand activés (style iOS)
 - [ ] Paramètres → Google Drive → connexion OAuth
-- [ ] Réception JokkoNote (`supabase/messages.sql` installé)
+- [ ] Réception JokooNote (`supabase/messages.sql` installé)
 
 ### Alternative : APK release GitHub
 

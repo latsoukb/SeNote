@@ -1,6 +1,6 @@
 # SeNote
 
-Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablette Android en mode kiosque. Le professeur envoie des documents depuis l'application JokkoNote.
+Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablette Android en mode kiosque. Le professeur envoie des documents depuis l'application JokooNote.
 
 ## Langage
 
@@ -14,11 +14,11 @@ Ce que crée un code de classe saisi par un élève : en attente, puis acceptée
 _À éviter_ : invitation, inscription directe
 
 **Enseignant validé** :
-Un compte Google qui a demandé l'accès dans JokkoNote et que l'administrateur a approuvé. Lui seul crée des classes. Sans lien avec son rôle dans SeNote.
+Un compte Google qui a demandé l'accès dans JokooNote et que l'administrateur a approuvé. Lui seul crée des classes. Sans lien avec son rôle dans SeNote.
 _À éviter_ : professeur vérifié, admin
 
 **Code de classe** :
-Le code unique, donné par le serveur à la création d'une classe (matière, classe, six caractères : `MATH-3EA-K7PMXQ`), qu'un compte saisit pour la rejoindre ; le niveau de la classe s'impose alors. Les classes créées avant gardent leur ancien code. Différent du code de la tablette, qui sert aux messages de JokkoNote.
+Le code unique, donné par le serveur à la création d'une classe (matière, classe, six caractères : `MATH-3EA-K7PMXQ`), qu'un compte saisit pour la rejoindre ; le niveau de la classe s'impose alors. Les classes créées avant gardent leur ancien code. Différent du code de la tablette, qui sert aux messages de JokooNote.
 
 **Nom affiché** :
 Le nom que l'utilisateur choisit, indépendant de son adresse e-mail. Amis, groupes, classe et devoirs voient celui-là ; l'administrateur voit toujours le nom Google.
@@ -96,11 +96,11 @@ _À éviter_ : sauvegarde, historique
 
 ### Ma classe
 
-**JokkoNote** :
+**JokooNote** :
 Le bureau du professeur, distinct de SeNote : classes, devoirs, correction, notes et communications. SeNote n'a aucune fonction de professeur et ne le mentionne pas. L'élève n'en a pas l'usage.
 
 **Communication** :
-Un document ou un message envoyé par le professeur via JokkoNote à l'élève.
+Un document ou un message envoyé par le professeur via JokooNote à l'élève.
 _À éviter_ : Message prof, devoir
 
 **Réception** :
@@ -150,7 +150,7 @@ Le répétiteur IA de SeNote, destiné aux élèves du collège et du lycée (de
 _À éviter_ : assistant, chatbot, IA, correcteur
 
 **Niveau** :
-L'année scolaire de l'élève, de la 6ᵉ à la terminale. Le professeur le fixe pour sa classe dans JokkoNote, et l'élève en hérite à l'inscription.
+L'année scolaire de l'élève, de la 6ᵉ à la terminale. Le professeur le fixe pour sa classe dans JokooNote, et l'élève en hérite à l'inscription.
 _À éviter_ : classe (qui désigne le groupe d'élèves), année
 
 **Série** :

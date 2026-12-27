@@ -80,7 +80,7 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
   test.each([['Élève', 'student'], ['Autre', 'other']])('inscription « %s »', async (label, role) => {
     await render({ edition });
     expect(box.textContent).toContain('Qui es-tu ?');
-    expect(box.textContent).not.toMatch(/MES CAHIERS|Enseignant|JokkoNote/);
+    expect(box.textContent).not.toMatch(/MES CAHIERS|Enseignant|Jok+o+Note/);
     await act(async () => button(label).click());
     expect(calls).toContainEqual(['choose_role', { p_role: role }]);
     expect(box.textContent).toContain('MES CAHIERS');
@@ -101,7 +101,7 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
     server = { role: 'teacher', teacher: 'approved' }; // base d'avant 2.26
     await render({ edition });
     expect(box.textContent).toContain('MES CAHIERS');
-    expect(box.textContent).not.toMatch(/JokkoNote|bureau/);
+    expect(box.textContent).not.toMatch(/Jok+o+Note|bureau/);
   });
 
   test('serveur injoignable et rien en mémoire : les cahiers restent accessibles', async () => {
