@@ -169,3 +169,7 @@ minute les rappels dus (`planning_reminders`, un jeu par appareil abonné).
 À exécuter après `roles.sql` et `notify.sql`, **avant** de déployer le web. Crée les tables `devoirs` et `devoir_copies`
 (fermées à l'application), le stockage privé `devoirs` (PDF, 20 Mo par fichier) et la tâche `senote-devoirs`
 (rappel la veille). Rien à redéployer côté fonctions.
+
+« Supprimer » une classe l'archive (`school_classes.archived_at`) : élèves, devoirs, copies et notes restent, et
+`teacher_restore_class` la rétablit. La base refuse d'effacer une classe qui a des devoirs. Après une mise à jour :
+rejouer `roles.sql`, puis `devoirs.sql`.

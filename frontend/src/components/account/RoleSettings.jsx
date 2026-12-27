@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
@@ -17,8 +17,18 @@ const CHANGE_WARNING = {
   other: 'Usage libre. Si tu es dans une classe, son niveau reste appliqué.',
 };
 
-const JoinClass = () => {
+const JoinClass = ({ focus = false }) => {
   const { account, join } = useAccountRole();
+  const input = useRef(null);
+  // Arrivé par « Rejoindre ma classe » : le curseur est dans le code, une fois la rubrique en place.
+  useEffect(() => {
+    if (!focus) return undefined;
+    const timer = setTimeout(() => {
+      input.current?.scrollIntoView({ block: 'center' });
+      input.current?.focus({ preventScroll: true });
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [focus]);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
@@ -46,6 +56,7 @@ const JoinClass = () => {
       ) : null}
       <form onSubmit={submit} className="mt-3 flex gap-2">
         <input
+          ref={input}
           aria-label="Code de classe"
           placeholder="Code de classe"
           value={code}
@@ -62,7 +73,7 @@ const JoinClass = () => {
 };
 
 /** Rubrique « Mon rôle » des Réglages : le seul endroit où le rôle se change, avec confirmation. */
-const RoleSettings = () => {
+const RoleSettings = ({ focusCode = false }) => {
   const { user, signInWithGoogle, signOut } = useAuth();
   const { account, status, change, refresh } = useAccountRole();
   const [next, setNext] = useState(null);
@@ -129,7 +140,7 @@ const RoleSettings = () => {
               )}
             </div>
           ) : null}
-          {account.teacher !== 'approved' ? <JoinClass /> : null}
+          {account.teacher !== 'approved' ? <JoinClass focus={focusCode} /> : null}
         </>
       )}
 

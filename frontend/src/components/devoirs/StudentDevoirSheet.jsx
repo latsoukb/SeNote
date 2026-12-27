@@ -20,7 +20,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
   const late = timeOf(devoir.due_at) <= now;
   const source = notebooks.find((n) => n.id === chosen) || work;
   // Après la date limite, une première copie passe encore (en retard) ; une copie remise ne se remplace plus.
-  const canSubmit = !copy || (!copy.locked && !late);
+  const canSubmit = !devoir.archived && (!copy || (!copy.locked && !late));
 
   const run = (label, action) => async () => {
     setBusy(label);
@@ -114,7 +114,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
             </>
           ) : (
             <p className="type-footnote text-ui-label-2">
-              {copy.locked ? 'Ton professeur corrige ta copie.' : 'La date est passée : ta copie ne peut plus être remplacée.'}
+              {devoir.archived ? 'La classe est archivée : on ne remet plus de copie.' : copy.locked ? 'Ton professeur corrige ta copie.' : 'La date est passée : ta copie ne peut plus être remplacée.'}
             </p>
           )}
         </div>

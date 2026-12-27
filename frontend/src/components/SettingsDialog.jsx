@@ -610,7 +610,7 @@ const AiSection = () => (
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
-  { id: 'role', label: 'Mon rôle', icon: UserRound, accountOnly: true, render: () => <RoleSettings /> },
+  { id: 'role', label: 'Mon rôle', icon: UserRound, accountOnly: true, render: (p) => <RoleSettings focusCode={p.focus === 'classe'} /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, schoolOnly: true, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
@@ -621,8 +621,8 @@ const SECTIONS = [
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },
 ];
 
-/** Accès direct demandé (ex. « wifi » depuis la barre d'état) → rubrique. */
-const sectionForFocus = (focus) => (focus === 'wifi' ? 'tablette' : SECTIONS.some((s) => s.id === focus) ? focus : null);
+/** Accès direct demandé (ex. « wifi » depuis la barre d'état) → rubrique. « classe » : le code, dans « Mon rôle ». */
+const sectionForFocus = (focus) => (focus === 'wifi' ? 'tablette' : focus === 'classe' ? 'role' : SECTIONS.some((s) => s.id === focus) ? focus : null);
 
 /* ── Feuille des Réglages ─────────────────────────────────────────────── */
 
@@ -701,7 +701,7 @@ const SettingsDialog = ({
         <h2 className={cn('type-headline', wide && 'px-4')}>{section.label}</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-2 sm:px-6">
-        {section.render({ onClose: close })}
+        {section.render({ onClose: close, focus: focusSection })}
       </div>
     </div>
   ) : null;

@@ -173,6 +173,11 @@ const TeacherDevoirSheet = ({ devoir, now, onClose, onChanged, openStudent }) =>
         <span className="type-footnote text-ui-label-2">{devoir.class_name} · {formatDate(devoir.due_at)}</span>
       </div>
       {devoir.instructions ? <p className="mt-3 whitespace-pre-wrap type-body">{devoir.instructions}</p> : null}
+      {devoir.archived ? (
+        <p className="mt-3 rounded-2xl bg-ui-fill/10 px-4 py-3 type-footnote">
+          Classe archivée : les copies et les notes sont conservées. Restaure la classe dans JokkoNote pour recevoir de nouvelles remises.
+        </p>
+      ) : null}
 
       <h3 className="mt-5 type-headline">
         Copies {copies ? `(${copies.filter((c) => c.file_path).length} sur ${copies.length})` : ''}
@@ -201,12 +206,12 @@ const TeacherDevoirSheet = ({ devoir, now, onClose, onChanged, openStudent }) =>
         </ActionButton>
       ) : null}
 
-      <div className="mt-6 flex flex-wrap items-end gap-2 border-t border-ui-separator/70 pt-4">
+      {devoir.archived ? null : <div className="mt-6 flex flex-wrap items-end gap-2 border-t border-ui-separator/70 pt-4">
         <label className="min-w-0 flex-1 basis-52 type-footnote text-ui-label-2">Date limite
           <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={field} />
         </label>
         <ActionButton variant="secondary" onClick={moveDue} disabled={!due || new Date(due).getTime() === Date.parse(devoir.due_at)}>Changer</ActionButton>
-      </div>
+      </div>}
       <ActionButton variant="destructive" className="mt-3" onClick={() => setDeleting(true)}>Supprimer le devoir</ActionButton>
       <ConfirmDialog
         open={deleting}

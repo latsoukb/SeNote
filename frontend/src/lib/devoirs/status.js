@@ -23,6 +23,7 @@ export const studentState = (devoir, now) => {
   const copy = devoir.copy;
   if (copy?.returned_at) return { id: 'returned', tone: 'green', label: 'Corrigé' };
   if (copy) return { id: 'done', tone: 'green', label: copy.late ? 'Remis en retard' : 'Remis' };
+  if (devoir.archived) return { id: 'archived', tone: 'white', label: 'Classe archivée' };
   const left = timeOf(devoir.due_at) - now;
   if (left <= 0) return { id: 'overdue', tone: 'red', label: `En retard de ${duration(left)}` };
   const tone = left <= DAY ? 'red' : left <= SOON_MS ? 'yellow' : 'white';
@@ -31,6 +32,7 @@ export const studentState = (devoir, now) => {
 
 /** Pour l'enseignant : le temps qu'il reste à la classe. */
 export const teacherState = (devoir, now) => {
+  if (devoir.archived) return { id: 'archived', tone: 'white', label: 'Classe archivée' };
   const left = timeOf(devoir.due_at) - now;
   if (left <= 0) return { id: 'closed', tone: 'white', label: 'Date passée' };
   return { id: 'open', tone: left <= DAY ? 'red' : left <= SOON_MS ? 'yellow' : 'white', label: `Reste ${duration(left)}` };
@@ -56,15 +58,15 @@ export const parseMark = (text, max) => {
 
 export const formatMark = (mark, max) => `${String(mark).replace('.', ',')} / ${max}`;
 
-/** À rendre, du plus urgent au moins urgent. */
+/** À rendre, du plus urgent au moins urgent. Une classe archivée n'attend plus rien. */
 export const pending = (learning, now) =>
-  (learning || []).filter((d) => !d.copy).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at));
+  (learning || []).filter((d) => !d.copy && !d.archived).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at));
 
 const pad = (n) => String(n).padStart(2, '0');
 /** La date limite dans l'emploi du temps : une demi-heure qui finit à l'heure limite, sans franchir minuit. */
 export const planningEvents = (learning) =>
   (learning || [])
-    .filter((d) => !d.copy)
+    .filter((d) => !d.copy && !d.archived)
     .map((d) => {
       const due = new Date(d.due_at);
       const end = Math.max(30, due.getHours() * 60 + due.getMinutes());
@@ -87,7 +89,7 @@ export const planningEvents = (learning) =>
 export const announcements = (data, seen) => {
   const items = [];
   (data?.learning || []).forEach((d) => {
-    if (!d.copy) items.push({ key: `new:${d.id}:${d.due_at}`, devoir: d.id, title: 'Devoir à rendre', body: `${d.title} · ${formatDate(d.due_at)}` });
+    if (!d.copy && !d.archived) items.push({ key: `new:${d.id}:${d.due_at}`, devoir: d.id, title: 'Devoir à rendre', body: `${d.title} · ${formatDate(d.due_at)}` });
     if (d.copy?.returned_at) items.push({ key: `ret:${d.id}:${d.copy.returned_at}`, devoir: d.id, title: 'Copie corrigée', body: d.title });
   });
   (data?.teaching || []).forEach((d) => {

@@ -30,6 +30,9 @@ create table if not exists public.school_classes (
   unique (teacher_id, sync_id)
 );
 
+-- Une classe ne s'efface pas : elle s'archive (élèves, devoirs, copies et notes restent), puis se restaure.
+alter table public.school_classes add column if not exists archived_at timestamptz;
+
 create table if not exists public.school_class_members (
   class_id     uuid not null references public.school_classes (id) on delete cascade,
   user_id      uuid not null references auth.users (id) on delete cascade,
@@ -57,7 +60,7 @@ returns table (name text, level text, series text)
 language sql stable security definer set search_path = '' as $$
   select c.name, c.level, c.series
     from public.school_class_members m join public.school_classes c on c.id = m.class_id
-   where m.user_id = p_user and c.level is not null and not public._is_teacher(p_user)
+   where m.user_id = p_user and c.level is not null and c.archived_at is null and not public._is_teacher(p_user)
    order by m.joined_at desc, c.id
    limit 1;
 $$;
@@ -78,7 +81,7 @@ begin
     'class', (select to_jsonb(k) from public._imposed_class(v_uid) k),
     'classes', (select coalesce(jsonb_agg(c.name order by c.name), '[]'::jsonb)
                   from public.school_class_members m join public.school_classes c on c.id = m.class_id
-                 where m.user_id = v_uid));
+                 where m.user_id = v_uid and c.archived_at is null));
 end;
 $$;
 
@@ -121,7 +124,7 @@ begin
   if v_uid is null then raise exception 'not_authenticated'; end if;
   if not exists (select 1 from public.account_roles r where r.user_id = v_uid) then raise exception 'role_missing'; end if;
   select c.id into v_class from public.school_classes c
-   where c.join_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+   where c.join_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) and c.archived_at is null;
   if v_class is null then raise exception 'class_not_found'; end if;
   select coalesce(nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', ''), u.email, 'Élève')
     into v_name from auth.users u where u.id = v_uid;
@@ -143,6 +146,10 @@ declare
   v_row public.school_classes;
 begin
   if v_uid is null or not public._is_teacher(v_uid) then raise exception 'not_a_teacher'; end if;
+  if exists (select 1 from public.school_classes c
+              where c.teacher_id = v_uid and c.sync_id = upper(p_sync_id) and c.archived_at is not null) then
+    raise exception 'class_archived';
+  end if;
   -- 8 caractères tirés au sort, sans 0/O ni 1/I (octets 0 à 5 et 10 à 11 : entièrement aléatoires).
   for i in 0..7 loop
     v_code := v_code || substr(v_alphabet,
@@ -173,7 +180,7 @@ begin
                                                   order by m.display_name), '[]'::jsonb)
                           from public.school_class_members m where m.class_id = c.id))
             order by c.name), '[]'::jsonb)
-            from public.school_classes c where c.teacher_id = v_uid);
+            from public.school_classes c where c.teacher_id = v_uid and c.archived_at is null);
 end;
 $$;
 
@@ -190,7 +197,17 @@ create or replace function public.teacher_delete_class(p_sync_id text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null or not public._is_teacher(auth.uid()) then raise exception 'not_a_teacher'; end if;
-  delete from public.school_classes where teacher_id = auth.uid() and sync_id = upper(p_sync_id);
+  -- « Supprimer » = archiver. Le nom de la fonction reste celui qu'appellent les versions déjà en ligne.
+  update public.school_classes set archived_at = coalesce(archived_at, now())
+   where teacher_id = auth.uid() and sync_id = upper(p_sync_id);
+end;
+$$;
+
+create or replace function public.teacher_restore_class(p_sync_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not public._is_teacher(auth.uid()) then raise exception 'not_a_teacher'; end if;
+  update public.school_classes set archived_at = null where teacher_id = auth.uid() and sync_id = upper(p_sync_id);
 end;
 $$;
 
@@ -236,11 +253,11 @@ grant execute on function public.senia_context(uuid), public.teacher_requests(),
 
 revoke all on function public.my_account(), public.choose_role(text), public.change_role(text, text),
   public.join_class(text), public.teacher_save_class(text, text, text, text), public.teacher_classes(),
-  public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text)
+  public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text), public.teacher_restore_class(text)
   from public, anon;
 grant execute on function public.my_account(), public.choose_role(text), public.change_role(text, text),
   public.join_class(text), public.teacher_save_class(text, text, text, text), public.teacher_classes(),
-  public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text)
+  public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text), public.teacher_restore_class(text)
   to authenticated;
 
 -- Pour valider un enseignant :

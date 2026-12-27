@@ -9,7 +9,7 @@ import StudentDevoirSheet from './StudentDevoirSheet';
 import TeacherDevoirSheet from './TeacherDevoirSheet';
 import { useAuth } from '../../context/AuthContext';
 import { useAccountRole } from '../../context/AccountRoleContext';
-import { isKioskApp } from '../../lib/platform';
+import { useSettingsLauncher } from '../TabletShell';
 import { refreshDevoirs, useDevoirs, useNow } from '../../lib/devoirs/store';
 import { formatDate, formatMark, studentState, teacherState, timeOf } from '../../lib/devoirs/status';
 
@@ -38,7 +38,7 @@ const Section = ({ title, children }) =>
 
 /** Rubrique Devoirs, commune aux deux éditions : ce que je donne (enseignant validé) et ce que je rends. */
 const DevoirsView = () => {
-  const { user, signInWithGoogle } = useAuth();
+  const { user } = useAuth();
   const { account } = useAccountRole();
   const { data, status } = useDevoirs();
   const now = useNow();
@@ -46,21 +46,22 @@ const DevoirsView = () => {
   const [creating, setCreating] = useState(false);
   const openId = params.get('devoir');
   const teacher = account?.teacher === 'approved';
+  const classCount = account?.classes?.length || 0;
+  const { openSettings, settingsDialog } = useSettingsLauncher();
+  const join = <ActionButton variant="primary" onClick={() => openSettings('classe')}>Rejoindre ma classe</ActionButton>;
 
   useEffect(() => {
     refreshDevoirs();
-  }, [user?.id]);
+  }, [user?.id, classCount]);
 
   if (!user) {
     return (
-      <EmptyState icon={ClipboardList} title="Connecte ton compte">
-        Les devoirs de ta classe arrivent avec ton compte Google.
-        {isKioskApp() ? (
-          <span className="block">Ouvre les Réglages, puis « Mon rôle ».</span>
-        ) : (
-          <ActionButton variant="primary" className="mx-auto mt-3" onClick={signInWithGoogle}>Se connecter avec Google</ActionButton>
-        )}
-      </EmptyState>
+      <>
+        <EmptyState icon={ClipboardList} title="Aucun devoir" action={join}>
+          Les devoirs de ta classe arrivent avec ton compte Google.
+        </EmptyState>
+        {settingsDialog}
+      </>
     );
   }
 
@@ -109,12 +110,13 @@ const DevoirsView = () => {
           />
         ))}
       </Section>
-      <Section title="À rendre">{learner(learning.filter((d) => !d.copy).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at)))}</Section>
+      <Section title="À rendre">{learner(learning.filter((d) => !d.copy && !d.archived).sort((a, b) => timeOf(a.due_at) - timeOf(b.due_at)))}</Section>
       <Section title="Remis">{learner(learning.filter((d) => d.copy && !d.copy.returned_at))}</Section>
       <Section title="Corrigés">{learner(learning.filter((d) => d.copy?.returned_at))}</Section>
+      <Section title="Non remis, classe archivée">{learner(learning.filter((d) => !d.copy && d.archived))}</Section>
       {data && !teaching.length && !learning.length ? (
-        <EmptyState icon={ClipboardList} title="Aucun devoir">
-          {teacher ? 'Touche « Nouveau devoir » pour en donner un à ta classe.' : 'Rejoins ta classe avec son code (Réglages, « Mon rôle ») pour recevoir ses devoirs.'}
+        <EmptyState icon={ClipboardList} title="Aucun devoir" action={teacher ? null : join}>
+          {teacher ? 'Touche « Nouveau devoir » pour en donner un à ta classe.' : classCount ? 'Ta classe n’a pas encore de devoir.' : 'Rejoins ta classe avec le code de ton professeur.'}
         </EmptyState>
       ) : !data && status === 'loading' ? (
         <p className="type-body text-ui-label-2">Chargement…</p>
@@ -125,6 +127,7 @@ const DevoirsView = () => {
         <TeacherDevoirSheet key={taught.id} devoir={taught} now={now} openStudent={params.get('copie')} onClose={close} onChanged={refreshDevoirs} />
       ) : null}
       {learnt ? <StudentDevoirSheet key={learnt.id} devoir={learnt} userId={user.id} now={now} onClose={close} onChanged={refreshDevoirs} /> : null}
+      {settingsDialog}
     </>
   );
 };

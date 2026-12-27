@@ -17,6 +17,7 @@ const MESSAGES = {
   copy_changed: 'L’élève a remis une nouvelle copie. Rouvre-la avant de la noter.',
   bad_mark: 'Note hors barème.',
   not_allowed: 'Tu n’as pas accès à ce devoir.',
+  class_archived: 'Cette classe est archivée.',
 };
 
 const fail = (error) => {

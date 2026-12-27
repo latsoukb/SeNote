@@ -91,6 +91,9 @@ _À éviter_ : Deadline, devoir à rendre
 Ce qu'un enseignant validé donne à sa classe : titre, consignes, document facultatif, date limite. À ne pas confondre avec le genre « Devoir » de la Bibliothèque.
 _À éviter_ : turnin, assignment
 
+**Classe archivée** :
+Ce que devient une classe « supprimée » par son enseignant : plus de nouveaux membres, devoirs ni remises ; les élèves, devoirs, copies et notes sont conservés et la classe peut être restaurée.
+
 **Remise** :
 L'envoi de sa copie par l'élève, datée par le serveur ; « en retard » après la date limite.
 

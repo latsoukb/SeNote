@@ -26,7 +26,7 @@ const DevoirBar = ({ devoir, onSubject, subjectOpen = false }) => {
         {correcting ? <span className="min-w-0 truncate type-footnote">{devoir.name}</span> : null}
         {!correcting && current ? <CountdownBadge state={studentState(current, now)} /> : null}
         <Link to={to} className="flex min-h-9 shrink-0 items-center rounded-full bg-brand-600 px-3 type-footnote font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
-          {correcting ? 'Noter' : current?.copy ? 'Ma copie' : 'Remettre'}
+          {correcting ? 'Noter' : current?.copy ? 'Ma copie' : current?.archived ? 'Devoir' : 'Remettre'}
         </Link>
         </>) : null}
       </div>

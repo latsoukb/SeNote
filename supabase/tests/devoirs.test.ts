@@ -260,3 +260,57 @@ test("suppression : les fichiers s'effacent, puis le devoir et les copies", asyn
   await root();
   assert.equal((await db.query("select 1 from devoir_copies")).rows.length, 0);
 });
+
+test("supprimer une classe l’archive : rien n’est effacé, et elle se restaure", async () => {
+  const t = await setup();
+  const d = await t.assign();
+  await t.submit(d, AWA);
+  await t.as(PROF);
+  await t.db.query(`select devoir_grade('${d}', '${AWA}', '${t.copyPath(d, AWA)}', 14, 'Bien')`);
+  await t.db.query(`select devoir_return('${d}', '${AWA}')`);
+  const code = (await t.one("select teacher_classes()"))[0].join_code;
+
+  await t.db.query(`select teacher_delete_class('CLS-A')`);
+  await t.db.query(`select teacher_delete_class('CLS-A')`);
+  assert.deepEqual(await t.one("select teacher_classes()"), []);
+  const archived = (await t.one("select devoirs_list()")).teaching;
+  assert.equal(archived.length, 1);
+  assert.equal(archived[0].archived, true);
+  assert.equal((await t.one(`select devoir_copies_of('${d}')`)).find((c: any) => c.student_id === AWA).mark, 14);
+  await t.fails(`select teacher_save_class('CLS-A', 'Autre', '3e', null)`, /class_archived/);
+  await t.fails(`select devoir_create('${t.classA}', 'Nouveau', '', now() + interval '1 day')`, /class_not_found/);
+  await t.fails(`select devoir_update('${d}', 'Thalès', '', now() + interval '9 days')`, /class_archived/);
+
+  await t.as(AWA);
+  const mine = (await t.one("select devoirs_list()")).learning[0];
+  assert.equal(mine.archived, true);
+  assert.equal(mine.copy.mark, 14);
+  assert.ok(await t.sees(t.copyPath(d, AWA)));
+  assert.equal((await t.one("select my_account()")).class, null);
+  await t.fails(`select join_class('${code}')`, /class_not_found/);
+  await t.as(MODOU);
+  await assert.rejects(t.put(t.copyPath(d, MODOU)), /row-level security/);
+  await t.fails(`select devoir_submit('${d}', '${t.copyPath(d, MODOU)}')`, /class_archived/);
+
+  // Même une suppression écrite à la main est refusée.
+  await t.root();
+  await t.fails(`delete from school_classes where id = '${t.classA}'`, /foreign key/);
+
+  await t.as(PROF);
+  await t.db.query(`select teacher_restore_class('CLS-A')`);
+  assert.equal((await t.one("select teacher_classes()"))[0].members.length, 2);
+  assert.equal((await t.one("select teacher_classes()"))[0].join_code, code);
+  await t.submit(d, MODOU);
+});
+
+test("restaurer la classe d’un autre enseignant ne fait rien ; élève refusé", async () => {
+  const t = await setup();
+  await t.as(PROF);
+  await t.db.query(`select teacher_delete_class('CLS-A')`);
+  await t.as(PROF2);
+  await t.db.query(`select teacher_restore_class('CLS-A')`);
+  await t.as(PROF);
+  assert.deepEqual(await t.one("select teacher_classes()"), []);
+  await t.as(AWA);
+  await t.fails(`select teacher_restore_class('CLS-A')`, /not_a_teacher/);
+});

@@ -41,3 +41,14 @@ test('annonces : une seule fois chacune', () => {
   expect(first.fresh).toHaveLength(2);
   expect(announcements(data, new Set(first.keys)).fresh).toHaveLength(0);
 });
+
+test('classe archivée : plus rien à rendre ni à annoncer, la correction reste', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  const d = { id: 'a', title: 'T', archived: true, due_at: '2026-12-02T12:00:00Z' };
+  expect(studentState(d, now).label).toBe('Classe archivée');
+  expect(teacherState(d, now).label).toBe('Classe archivée');
+  expect(pending([d], now)).toEqual([]);
+  expect(planningEvents([d])).toEqual([]);
+  expect(announcements({ learning: [d] }, new Set()).fresh).toEqual([]);
+  expect(studentState({ ...d, copy: { returned_at: '2026-12-01T10:00:00Z' } }, now).label).toBe('Corrigé');
+});

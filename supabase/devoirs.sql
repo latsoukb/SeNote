@@ -10,7 +10,7 @@
 
 create table if not exists public.devoirs (
   id           uuid primary key default gen_random_uuid(),
-  class_id     uuid not null references public.school_classes (id) on delete cascade,
+  class_id     uuid not null references public.school_classes (id),
   teacher_id   uuid not null references auth.users (id) on delete cascade,
   title        text not null check (char_length(title) between 1 and 120),
   instructions text not null default '' check (char_length(instructions) <= 4000),
@@ -22,6 +22,9 @@ create table if not exists public.devoirs (
   reminded_at  timestamptz
 );
 create index if not exists devoirs_class_idx on public.devoirs (class_id, due_at);
+-- Effacer une classe qui a des devoirs est refusé (« no action » laisse passer la suppression d'un compte).
+alter table public.devoirs drop constraint if exists devoirs_class_id_fkey;
+alter table public.devoirs add constraint devoirs_class_id_fkey foreign key (class_id) references public.school_classes (id);
 
 create table if not exists public.devoir_copies (
   devoir_id      uuid not null references public.devoirs (id) on delete cascade,
@@ -53,6 +56,12 @@ create or replace function public._devoir_member(p_devoir uuid, p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.devoirs d join public.school_class_members m on m.class_id = d.class_id
                   where d.id = p_devoir and m.user_id = p_user);
+$$;
+
+create or replace function public._devoir_archived(p_devoir uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.devoirs d join public.school_classes k on k.id = d.class_id
+                  where d.id = p_devoir and k.archived_at is not null);
 $$;
 
 -- Une notification ratée (ou notifications non installées) ne fait jamais échouer l'action.
@@ -122,7 +131,7 @@ begin
   end if;
   if part[1] = 'copies' then
     -- Vingt fichiers au plus par élève et par devoir : remettre à nouveau reste possible, remplir le stockage non.
-    return v_student = me and public._devoir_member(v_devoir, me)
+    return v_student = me and public._devoir_member(v_devoir, me) and not public._devoir_archived(v_devoir)
        and (select count(*) from storage.objects o
              where o.bucket_id = 'devoirs' and o.name like 'copies/' || v_devoir || '/' || me || '/%') < 20;
   end if;
@@ -156,7 +165,8 @@ declare
   m record;
 begin
   if me is null or not public._is_teacher(me) then raise exception 'not_a_teacher'; end if;
-  select c.name into v_class from public.school_classes c where c.id = p_class and c.teacher_id = me;
+  select c.name into v_class from public.school_classes c
+   where c.id = p_class and c.teacher_id = me and c.archived_at is null;
   if v_class is null then raise exception 'class_not_found'; end if;
   if coalesce(trim(p_title), '') = '' then raise exception 'title_missing'; end if;
   if p_due is null or p_due <= now() then raise exception 'due_in_past'; end if;
@@ -184,6 +194,7 @@ declare
   m record;
 begin
   if me is null or not public._devoir_owner(p_id, me) then raise exception 'not_allowed'; end if;
+  if public._devoir_archived(p_id) then raise exception 'class_archived'; end if;
   select * into old from public.devoirs where id = p_id for update;
   if coalesce(trim(p_title), '') = '' then raise exception 'title_missing'; end if;
   if p_due is null or (p_due <> old.due_at and p_due <= now()) then raise exception 'due_in_past'; end if;
@@ -311,6 +322,7 @@ declare
   v_name text;
 begin
   if me is null or not public._devoir_member(p_id, me) then raise exception 'not_allowed'; end if;
+  if public._devoir_archived(p_id) then raise exception 'class_archived'; end if;
   select * into d from public.devoirs where id = p_id;
   if p_path is null or not (p_path like 'copies/' || p_id || '/' || me || '/%'
       and exists (select 1 from storage.objects o where o.bucket_id = 'devoirs' and o.name = p_path)) then
@@ -347,7 +359,7 @@ begin
     'now', now(),
     'teaching', case when v_teacher then (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', d.id, 'class_id', d.class_id, 'class_name', k.name, 'title', d.title, 'instructions', d.instructions,
+               'id', d.id, 'class_id', d.class_id, 'class_name', k.name, 'archived', k.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
                'file_path', d.file_path, 'file_name', d.file_name, 'due_at', d.due_at, 'max_mark', d.max_mark,
                'created_at', d.created_at,
                'members', (select count(*) from public.school_class_members m where m.class_id = d.class_id and m.user_id <> me),
@@ -360,7 +372,7 @@ begin
        where d.teacher_id = me) else '[]'::jsonb end,
     'learning', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', d.id, 'class_name', k.name, 'title', d.title, 'instructions', d.instructions,
+               'id', d.id, 'class_name', k.name, 'archived', k.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
                'file_path', d.file_path, 'file_name', d.file_name, 'due_at', d.due_at, 'max_mark', d.max_mark,
                'created_at', d.created_at,
                'copy', (select jsonb_build_object(
@@ -388,7 +400,7 @@ declare
 begin
   for d in select * from public.devoirs
             where reminded_at is null and due_at > now() and due_at <= now() + interval '24 hours'
-              and created_at < now() - interval '1 hour'
+              and created_at < now() - interval '1 hour' and not public._devoir_archived(id)
             for update skip locked loop
     update public.devoirs set reminded_at = now() where id = d.id;
     for m in select s.user_id from public.school_class_members s
@@ -401,7 +413,7 @@ begin
 end;
 $$;
 
-revoke all on function public._devoir_owner(uuid, uuid), public._devoir_member(uuid, uuid),
+revoke all on function public._devoir_owner(uuid, uuid), public._devoir_member(uuid, uuid), public._devoir_archived(uuid),
   public._devoir_notify(uuid, text, text, text), public._devoir_date(timestamptz), public._uuid(text), public._devoir_tick()
   from public, anon, authenticated;
 

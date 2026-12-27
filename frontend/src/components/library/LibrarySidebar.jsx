@@ -125,7 +125,7 @@ const AccountBlock = ({ name, email, avatarUrl }) => {
  */
 const StudentBlock = ({ student, deviceCode, syncing, lastSyncAt, onSync, onLogout, onLogin }) => {
   if (!student) {
-    return <SidebarRow icon={LogIn} label="Rejoindre ma classe" onClick={onLogin} />;
+    return <SidebarRow icon={LogIn} label="Messages de ma classe" onClick={onLogin} />;
   }
 
   const copyCode = async () => {
