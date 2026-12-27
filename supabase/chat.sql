@@ -1,4 +1,4 @@
--- SeNote : messagerie (nom affiché, présence, accusés, groupes, recherche).
+-- SeNote : messagerie (nom affiché, présence, accusés, groupes, photos, vocaux, réponses, suppression, recherche).
 -- À exécuter APRÈS friends.sql, push.sql, notify.sql, roles.sql et devoirs.sql. Rejouable sans danger.
 --
 -- Sécurité :
@@ -6,6 +6,9 @@
 --  • On n'écrit qu'à un ami accepté, ou dans un groupe dont on est membre.
 --  • Dans un groupe, seul le responsable ajoute (ses amis seulement), retire et renomme. Un nouveau
 --    membre ne lit pas ce qui s'est dit avant son arrivée.
+--  • Photos et vocaux : seau privé `chat-media`, un dossier par expéditeur ; lisibles seulement par ceux
+--    qui lisent le message. Effacés avec le message, sinon après 90 jours (place gratuite limitée).
+--  • Seul l'auteur supprime son message ; il reste « Message supprimé » pour tous.
 --  • La présence n'est visible que des amis, et seulement si l'on montre la sienne.
 
 /* ───────────────────────── Nom affiché ───────────────────────── */
@@ -319,47 +322,179 @@ language sql security definer set search_path = public as $$
   delete from public.chat_group_members where group_id = p_group and user_id = auth.uid();
 $$;
 
-create or replace function public.send_group_message(p_group uuid, p_body text, p_client_id uuid default null)
+/* ───────────────────────── Photos, vocaux, réponses, suppression ───────────────────────── */
+
+-- `body` reste toujours rempli (« Photo », « Message vocal », « Message supprimé ») : la liste des
+-- discussions, les notifications et les applications pas encore à jour affichent quelque chose de juste.
+do $$
+declare t text;
+begin
+  foreach t in array array['messages', 'chat_group_messages'] loop
+    execute format('alter table public.%I add column if not exists kind text not null default ''text''', t);
+    execute format('alter table public.%I add column if not exists media_path text', t);
+    execute format('alter table public.%I add column if not exists media_w integer', t);
+    execute format('alter table public.%I add column if not exists media_h integer', t);
+    execute format('alter table public.%I add column if not exists media_seconds integer', t);
+    execute format('alter table public.%I add column if not exists reply_to uuid', t);
+    execute format('alter table public.%I drop constraint if exists %I', t, t || '_kind_check');
+    execute format('alter table public.%I add constraint %I check (kind in (''text'', ''image'', ''voice'', ''deleted''))', t, t || '_kind_check');
+    execute format('create unique index if not exists %I on public.%I (media_path) where media_path is not null', t || '_media_idx', t);
+  end loop;
+end $$;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('chat-media', 'chat-media', false, 4194304, array['image/jpeg', 'audio/webm', 'audio/mp4', 'audio/ogg'])
+  on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- Qui lit le message lit son fichier. Un nouveau membre d'un groupe ne voit pas ceux d'avant lui.
+create or replace function public.chat_media_read(p_name text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select split_part(p_name, '/', 1) = auth.uid()::text
+    or exists (select 1 from public.messages m where m.media_path = p_name and m.recipient_id = auth.uid())
+    or exists (select 1 from public.chat_group_messages x where x.media_path = p_name and x.created_at >= public._my_group_since(x.group_id));
+$$;
+
+-- Dépôt : dans mon dossier, un nom de fichier fixe, 60 par jour.
+create or replace function public.chat_media_write(p_name text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null
+    and p_name ~ ('^' || auth.uid()::text || '/[0-9a-f-]{36}\.(jpg|webm|m4a|ogg)$')
+    and (select count(*) from storage.objects o
+          where o.bucket_id = 'chat-media' and o.name like auth.uid()::text || '/%' and o.created_at > now() - interval '1 day') < 60;
+$$;
+
+drop policy if exists "chat_media_select" on storage.objects;
+create policy "chat_media_select" on storage.objects for select to authenticated
+  using (bucket_id = 'chat-media' and public.chat_media_read(name));
+drop policy if exists "chat_media_insert" on storage.objects;
+create policy "chat_media_insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'chat-media' and public.chat_media_write(name));
+drop policy if exists "chat_media_delete" on storage.objects;
+create policy "chat_media_delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'chat-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- Vérifie ce qui accompagne un message : { kind, path, w, h, seconds }. Renvoie les valeurs sûres.
+create or replace function public._chat_media(p_extra jsonb, out kind text, out path text, out w integer, out h integer, out seconds integer)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  kind := coalesce(p_extra ->> 'kind', 'text');
+  if kind = 'text' then return; end if;
+  if kind not in ('image', 'voice') then raise exception 'invalid_message'; end if;
+  path := p_extra ->> 'path';
+  if path is null or split_part(path, '/', 1) <> auth.uid()::text
+     or (kind = 'image') <> (path like '%.jpg')
+     or not exists (select 1 from storage.objects o where o.bucket_id = 'chat-media' and o.name = path) then
+    raise exception 'file_missing';
+  end if;
+  w := least(greatest(coalesce((p_extra ->> 'w')::numeric, 1), 1), 4000)::int;
+  h := least(greatest(coalesce((p_extra ->> 'h')::numeric, 1), 1), 4000)::int;
+  seconds := least(greatest(coalesce((p_extra ->> 'seconds')::numeric, 0), 0), 600)::int;
+end;
+$$;
+
+create or replace function public._chat_body(p_body text, p_kind text) returns text
+language plpgsql immutable as $$
+declare clean text := btrim(coalesce(p_body, ''));
+begin
+  if clean = '' and p_kind = 'image' then return 'Photo'; end if;
+  if p_kind = 'voice' then return 'Message vocal'; end if;
+  if clean = '' or char_length(clean) > 2000 then raise exception 'invalid_message'; end if;
+  return clean;
+end;
+$$;
+
+-- L'auteur supprime son message pour tous. Renvoie le fichier à effacer du stockage, s'il y en avait un.
+create or replace function public.delete_chat_message(p_id uuid, p_is_group boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  old_path text;
+begin
+  if me is null then raise exception 'not_authenticated'; end if;
+  if p_is_group then
+    select media_path into old_path from public.chat_group_messages where id = p_id and sender_id = me for update;
+    if not found then raise exception 'not_allowed'; end if;
+    update public.chat_group_messages set kind = 'deleted', body = 'Message supprimé', media_path = null, reply_to = null where id = p_id;
+  else
+    select media_path into old_path from public.messages where id = p_id and sender_id = me for update;
+    if not found then raise exception 'not_allowed'; end if;
+    -- `pushed_at` : une notification pas encore partie ne partira plus.
+    update public.messages set kind = 'deleted', body = 'Message supprimé', media_path = null, reply_to = null,
+                               pushed_at = coalesce(pushed_at, now()) where id = p_id;
+  end if;
+  return old_path;
+end;
+$$;
+
+-- Mes fichiers à effacer du stockage : plus cités par un message (envoi abandonné), ou vieux de 90 jours.
+create or replace function public.chat_media_to_clean() returns setof text
+language sql stable security definer set search_path = public as $$
+  select o.name from storage.objects o
+   where o.bucket_id = 'chat-media' and o.name like auth.uid()::text || '/%'
+     and (o.created_at < now() - interval '90 days'
+          or (o.created_at < now() - interval '1 day'
+              and not exists (select 1 from public.messages m where m.media_path = o.name)
+              and not exists (select 1 from public.chat_group_messages x where x.media_path = o.name)))
+   limit 200;
+$$;
+
+-- `p_extra` : { kind, path, w, h, seconds, reply_to }. Absent chez les applications plus anciennes.
+drop function if exists public.send_group_message(uuid, text, uuid);
+create or replace function public.send_group_message(p_group uuid, p_body text, p_client_id uuid default null, p_extra jsonb default null)
 returns public.chat_group_messages
 language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
-  clean text := btrim(coalesce(p_body, ''));
+  media record;
+  clean text;
+  answered uuid := (p_extra ->> 'reply_to')::uuid;
   msg public.chat_group_messages;
 begin
   if me is null then raise exception 'not_authenticated'; end if;
   if public._my_group_since(p_group) is null then raise exception 'not_in_group'; end if;
-  if clean = '' or char_length(clean) > 2000 then raise exception 'invalid_message'; end if;
   -- Renvoi d'un message déjà reçu (réseau coupé avant la réponse) : le même, pas un second.
   select * into msg from public.chat_group_messages where sender_id = me and client_id = p_client_id;
   if found then return msg; end if;
+  select * into media from public._chat_media(p_extra);
+  clean := public._chat_body(p_body, media.kind);
+  if answered is not null and not exists (
+    select 1 from public.chat_group_messages x where x.id = answered and x.group_id = p_group and x.created_at >= public._my_group_since(p_group)
+  ) then answered := null; end if;
   if (select count(*) from public.chat_group_messages where sender_id = me and created_at > now() - interval '1 minute') >= 30 then
     raise exception 'rate_limited';
   end if;
-  insert into public.chat_group_messages (group_id, sender_id, body, client_id)
-    values (p_group, me, clean, p_client_id) returning * into msg;
+  insert into public.chat_group_messages (group_id, sender_id, body, client_id, kind, media_path, media_w, media_h, media_seconds, reply_to)
+    values (p_group, me, clean, p_client_id, media.kind, media.path, media.w, media.h, media.seconds, answered) returning * into msg;
   update public.chat_group_members set last_read_at = msg.created_at, last_delivered_at = msg.created_at
     where group_id = p_group and user_id = me;
   return msg;
 end;
 $$;
 
-create or replace function public.send_chat(p_to uuid, p_body text, p_client_id uuid) returns public.messages
+drop function if exists public.send_chat(uuid, text, uuid);
+create or replace function public.send_chat(p_to uuid, p_body text, p_client_id uuid, p_extra jsonb default null) returns public.messages
 language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
-  clean text := btrim(coalesce(p_body, ''));
+  media record;
+  clean text;
+  answered uuid := (p_extra ->> 'reply_to')::uuid;
   msg public.messages;
 begin
   if me is null then raise exception 'not_authenticated'; end if;
-  if clean = '' or char_length(clean) > 2000 then raise exception 'invalid_message'; end if;
   if not public._are_friends(me, p_to) or public._is_blocked(me, p_to) then raise exception 'not_allowed'; end if;
   select * into msg from public.messages where sender_id = me and client_id = p_client_id;
   if found then return msg; end if;
+  select * into media from public._chat_media(p_extra);
+  clean := public._chat_body(p_body, media.kind);
+  if answered is not null and not exists (
+    select 1 from public.messages x where x.id = answered and (x.sender_id, x.recipient_id) in ((me, p_to), (p_to, me))
+  ) then answered := null; end if;
   if (select count(*) from public.messages where sender_id = me and created_at > now() - interval '1 minute') >= 30 then
     raise exception 'rate_limited';
   end if;
-  insert into public.messages (sender_id, recipient_id, body, client_id) values (me, p_to, clean, p_client_id) returning * into msg;
+  insert into public.messages (sender_id, recipient_id, body, client_id, kind, media_path, media_w, media_h, media_seconds, reply_to)
+    values (me, p_to, clean, p_client_id, media.kind, media.path, media.w, media.h, media.seconds, answered) returning * into msg;
   return msg;
 end;
 $$;
@@ -435,13 +570,13 @@ begin
       select case when m.sender_id = me then m.recipient_id else m.sender_id end, false,
              m.id, m.sender_id, m.body, m.created_at
         from public.messages m
-       where me in (m.sender_id, m.recipient_id) and m.body ilike pattern
+       where me in (m.sender_id, m.recipient_id) and m.kind <> 'deleted' and m.body ilike pattern
          and public._are_friends(me, case when m.sender_id = me then m.recipient_id else m.sender_id end)
       union all
       select x.group_id, true, x.id, x.sender_id, x.body, x.created_at
         from public.chat_group_messages x
         join public.chat_group_members gm on gm.group_id = x.group_id and gm.user_id = me
-       where x.created_at >= gm.joined_at and x.body ilike pattern
+       where x.created_at >= gm.joined_at and x.kind <> 'deleted' and x.body ilike pattern
     ) found
     order by 6 desc limit 40;
 end;
@@ -477,7 +612,7 @@ create trigger chat_group_messages_push after insert on public.chat_group_messag
 revoke all on function
   public._clean_name(text), public._apply_profile_name(), public._apply_member_name(), public._apply_copy_name(),
   public._read_means_delivered(), public._group_after_leave(), public._add_members(uuid, uuid[]),
-  public._require_owner(uuid), public._push_group_message()
+  public._require_owner(uuid), public._push_group_message(), public._chat_media(jsonb), public._chat_body(text, text)
   from public, anon, authenticated;
 revoke all on function public._my_group_since(uuid) from public, anon;
 grant execute on function public._my_group_since(uuid) to authenticated;
@@ -486,7 +621,8 @@ revoke all on function
   public.my_display_name(), public.set_display_name(text), public.ping_presence(boolean), public.set_presence_visible(boolean),
   public.my_presence_visible(), public.friends_presence(), public.create_group(text, uuid[]),
   public.add_group_members(uuid, uuid[]), public.remove_group_member(uuid, uuid), public.rename_group(uuid, text),
-  public.leave_group(uuid), public.send_group_message(uuid, text, uuid), public.send_chat(uuid, text, uuid),
+  public.leave_group(uuid), public.send_group_message(uuid, text, uuid, jsonb), public.send_chat(uuid, text, uuid, jsonb),
+  public.chat_media_read(text), public.chat_media_write(text), public.delete_chat_message(uuid, boolean), public.chat_media_to_clean(),
   public.mark_delivered(), public.mark_group_read(uuid), public.list_groups(), public.group_members(uuid),
   public.search_messages(text)
   from public, anon;
@@ -494,7 +630,8 @@ grant execute on function
   public.my_display_name(), public.set_display_name(text), public.ping_presence(boolean), public.set_presence_visible(boolean),
   public.my_presence_visible(), public.friends_presence(), public.create_group(text, uuid[]),
   public.add_group_members(uuid, uuid[]), public.remove_group_member(uuid, uuid), public.rename_group(uuid, text),
-  public.leave_group(uuid), public.send_group_message(uuid, text, uuid), public.send_chat(uuid, text, uuid),
+  public.leave_group(uuid), public.send_group_message(uuid, text, uuid, jsonb), public.send_chat(uuid, text, uuid, jsonb),
+  public.chat_media_read(text), public.chat_media_write(text), public.delete_chat_message(uuid, boolean), public.chat_media_to_clean(),
   public.mark_delivered(), public.mark_group_read(uuid), public.list_groups(), public.group_members(uuid),
   public.search_messages(text)
   to authenticated;

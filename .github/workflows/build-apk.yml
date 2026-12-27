@@ -56,7 +56,7 @@ jobs:
           REACT_APP_SUPABASE_ANON_KEY: 'sb_publishable_dxf6-BIHZCtdYbtbBOeQsA_Rx3hNzqu'
           REACT_APP_GOOGLE_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_CLIENT_ID }}
           REACT_APP_GOOGLE_WEB_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_WEB_CLIENT_ID }}
-          REACT_APP_GOOGLE_TOKEN_URL: ${{ secrets.REACT_APP_GOOGLE_TOKEN_URL }}
+          REACT_APP_GOOGLE_TOKEN_URL: 'https://yftgvqbqrflqcikmotcm.supabase.co/functions/v1/google-drive-auth?school=1'
           REACT_APP_IT_ADMIN_PIN: ${{ secrets.REACT_APP_IT_ADMIN_PIN }}
           REACT_APP_UPDATE_CONFIG_URL: 'https://latsoukb.github.io/SeNote/app-config.json'
           PUBLIC_URL: ''
@@ -68,7 +68,7 @@ jobs:
         env:
           REACT_APP_GOOGLE_WEB_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_WEB_CLIENT_ID }}
           REACT_APP_GOOGLE_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_CLIENT_ID }}
-          REACT_APP_GOOGLE_TOKEN_URL: ${{ secrets.REACT_APP_GOOGLE_TOKEN_URL }}
+          REACT_APP_GOOGLE_TOKEN_URL: 'https://yftgvqbqrflqcikmotcm.supabase.co/functions/v1/google-drive-auth?school=1'
         run: |
           node -e "
           const fs = require('fs');

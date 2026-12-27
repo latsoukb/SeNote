@@ -15,7 +15,7 @@ export const voiceSupported = () =>
  * (ou null si `keep` est faux). Si le doigt se relève avant que le micro soit prêt
  * (fenêtre d'autorisation), l'arrêt est pris en compte dès qu'il l'est.
  */
-export const useVoiceRecorder = (maxSeconds = LIMITS.recordSeconds) => {
+export const useVoiceRecorder = (maxSeconds = LIMITS.recordSeconds, bitrate = null) => {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const ref = useRef({ recorder: null, stream: null, chunks: [], timer: null, startedAt: 0, mime: '', starting: false, pendingStop: null, resolve: null });
@@ -65,14 +65,14 @@ export const useVoiceRecorder = (maxSeconds = LIMITS.recordSeconds) => {
       } catch (e) {
         s.starting = false;
         return e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
-          ? 'Le micro est refusé. Autorise-le dans les réglages de l’appareil pour parler à SeNia.'
+          ? 'Le micro est refusé. Autorise-le dans les réglages de l’appareil.'
           : 'Impossible d’ouvrir le micro.';
       }
       s.starting = false;
       s.mime = pickMime();
       s.chunks = [];
       s.stream = stream;
-      const recorder = s.mime ? new MediaRecorder(stream, { mimeType: s.mime }) : new MediaRecorder(stream);
+      const recorder = new MediaRecorder(stream, { ...(s.mime ? { mimeType: s.mime } : {}), ...(bitrate ? { audioBitsPerSecond: bitrate } : {}) });
       s.mime = recorder.mimeType || s.mime;
       recorder.ondataavailable = (e) => e.data?.size && s.chunks.push(e.data);
       s.recorder = recorder;
@@ -92,7 +92,7 @@ export const useVoiceRecorder = (maxSeconds = LIMITS.recordSeconds) => {
       }
       return null;
     },
-    [finish, maxSeconds]
+    [finish, maxSeconds, bitrate]
   );
 
   const stop = useCallback(

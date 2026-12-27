@@ -115,6 +115,20 @@ export const createFakeDrive = ({ limit = 15e9, clock = { t: 1_700_000_000_000 }
   /** Fichiers d'un genre : 'nb', 'fd', 'img', 'mg'. */
   drive.of = (sn) => [...files.values()].filter((f) => f.appProperties.sn === sn);
 
+  /** Remet les fichiers techniques à la vue de tous, comme les écrivaient les versions d'avant la 2.08. */
+  drive.asBefore = () => {
+    const root = drive.of('root')[0] || add({ name: 'SeNote', appProperties: { sn: 'root' } }, '');
+    const dirs = { dirn: 'Cahiers', diri: 'Images' };
+    Object.entries(dirs).forEach(([sn, name]) => {
+      dirs[sn] = add({ name, appProperties: { sn }, parents: [root.id] }, '').id;
+    });
+    files.forEach((f) => {
+      if (f.space !== 'appDataFolder') return;
+      f.space = 'drive';
+      f.parents = [f.appProperties.sn === 'img' ? dirs.diri : f.appProperties.sn ? dirs.dirn : root.id];
+    });
+  };
+
   /** Ce que la personne voit dans son Drive, en chemins (« SeNote/Maths/Algèbre.pdf »). */
   drive.tree = () => {
     const shown = [...files.values()].filter((f) => f.space === 'drive' && !f.trashed);

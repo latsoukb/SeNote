@@ -85,7 +85,9 @@ $$;
 create or replace function public._devoir_notify(p_user uuid, p_title text, p_body text, p_tag text)
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  perform public._notify(p_user, 'devoir', left(p_title, 80), p_body, p_tag, 'view=devoirs');
+  perform public._notify(p_user, 'devoir', left(p_title, 80), p_body, p_tag,
+    -- La notification ouvre le devoir lui-même (la copie corrigée et sa note), pas seulement la liste.
+    'view=devoirs' || case when p_tag like 'devoir:%' then '&devoir=' || split_part(p_tag, ':', 2) else '' end);
 exception when others then
   return;
 end;
@@ -411,41 +413,32 @@ $$;
 -- SeNia aide à corriger (fonction `correction-assist`) ------------------------------------------------
 -- Elle ne fait que PROPOSER : aucune de ces fonctions n'écrit de note.
 
-create table if not exists public.assist_usage (
-  user_id uuid not null references auth.users (id) on delete cascade,
-  day     date not null default ((now() at time zone 'utc')::date),
-  count   integer not null default 0,
-  primary key (user_id, day)
-);
-alter table public.assist_usage enable row level security;
-revoke all on public.assist_usage from anon, authenticated;
-
--- Serveur seulement : vérifie que ce compte est l'enseignant de ce devoir, que la copie existe, et compte
--- une aide (80 par jour). Le nom de l'élève n'en fait pas partie : il n'est envoyé à aucune IA.
+-- Serveur seulement : vérifie que ce compte est l'enseignant de ce devoir, que la copie existe, puis compte
+-- un message SeNia. Même compteur et même plafond que SeNia dans SeNote (`senia.sql`) : 20 par jour, 100 en
+-- Premium. Le nom de l'élève n'en fait pas partie : il n'est envoyé à aucune IA.
 create or replace function public.devoir_assist_context(p_user uuid, p_devoir uuid, p_student uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   d public.devoirs;
-  n integer;
+  q record;
 begin
   if not public._devoir_owner(p_devoir, p_user) then raise exception 'not_allowed'; end if;
   if not exists (select 1 from public.devoir_copies c where c.devoir_id = p_devoir and c.student_id = p_student) then
     raise exception 'copy_not_found';
   end if;
-  insert into public.assist_usage as u (user_id, count) values (p_user, 1)
-  on conflict (user_id, day) do update set count = u.count + 1 where u.count < 80
-  returning count into n;
-  if n is null then raise exception 'assist_quota'; end if;
+  select * into q from public.consume_senia_message(p_user);
+  if not q.allowed then raise exception 'assist_quota %', q.daily_limit; end if;
   select * into d from public.devoirs where id = p_devoir;
-  return jsonb_build_object('title', d.title, 'instructions', d.instructions, 'max', d.max_mark);
+  return jsonb_build_object('title', d.title, 'instructions', d.instructions, 'max', d.max_mark, 'used', q.used, 'limit', q.daily_limit);
 end;
 $$;
 
--- Rend l'aide quand aucune IA n'a répondu.
+-- Rend le message quand aucune IA n'a répondu.
 create or replace function public.devoir_assist_refund(p_user uuid)
-returns void language sql security definer set search_path = '' as $$
-  update public.assist_usage set count = greatest(count - 1, 0)
-   where user_id = p_user and day = (now() at time zone 'utc')::date;
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.refund_senia_message(p_user);
+end;
 $$;
 revoke all on function public.devoir_assist_context(uuid, uuid, uuid), public.devoir_assist_refund(uuid)
   from public, anon, authenticated;

@@ -1,11 +1,11 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Camera, EyeOff, Eye, Image as ImageIcon, Plus, Trash2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { STICKERS, svgToDataUrl } from '../../lib/stickers';
 import BottomSheet from '../ui/bottom-sheet';
 import Icon from '../ui/icon';
+import Segmented from '../ui/segmented';
 
 const Tile = ({ icon, label, onClick, disabled }) => (
   <motion.button
@@ -22,29 +22,6 @@ const Tile = ({ icon, label, onClick, disabled }) => (
 );
 
 const Title = ({ children }) => <h3 className="px-1 pb-2 pt-4 type-footnote font-semibold uppercase tracking-wide text-ui-label-2">{children}</h3>;
-
-const Segmented = ({ value, onChange, options, label }) => (
-  <div role="radiogroup" aria-label={label} className="inline-flex rounded-full bg-ui-fill/15 p-0.5">
-    {options.map((o) => {
-      const on = value === o.id;
-      return (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={on}
-          onClick={() => onChange(o.id)}
-          className={cn(
-            'min-h-10 select-none rounded-full px-4 type-footnote font-semibold outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-brand-500',
-            on ? 'bg-[hsl(var(--ui-surface))] text-ui-label shadow-[0_1px_3px_rgb(0_0_0/0.18)]' : 'text-ui-label-2'
-          )}
-        >
-          {o.label}
-        </button>
-      );
-    })}
-  </div>
-);
 
 /**
  * « Insérer » (Notes+) : photo, appareil photo, stickers, cache de révision et marge.

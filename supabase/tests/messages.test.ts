@@ -40,7 +40,8 @@ async function setup() {
   }
   for (const [n, u] of [PROF, COLLEGUE, ATTENTE, ELEVE].entries()) {
     await db.query("insert into auth.users values ($1,$2,$3)", [u, `u${n}@test.sn`, { full_name: ["Mme Sow", "M. Ba", "X", "Awa"][n] }]);
-    await db.query("insert into account_roles (user_id, role) values ($1,$2)", [u, u === ELEVE ? "student" : "teacher"]);
+    await db.query("insert into account_roles (user_id, role) values ($1,$2)", [u, u === ELEVE ? "student" : "other"]);
+    if (u !== ELEVE) await db.query("insert into teacher_asks (user_id) values ($1)", [u]);
   }
   for (const u of [PROF, COLLEGUE]) await db.query("insert into teacher_approvals (user_id) values ($1)", [u]);
 

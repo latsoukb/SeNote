@@ -127,6 +127,16 @@ const GoogleDriveSettings = ({ onBeforeConnect }) => {
             Dernière synchronisation : {formatSyncTime(status.lastSync)}
             {driveSyncing && ' · en cours…'}
           </p>
+          {status.needsReconnect ? (
+            <div className="space-y-2" role="status">
+              <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                Reconnectez ce compte : la sauvegarde complète des cahiers a besoin d’une autorisation de plus.
+              </p>
+              <Button type="button" size="sm" onClick={handleConnect} disabled={connecting}>
+                Reconnecter Google Drive
+              </Button>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

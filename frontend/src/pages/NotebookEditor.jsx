@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { useParams, Link, Navigate } from 'react-router-dom';
+import { useParams, useLocation, Link, Navigate } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
@@ -22,6 +22,13 @@ import { createImageObject, createMask, setAllMasks } from '../lib/pageObjects';
 import { prepareImageFile, ImageFileError } from '../lib/imageFile';
 import { stickerToPngDataUrl } from '../lib/stickers';
 import { hasRoomForPageImages, storePageImages } from '../lib/pageImages';
+import NotebookSearchSheet from '../components/editor/NotebookSearchSheet';
+import VersionsSheet from '../components/editor/VersionsSheet';
+import RevisionSheet from '../components/senia/RevisionSheet';
+import AudioBar from '../components/audio/AudioBar';
+import { setPageMarks } from '../lib/pageMarks';
+import { VERSION_EVERY_MS, keepVersion } from '../lib/versions';
+import { isPenSessionActive } from '../lib/pointerInput';
 import HandwritingSheet from '../components/editor/HandwritingSheet';
 import { LassoContext } from '../components/LassoSelection';
 import { isSeniaLive } from '../lib/senia';
@@ -86,6 +93,7 @@ const NotebookEditor = () => {
     setPageTemplate,
     setNotebookTemplate,
     restorePageFromTrash,
+    restoreVersion,
   } = useNotes();
 
   const {
@@ -105,6 +113,11 @@ const NotebookEditor = () => {
   // Zone tout juste transcrite : sélectionnée d'office, on la déplace sans changer d'outil.
   const [focusText, setFocusText] = useState(null);
   const hwAbort = useRef(null);
+  const foundTimer = useRef(null);
+  useEffect(() => () => {
+    clearTimeout(foundTimer.current);
+    setPageMarks({ found: null });
+  }, []);
   useEffect(() => () => hwAbort.current?.abort(), []);
   const { user: authUser } = useAuth();
   const locked = Boolean(notebook && isNotebookLocked(notebook.id));
@@ -139,6 +152,12 @@ const NotebookEditor = () => {
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
   const [seniaOpen, setSeniaOpen] = useState(false);
+  const [sheet, setSheet] = useState(null); // 'search' | 'revision' | 'audio' | 'versions'
+  const askedQuery = useLocation().state?.search || '';
+  useEffect(() => {
+    if (askedQuery) setSheet('search'); // ouvert depuis la recherche de « Mes cahiers »
+  }, [id, askedQuery]);
+  const sheetProps = (name) => ({ open: sheet === name, onOpenChange: (open) => setSheet((s) => (open ? name : s === name ? null : s)) });
   const [splitPickerOpen, setSplitPickerOpen] = useState(false);
   const { reference: splitReference, openSubject, closeReference, tucked: splitTucked, setTucked: setSplitTucked } = useSplit();
   const seniaAccess = useSeniaEnabled();
@@ -288,6 +307,25 @@ const NotebookEditor = () => {
     },
     [addPage, notebook, lastSection, pages.length, locked]
   );
+
+  // Versions : à l'ouverture, toutes les dix minutes, et en quittant le cahier. Pas pour un cahier partagé.
+  const versionedRef = useRef(null);
+  versionedRef.current = notebook && !notebook.collab && !locked && !exam ? notebook : null;
+  useEffect(() => {
+    const keep = () => versionedRef.current?.id === id && keepVersion(versionedRef.current).catch(() => {});
+    const opened = setTimeout(keep, 1500);
+    let retry;
+    const timer = setInterval(() => {
+      const whenIdle = () => (isPenSessionActive() ? (retry = setTimeout(whenIdle, 2000)) : keep());
+      whenIdle();
+    }, VERSION_EVERY_MS);
+    return () => {
+      clearTimeout(opened);
+      clearTimeout(retry);
+      clearInterval(timer);
+      keep();
+    };
+  }, [id]);
 
   const currentPage = pages[currentPageIdx] || pages[0];
   // Cahier partagé : dire aux autres sur quelle page je suis, et partir proprement.
@@ -626,6 +664,36 @@ const NotebookEditor = () => {
     setPageSyncRevision((r) => r + 1);
   };
 
+  /** Résultat de recherche : va à la page et montre la ligne quelques secondes. */
+  const showFound = (hit) => {
+    setSheet(null);
+    if (hit.pageIndex !== currentPageIdx) handleSidebarPage(hit.pageIndex);
+    if (!hit.box) return;
+    setPageMarks({ found: { pageId: hit.pageId, box: hit.box } });
+    clearTimeout(foundTimer.current);
+    foundTimer.current = setTimeout(() => setPageMarks({ found: null }), 5000);
+  };
+
+  const handleRestoreVersion = async (saved) => {
+    if (deny()) return false;
+    const undo = await restoreVersion(notebook.id, saved);
+    if (!undo) return false;
+    // Annuler / Rétablir d'avant ne correspond plus aux pages remises.
+    const reset = () => {
+      Object.keys(undoStackRef.current).forEach((k) => delete undoStackRef.current[k]);
+      Object.keys(redoStackRef.current).forEach((k) => delete redoStackRef.current[k]);
+      setPageSyncRevision((r) => r + 1);
+    };
+    reset();
+    notifyUndo('Version restaurée', {
+      onUndo: () => {
+        undo();
+        reset();
+      },
+    });
+    return true;
+  };
+
   const handleWriteZoomReset = () => {
     setWriteZoom(DEFAULT_WRITE_ZOOM);
     setWritePan({ x: 0, y: 0 });
@@ -736,7 +804,7 @@ const NotebookEditor = () => {
       onAddInstrument={handleAddInstrument}
       instrumentsActive={instrumentsActive}
       chosenInstrument={chosenInstrument}
-      onInsert={isPublicEdition() && !locked && !exam ? () => setInsertOpen(true) : undefined}
+      onInsert={!locked && !exam ? () => setInsertOpen(true) : undefined}
     />
   );
 
@@ -790,6 +858,10 @@ const NotebookEditor = () => {
             onOpenSettings={openSettings}
             focus={Boolean(exam)}
             seniaOpen={seniaOpen}
+            onSearch={() => setSheet('search')}
+            onRevise={seniaEnabled && !notebook.devoir ? () => setSheet('revision') : undefined}
+            onAudio={() => setSheet('audio')}
+            onVersions={notebook.collab || locked ? undefined : () => setSheet('versions')}
             onToggleSenia={seniaEnabled ? () => setSeniaOpen((v) => !v) : undefined}
             splitOpen={Boolean(splitReference) && !exam}
             onSplit={exam ? undefined : () => setSplitPickerOpen(true)}
@@ -887,6 +959,20 @@ const NotebookEditor = () => {
             onSubject={!exam && notebook.sujet ? toggleSubject : null}
             subjectOpen={subjectOpen && !splitTucked}
           />
+          {exam ? null : (
+            <AudioBar
+              notebookId={id}
+              pages={pages}
+              top={barsHeight}
+              sheetOpen={sheet === 'audio'}
+              onSheetOpenChange={sheetProps('audio').onOpenChange}
+              canRecord={!locked}
+              onPage={(pageId) => {
+                const idx = pages.findIndex((p) => p.id === pageId);
+                if (idx >= 0 && idx !== currentPageIdx) handleSidebarPage(idx);
+              }}
+            />
+          )}
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
           {/* Pendant une épreuve, son propre chrono suffit. Sous SeNia, les boutons flottants couvriraient ses commandes. */}
           <PomodoroPill notebookId={id} top={barsHeight} hidden={Boolean(exam) || (seniaEnabled && seniaOpen)} />
@@ -898,6 +984,24 @@ const NotebookEditor = () => {
         </Workspace>
         </LassoContext.Provider>
       </div>
+
+      {exam ? null : (
+        <>
+          <NotebookSearchSheet
+            {...sheetProps('search')}
+            notebookId={id}
+            pages={pages}
+            live={isSeniaLive(authUser)}
+            seniaEnabled={seniaEnabled && !notebook.devoir}
+            initialQuery={askedQuery}
+            onGo={showFound}
+          />
+          {seniaEnabled ? (
+            <RevisionSheet {...sheetProps('revision')} notebook={notebook} pages={pages} pageIndex={currentPageIdx} live={isSeniaLive(authUser)} />
+          ) : null}
+          <VersionsSheet {...sheetProps('versions')} notebook={notebook} onRestore={handleRestoreVersion} />
+        </>
+      )}
 
       <SplitPicker open={splitPickerOpen} onOpenChange={setSplitPickerOpen} currentNotebookId={id} />
 

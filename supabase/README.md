@@ -5,7 +5,8 @@ Ordre d'exécution (SQL Editor) : `fix-premium-until.sql` (seulement si la table
 ## Rôles, enseignants et classes (`roles.sql`)
 
 À exécuter après `profiles.sql`, puis redéployer `senia-chat` (il lit le niveau imposé par la classe).
-Choisir « Enseignant » ne donne aucun droit : l'administrateur valide dans SeNote (rubrique Administration, voir plus bas), ou dans le SQL Editor :
+SeNote n'a que deux rôles, élève et autre. L'accès enseignant se demande dans JokkoNote (`ask_teacher`, table `teacher_asks`),
+sans lien avec le rôle SeNote ; l'administrateur valide dans JokkoNote (rubrique Administration), ou dans le SQL Editor :
 
 ```sql
 select * from public.teacher_requests();
@@ -15,6 +16,9 @@ select public.approve_teacher('prof@exemple.sn');   -- retirer : select public.r
 **Demandes d'adhésion (2.25)** : le code de classe crée une demande ; seul `teacher_decide_join` fait un membre.
 Mise à jour d'une base existante : rejouer `roles.sql`, `push.sql`, puis `notify.sql`, **avant** de déployer les
 applications. Les membres déjà inscrits le restent.
+
+**Accès enseignant à part (2.26)** : rejouer `roles.sql`, `notify.sql`, `devoirs.sql`, puis `admin.sql`. L'ancien rôle « enseignant »
+devient une demande (la validation est gardée) et le compte passe à « autre ». Les versions déjà ouvertes continuent de marcher.
 
 Authentication → URL Configuration → Redirect URLs doit aussi contenir
 `https://latsoukb.github.io/SeNote/` (édition école web) et `https://latsoukb.github.io/JokkoNote/`.
@@ -136,6 +140,12 @@ L'application n'écrit plus dans ces tables : elle les lit pour copier les cahie
 
 `notebooks.sql` (tables `notebooks`, `folders`, stockage `senote-images`) n'est à exécuter que (ou l’a déjà été sur le projet actuel). RLS activée et forcée : chacun ne lit que ses lignes. La Corbeille des pages n'a jamais été synchronisée.
 
+### Drive de l'édition école
+
+La même fonction échange les jetons de l'école : `POST …/google-drive-auth?school=1`, avec le client Google déjà utilisé par
+les tablettes (en changer ferait perdre l'accès à leurs fichiers). Un seul secret à poser :
+`bash scripts/poser-secret-drive.sh ecole`. `GET …?school=1` répond `{"ok":true}` quand tout est prêt.
+
 ## Amis, messagerie et partage (`friends.sql`)
 
 1. SQL Editor : exécuter `supabase/friends.sql` en entier (rejouable, après `notebooks.sql`). Il crée `public_profiles` (nom, photo, code d'ami — jamais l'e-mail), `friendships`, `blocks`, `reports`, `messages`, `shares`, les fonctions d'écriture (`send_request`, `respond_request`, `send_message`, `send_share`, `respond_share`, `block_user`, `report_user`…) et le stockage privé `shared-notebooks`.
@@ -191,19 +201,23 @@ dans le SQL Editor, désigner l'administrateur (l'adresse n'est jamais écrite d
 select public.set_admin('adresse-du-compte-google');
 ```
 
-La rubrique « Administration » apparaît alors pour ce seul compte. La base refuse tout autre compte, quoi que fasse
-l'application. Les notifications de nouvelle demande n'arrivent que sur le web public, notifications activées.
+Dans JokkoNote, la rubrique « Administration » (demandes, enseignants, classes) apparaît alors pour ce seul compte ; dans SeNote,
+« Signalements » (documents et comptes). La base refuse tout autre compte. Les notifications de nouvelle demande arrivent dans
+JokkoNote, une fois activées dans Profil.
 
 ## Pré-correction SeNia (`functions/correction-assist`)
 
 `supabase functions deploy correction-assist` (mêmes secrets que `senia-chat`). Réservée au professeur validé,
-propriétaire du devoir ; n'écrit ni note ni remarque ; 80 aides par jour. Gemini gratuit est écarté par défaut pour les
+propriétaire du devoir ; n'écrit ni note ni remarque ; chaque aide compte comme un message SeNia (même compteur : 20 par jour, 100 en Premium ; exécuter `senia.sql` avant `devoirs.sql`). Gemini gratuit est écarté par défaut pour les
 copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).
 
-## Messagerie : nom affiché, présence, accusés, groupes, recherche (`chat.sql`)
+## Messagerie : nom affiché, présence, accusés, groupes, photos, vocaux, réponses, suppression, recherche (`chat.sql`)
 
 À exécuter après `friends.sql`, `push.sql`, `notify.sql`, `roles.sql` et `devoirs.sql`, **avant** de déployer les
 applications. Aucune fonction à redéployer : les notifications de groupe passent par `push_outbox` et `push-message`.
+
+Photos et vocaux : seau privé `chat-media` (4 Mo par fichier, 60 par jour et par personne), lisible par ceux qui lisent le
+message. L'app de l'expéditeur efface les siens après 90 jours ou à la suppression du message.
 
 ## Classes JokkoNote : école, matière, classe, code unique (`classes.sql`)
 

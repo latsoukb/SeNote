@@ -1,30 +1,31 @@
 /**
- * Rôle du compte Google (enseignant, élève, autre) et classe rejointe. Tout est décidé par le serveur
+ * Rôle du compte Google (élève ou autre) et classe rejointe. Tout est décidé par le serveur
  * (`supabase/roles.sql`) : l'app ne fait qu'afficher et demander. La copie locale sert hors ligne.
  */
 import { supabase } from './supabase';
 
 export const ROLES = [
   { id: 'student', label: 'Élève', detail: 'SeNia t’aide selon ton niveau, sans jamais donner la solution.' },
-  { id: 'teacher', label: 'Enseignant', detail: 'Tes classes et tes devoirs sont dans JokkoNote.' },
   { id: 'other', label: 'Autre', detail: 'Usage libre. SeNia guide aussi sans donner la solution.' },
 ];
 export const roleLabel = (id) => ROLES.find((r) => r.id === id)?.label || '';
 
-export const JOKKONOTE_URL = 'https://latsoukb.github.io/JokkoNote/';
-
 const KEY = 'senote-account';
+
+/** Les comptes d'avant 2.26 pouvaient porter un troisième rôle : il vaut « autre ». */
+const known = (account) => (account?.role && !roleLabel(account.role) ? { ...account, role: 'other' } : account);
 
 export const readCachedAccount = (userId) => {
   try {
     const cached = JSON.parse(localStorage.getItem(KEY) || 'null');
-    return userId && cached?.user_id === userId ? cached : null;
+    return userId && cached?.user_id === userId ? known(cached) : null;
   } catch {
     return null;
   }
 };
 
-const remember = (account) => {
+const remember = (data) => {
+  const account = known(data);
   try {
     localStorage.setItem(KEY, JSON.stringify(account));
   } catch {

@@ -1,4 +1,4 @@
 {
   "googleWebClientId": "123456789-xxxx.apps.googleusercontent.com",
-  "googleTokenExchangeUrl": "https://votre-proxy.onrender.com/google/token"
+  "googleTokenExchangeUrl": "https://VOTRE-PROJET.supabase.co/functions/v1/google-drive-auth?school=1"
 }

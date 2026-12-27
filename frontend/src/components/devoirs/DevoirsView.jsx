@@ -5,7 +5,6 @@ import ActionButton from '../ui/action-button';
 import EmptyState from '../ui/empty-state';
 import ClassList from '../account/ClassList';
 import StudentDevoirSheet from './StudentDevoirSheet';
-import TeacherNotice from '../account/TeacherNotice';
 import { useAuth } from '../../context/AuthContext';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { useSettingsLauncher } from '../TabletShell';
@@ -34,7 +33,7 @@ const Section = ({ title, children }) =>
     </section>
   ) : null;
 
-/** Rubrique Devoirs de l'élève, commune aux deux éditions. L'enseignant travaille dans JokkoNote. */
+/** Rubrique Devoirs de l'élève, commune aux deux éditions. */
 const DevoirsView = () => {
   const { user } = useAuth();
   const { account } = useAccountRole();
@@ -45,7 +44,6 @@ const DevoirsView = () => {
   const thisYear = schoolYear(now);
   const [year, setYear] = useState(null); // null : l'année en cours
   const shown = year ?? thisYear;
-  const teacher = account?.role === 'teacher';
   const classCount = account?.classes?.length || 0;
   const waiting = account?.join_requests?.some((r) => r.status === 'pending');
   const { openSettings, settingsDialog } = useSettingsLauncher();
@@ -102,7 +100,6 @@ const DevoirsView = () => {
           </label>
         ) : data ? <p className="type-footnote text-ui-label-2">Année scolaire {schoolYearLabel(thisYear)}</p> : <span />}
       </div>
-      {teacher ? <TeacherNotice className="mb-5" /> : null}
       <ClassList accepted={false} className="mb-5" />
       {shown < thisYear ? (
         <p className="mb-4 rounded-2xl bg-ui-fill/10 px-4 py-3 type-footnote">Archive {schoolYearLabel(shown)} : devoirs, copies et notes sont conservés.</p>
@@ -111,7 +108,7 @@ const DevoirsView = () => {
       <Section title="Remis">{learner(learning.filter((d) => d.copy && !d.copy.returned_at))}</Section>
       <Section title="Corrigés">{learner(learning.filter((d) => d.copy?.returned_at))}</Section>
       <Section title="Non remis, classe fermée">{learner(learning.filter((d) => !d.copy && d.archived))}</Section>
-      {data && !learning.length && !teacher ? (
+      {data && !learning.length ? (
         <EmptyState icon={ClipboardList} title="Aucun devoir" action={join}>
           {classCount
             ? 'Ta classe n’a pas encore de devoir.'

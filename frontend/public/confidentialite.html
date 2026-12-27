@@ -21,20 +21,23 @@
 <p>Dernière mise à jour : 26 décembre 2026. Ces règles concernent l’édition publique de SeNote (application web et Android) et les comptes Google de l’édition école.</p>
 <h2>Compte</h2>
 <p>La connexion avec Google nous transmet ton nom, ton adresse e-mail et ta photo. Ils servent à ouvrir ton compte (hébergé chez Supabase). Tes amis voient ton nom, ta photo et ton code d’ami, jamais ton e-mail.</p>
-<p>Nous gardons aussi ton rôle (enseignant, élève ou autre) et les classes que tu rejoins. L’enseignant d’une classe voit ton nom et peut t’en retirer ; il choisit le niveau de SeNia pour sa classe, mais ne lit ni tes cahiers ni tes messages à SeNia.</p>
+<p>Nous gardons aussi ton rôle (élève ou autre) et les classes que tu rejoins. L’enseignant d’une classe voit ton nom et peut t’en retirer ; il choisit le niveau de SeNia pour sa classe, mais ne lit ni tes cahiers ni tes messages à SeNia.</p>
 <h2>Google Drive</h2>
 <p>Facultatif. Avec l’autorisation <code>drive.file</code>, SeNote crée, lit, met à jour et supprime uniquement les fichiers qu’elle a créés (cahiers, images, PDF) dans ton Drive. Elle ne voit aucun autre fichier. Les jetons d’accès restent sur ton appareil et passent par notre serveur uniquement pour l’échange avec Google.</p>
 <p>Ces données ne servent qu’à la sauvegarde et à la synchronisation de tes cahiers. Elles ne sont ni vendues, ni utilisées pour la publicité, ni pour entraîner une intelligence artificielle, ni lues par une personne.</p>
 <p>L’usage par SeNote des informations reçues des API Google respecte le <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, y compris les exigences d’utilisation limitée (Limited Use).</p>
 <p>Pour retirer l’accès : <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Les fichiers restent dans ton Drive, où tu peux les supprimer.</p>
 <h2>Ce qui est stocké sur nos serveurs</h2>
-<p>Le compte, l’abonnement Premium, les amis, les messages, les cahiers partagés en direct et les cahiers envoyés à un ami (supprimés après réponse, 30 jours au plus). Sans Drive, tes cahiers restent sur ton appareil.</p>
+<p>Le compte, l’abonnement Premium, les amis, les messages, les photos et vocaux envoyés à tes amis (gardés 90 jours au plus, effacés si tu supprimes le message), les cahiers partagés en direct et les cahiers envoyés à un ami (supprimés après réponse, 30 jours au plus). Sans Drive, tes cahiers restent sur ton appareil.</p>
 <h2>Notifications</h2>
 <p>Facultatives, sur le web. Si tu les actives, nous gardons l’adresse de notification de ton navigateur. Pour un message, une demande d’ami, un cahier envoyé, une invitation ou un rappel, le nom de l’ami et le début du message, ou le titre du cahier ou de l’événement, passent, chiffrés, par le service de notification du navigateur (Google, Mozilla, Microsoft ou Apple). Les événements de ton emploi du temps qui ont un rappel (titre, lieu, horaire) sont alors gardés sur notre serveur. Se déconnecter ou couper les notifications dans Amis supprime l’adresse et ces rappels.</p>
 <h2>Documents proposés à la Bibliothèque</h2>
 <p>Si tu proposes un document, le PDF et sa fiche sont envoyés à notre serveur (Supabase). Son texte est lu par un fournisseur d’intelligence artificielle, puis par une personne avant publication. Publié, il est visible par les utilisateurs connectés, sans ton nom. N’y mets aucune information personnelle. Tu peux le retirer à tout moment.</p>
 <h2>SeNia</h2>
 <p>Les messages, images, pages et enregistrements que tu choisis d’envoyer à SeNia sont transmis à un fournisseur d’intelligence artificielle (Groq, Google, Cloudflare ou OpenRouter, ou Google Gemini avec ta propre clé) pour produire la réponse. N’y mets pas d’information personnelle. Nous comptons le nombre d’utilisations par jour.</p>
+<p>Réviser et chercher dans l’écriture manuscrite envoient l’image des pages choisies à ce même fournisseur, seulement quand tu le demandes. Les fiches, les quiz et le texte retrouvé restent sur ton appareil.</p>
+<h2>Son du cours et versions précédentes</h2>
+<p>Les enregistrements de tes cours et les versions précédentes de tes cahiers restent sur ton appareil. Ils ne sont envoyés ni à nous, ni sur ton Drive. Demande l’accord de la personne avant de l’enregistrer.</p>
 <h2>Mesures, erreurs, publicité, paiement</h2>
 <ul>
 <li>Quatre événements d’usage sans contenu (PostHog, Europe), désactivables dans Réglages → Confidentialité.</li>

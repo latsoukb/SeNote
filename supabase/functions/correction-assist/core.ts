@@ -8,7 +8,7 @@ export const MAX_SUBJECT = 8000;
 export const MAX_BAREME = 3000;
 export const TIMEOUT_MS = 60_000;
 
-export interface Context { title: string; instructions: string; max: number }
+export interface Context { title: string; instructions: string; max: number; used?: number; limit?: number }
 export interface Input { devoir: string; student: string; images: string[]; subject: string; bareme: string }
 export interface Suggestion {
   errors: { where: string; issue: string; advice: string }[];
@@ -118,7 +118,10 @@ export async function handleAssist(req: Request, deps: Deps): Promise<Response> 
     ctx = await deps.context(userId, input.devoir, input.student);
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
-    if (message.includes("assist_quota")) return json(429, { error: "quota" });
+    if (message.includes("assist_quota")) {
+      const limit = Number(message.match(/assist_quota (\d+)/)?.[1]) || 20;
+      return json(429, { error: "quota", used: limit, limit });
+    }
     if (message.includes("not_allowed") || message.includes("copy_not_found")) return json(403, { error: "not_allowed" });
     deps.log(`droit non vérifié : ${message.slice(0, 200)}`);
     return json(500, { error: "unavailable" });
@@ -132,7 +135,7 @@ export async function handleAssist(req: Request, deps: Deps): Promise<Response> 
       const suggestion = parseSuggestion(typeof answer === "string" ? answer : "", ctx.max);
       if (!suggestion) throw new Error("réponse inexploitable");
       deps.log(`aide par ${provider.id}`);
-      return json(200, { suggestion, max: ctx.max });
+      return json(200, { suggestion, max: ctx.max, used: ctx.used, limit: ctx.limit });
     } catch (e) {
       deps.log(`${provider.id} indisponible : ${(e instanceof Error ? e.message : "inconnue").slice(0, 120)}`);
     }

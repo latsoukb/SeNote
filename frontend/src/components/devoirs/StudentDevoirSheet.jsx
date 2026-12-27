@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import ActionButton from '../ui/action-button';
+import CorrectedCopy from './CorrectedCopy';
 import Sheet, { field } from './Sheet';
 import { useNotes } from '../../context/NotesContext';
 import { downloadFile, submitCopy } from '../../lib/devoirs/api';
@@ -16,6 +17,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
   const [chosen, setChosen] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
+  const [reading, setReading] = useState(false);
   const copy = devoir.copy;
   const late = timeOf(devoir.due_at) <= now;
   const source = notebooks.find((n) => n.id === chosen) || work;
@@ -73,11 +75,13 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
         <section className="mt-4 rounded-2xl bg-ui-fill/10 p-4" aria-label="Correction">
           {copy.mark !== null ? <p className="type-title tabular-nums">{formatMark(copy.mark, devoir.max_mark)}</p> : null}
           {copy.comment ? <p className="mt-1 whitespace-pre-wrap type-body">{copy.comment}</p> : null}
-          <ActionButton variant="primary" className="mt-3" onClick={openReturned} disabled={Boolean(busy)}>
-            {busy === 'open' ? 'Ouverture…' : 'Ouvrir ma copie corrigée'}
+          <ActionButton variant="primary" className="mt-3" onClick={() => setReading(true)}>
+            Voir ma copie corrigée
           </ActionButton>
         </section>
       ) : null}
+
+      {reading ? <CorrectedCopy devoir={devoir} onClose={() => setReading(false)} onKeep={openReturned} keeping={busy === 'open'} /> : null}
 
       {copy ? (
         <p className="mt-3 type-footnote text-ui-label-2">

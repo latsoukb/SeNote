@@ -60,7 +60,8 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
 
   /* ── Où sont rangées les données techniques ─────────────────────── */
 
-  // Dans l'espace privé si l'autorisation le permet ; sinon (ancienne connexion) sous SeNote/.
+  // Dans l'espace privé, et là seulement. Une ancienne connexion qui n'y a pas droit n'envoie rien :
+  // `accountSync` demande de reconnecter Drive.
   let hidden = null;
   const canHide = async () => {
     if (hidden === null) hidden = await client.canHide();
@@ -85,9 +86,9 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     return file.id;
   };
   const rootFolder = () => folder('root', 'SeNote');
-  const notebooksFolder = async () => ((await canHide()) ? HIDDEN : folder('dirn', 'Cahiers', await rootFolder()));
-  const imagesFolder = async () => ((await canHide()) ? HIDDEN : folder('diri', 'Images', await rootFolder()));
-  const dataRoot = async () => ((await canHide()) ? HIDDEN : rootFolder());
+  const notebooksFolder = async () => HIDDEN;
+  const imagesFolder = async () => HIDDEN;
+  const dataRoot = async () => HIDDEN;
 
   /** Écrit dans un dossier SeNote ; s'il a été effacé entre-temps, on le recrée et on recommence. */
   const inFolder = async (getParent, write) => {
@@ -192,13 +193,9 @@ export const createDriveRepo = ({ client, local, emit = () => {}, now = Date.now
     const anc = [...new Set([...heads.map((h) => h.rid), ...winner.anc])];
     const rid = newRid();
     const appProperties = properties(sn, id, { ...winner, rid, anc });
-    // Dans l'espace privé, on relit et on réécrit ; une copie garderait l'emplacement d'origine.
-    const file = (await canHide())
-      ? await (async () => {
-          const value = await client.readJson(winner.fileId);
-          return client.createJson({ name: fileName(sn, id, value), parents: [HIDDEN], appProperties }, value);
-        })()
-      : await inFolder(notebooksFolder, async () => client.copy(winner.fileId, { appProperties }));
+    // On relit et on réécrit : une copie garderait l'emplacement d'origine, parfois encore visible.
+    const value = await client.readJson(winner.fileId);
+    const file = await client.createJson({ name: fileName(sn, id, value), parents: [HIDDEN], appProperties }, value);
     const merged = remember(sn, file);
     await prune(sn, [...revs, merged], merged);
     return merged;

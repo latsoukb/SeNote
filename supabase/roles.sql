@@ -1,13 +1,13 @@
--- Rôles des comptes (enseignant, élève, autre), validation des enseignants et classes.
+-- Rôles des comptes SeNote (élève, autre), accès enseignant à JokkoNote et classes.
 -- À exécuter APRÈS profiles.sql. Rejouable sans danger.
 --
 -- Sécurité : aucune table n'est modifiable par l'app. Tout passe par les fonctions ci-dessous, qui
--- vérifient l'identité (auth.uid()). Choisir « enseignant » ne donne AUCUN droit : il faut en plus
--- une validation, écrite à la main par l'administrateur (voir la fin du fichier).
+-- vérifient l'identité (auth.uid()). L'accès enseignant se demande dans JokkoNote et ne dépend pas du rôle
+-- SeNote : la demande seule ne donne AUCUN droit, il faut la validation de l'administrateur.
 
 create table if not exists public.account_roles (
   user_id    uuid primary key references auth.users (id) on delete cascade,
-  role       text not null check (role in ('teacher', 'student', 'other')),
+  role       text not null,
   chosen_at  timestamptz not null default now(),
   changed_at timestamptz
 );
@@ -16,6 +16,21 @@ create table if not exists public.teacher_approvals (
   user_id     uuid primary key references auth.users (id) on delete cascade,
   approved_at timestamptz not null default now()
 );
+
+-- Demandes d'accès enseignant, faites dans JokkoNote. Le rôle SeNote du compte (élève, autre) n'y change rien.
+create table if not exists public.teacher_asks (
+  user_id  uuid primary key references auth.users (id) on delete cascade,
+  asked_at timestamptz not null default now()
+);
+alter table public.teacher_asks enable row level security;
+revoke all on public.teacher_asks from anon, authenticated;
+-- Avant 2.26, « enseignant » était un rôle SeNote : la demande est reprise telle quelle, le compte devient « autre ».
+insert into public.teacher_asks (user_id, asked_at)
+  select r.user_id, coalesce(r.changed_at, r.chosen_at) from public.account_roles r where r.role = 'teacher'
+  on conflict (user_id) do nothing;
+update public.account_roles set role = 'other' where role = 'teacher';
+alter table public.account_roles drop constraint if exists account_roles_role_check;
+alter table public.account_roles add constraint account_roles_role_check check (role in ('student', 'other'));
 
 create table if not exists public.school_classes (
   id         uuid primary key default gen_random_uuid(),
@@ -97,15 +112,14 @@ revoke all on public.account_roles, public.teacher_approvals, public.school_clas
 
 create or replace function public._is_teacher(p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.account_roles r join public.teacher_approvals a using (user_id)
-                  where r.user_id = p_user and r.role = 'teacher');
+  select exists (select 1 from public.teacher_asks q join public.teacher_approvals a using (user_id) where q.user_id = p_user);
 $$;
 
--- Une demande « enseignant » est refusée tant que le compte n'en a pas refait une.
+-- Une demande est refusée tant que le compte n'en a pas refait une.
 create or replace function public._is_rejected(p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.teacher_rejections x join public.account_roles r using (user_id)
-                  where x.user_id = p_user and x.rejected_at >= coalesce(r.changed_at, r.chosen_at));
+  select exists (select 1 from public.teacher_rejections x join public.teacher_asks q using (user_id)
+                  where x.user_id = p_user and x.rejected_at >= q.asked_at);
 $$;
 
 create or replace function public.is_admin()
@@ -135,12 +149,12 @@ begin
   return jsonb_build_object(
     'user_id', v_uid,
     'role', v_role,
-    'teacher', case when v_role is distinct from 'teacher' then 'none'
+    'teacher', case when not exists (select 1 from public.teacher_asks q where q.user_id = v_uid) then 'none'
                     when public._is_teacher(v_uid) then 'approved'
                     when public._is_rejected(v_uid) then 'rejected' else 'pending' end,
     'admin', public.is_admin(),
     'requests', case when public.is_admin() then (
-                  select count(*) from public.account_roles r where r.role = 'teacher' and not public._is_teacher(r.user_id)
+                  select count(*) from public.teacher_asks r where not public._is_teacher(r.user_id)
                      and not public._is_rejected(r.user_id)) else 0 end,
     'class', (select to_jsonb(k) from public._imposed_class(v_uid) k),
     'classes', (select coalesce(jsonb_agg(c.name order by c.name), '[]'::jsonb)
@@ -153,15 +167,32 @@ begin
 end;
 $$;
 
--- Inscription : un seul premier choix.
+-- JokkoNote : demander l'accès enseignant (ou le redemander après un refus).
+create or replace function public.ask_teacher()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not_authenticated'; end if;
+  if public._is_rejected(v_uid) then
+    update public.teacher_asks set asked_at = clock_timestamp() where user_id = v_uid;
+  else
+    insert into public.teacher_asks (user_id) values (v_uid) on conflict (user_id) do nothing;
+  end if;
+  return public.my_account();
+end;
+$$;
+
+-- Inscription : un seul premier choix. 'teacher' ne vient plus que des versions d'avant 2.26 : rôle « autre » et demande.
 create or replace function public.choose_role(p_role text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := auth.uid();
 begin
   if v_uid is null then raise exception 'not_authenticated'; end if;
   if p_role is null or p_role not in ('teacher', 'student', 'other') then raise exception 'invalid_role'; end if;
-  insert into public.account_roles (user_id, role) values (v_uid, p_role) on conflict (user_id) do nothing;
+  insert into public.account_roles (user_id, role) values (v_uid, case when p_role = 'teacher' then 'other' else p_role end)
+  on conflict (user_id) do nothing;
   if not found then raise exception 'role_already_chosen'; end if;
+  if p_role = 'teacher' then return public.ask_teacher(); end if;
   return public.my_account();
 end;
 $$;
@@ -173,6 +204,13 @@ declare v_uid uuid := auth.uid();
 begin
   if v_uid is null then raise exception 'not_authenticated'; end if;
   if p_to is null or p_to not in ('teacher', 'student', 'other') then raise exception 'invalid_role'; end if;
+  -- Bouton « Demander un accès » des versions d'avant 2.26 : le rôle SeNote ne bouge pas.
+  if p_to = 'teacher' then
+    if not exists (select 1 from public.account_roles r where r.user_id = v_uid and r.role = p_from) then
+      raise exception 'role_changed_elsewhere';
+    end if;
+    return public.ask_teacher();
+  end if;
   update public.account_roles set role = p_to, changed_at = now()
    where user_id = v_uid and role = p_from and role <> p_to;
   if not found then raise exception 'role_changed_elsewhere'; end if;
@@ -369,9 +407,9 @@ $$;
 create or replace function public.teacher_requests()
 returns table (email text, asked_at timestamptz)
 language sql stable security definer set search_path = '' as $$
-  select u.email::text, coalesce(r.changed_at, r.chosen_at)
-    from public.account_roles r join auth.users u on u.id = r.user_id
-   where r.role = 'teacher' and not exists (select 1 from public.teacher_approvals a where a.user_id = r.user_id)
+  select u.email::text, r.asked_at
+    from public.teacher_asks r join auth.users u on u.id = r.user_id
+   where not exists (select 1 from public.teacher_approvals a where a.user_id = r.user_id)
      and not public._is_rejected(r.user_id)
    order by 2;
 $$;
@@ -380,9 +418,9 @@ create or replace function public.approve_teacher(p_email text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare v_user uuid;
 begin
-  select u.id into v_user from auth.users u join public.account_roles r on r.user_id = u.id
-   where lower(u.email) = lower(trim(p_email)) and r.role = 'teacher';
-  if v_user is null then raise exception 'Aucun compte « enseignant » avec cet e-mail'; end if;
+  select u.id into v_user from auth.users u join public.teacher_asks r on r.user_id = u.id
+   where lower(u.email) = lower(trim(p_email));
+  if v_user is null then raise exception 'Aucune demande d''accès enseignant avec cet e-mail'; end if;
   insert into public.teacher_approvals (user_id) values (v_user) on conflict do nothing;
   delete from public.teacher_rejections where user_id = v_user;
   return 'Validé : ' || p_email;
@@ -420,11 +458,11 @@ grant execute on function public.teacher_decide_join(uuid, uuid, boolean) to aut
 grant execute on function public.senia_context(uuid), public.teacher_requests(),
   public.approve_teacher(text), public.revoke_teacher(text) to service_role;
 
-revoke all on function public.my_account(), public.choose_role(text), public.change_role(text, text),
+revoke all on function public.my_account(), public.ask_teacher(), public.choose_role(text), public.change_role(text, text),
   public.join_class(text), public.teacher_save_class(text, text, text, text), public.teacher_classes(),
   public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text), public.teacher_restore_class(text)
   from public, anon;
-grant execute on function public.my_account(), public.choose_role(text), public.change_role(text, text),
+grant execute on function public.my_account(), public.ask_teacher(), public.choose_role(text), public.change_role(text, text),
   public.join_class(text), public.teacher_save_class(text, text, text, text), public.teacher_classes(),
   public.teacher_remove_member(uuid, uuid), public.teacher_delete_class(text), public.teacher_restore_class(text)
   to authenticated;

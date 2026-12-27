@@ -22,7 +22,7 @@ const load = ({ edition, user = USER, native = false, configured = true }) => {
       rpc: async (name, args) => {
         calls.push([name, args]);
         if (!server) return { data: null, error: { message: 'Failed to fetch' } };
-        if (name === 'choose_role') server = { ...server, role: args.p_role, teacher: args.p_role === 'teacher' ? 'pending' : 'none' };
+        if (name === 'choose_role') server = { ...server, role: args.p_role, };
         return { data: account(), error: null };
       },
     },
@@ -75,16 +75,12 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
     expect(box.textContent).not.toContain('MES CAHIERS');
   });
 
-  test.each([['Élève', 'student'], ['Enseignant', 'teacher'], ['Autre', 'other']])('inscription « %s »', async (label, role) => {
+  test.each([['Élève', 'student'], ['Autre', 'other']])('inscription « %s »', async (label, role) => {
     await render({ edition });
     expect(box.textContent).toContain('Qui es-tu ?');
-    expect(box.textContent).not.toContain('MES CAHIERS');
+    expect(box.textContent).not.toMatch(/MES CAHIERS|Enseignant|JokkoNote/);
     await act(async () => button(label).click());
     expect(calls).toContainEqual(['choose_role', { p_role: role }]);
-    if (role === 'teacher') {
-      expect(box.textContent).toContain('Ton bureau de professeur est JokkoNote');
-      await act(async () => button('Continuer dans SeNote').click());
-    }
     expect(box.textContent).toContain('MES CAHIERS');
   });
 
@@ -97,6 +93,13 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
     server = null;
     await render({ edition });
     expect(box.textContent).toContain('MES CAHIERS');
+  });
+
+  test('compte enseignant : ses cahiers directement, sans écran de redirection', async () => {
+    server = { role: 'teacher', teacher: 'approved' }; // base d'avant 2.26
+    await render({ edition });
+    expect(box.textContent).toContain('MES CAHIERS');
+    expect(box.textContent).not.toMatch(/JokkoNote|bureau/);
   });
 
   test('serveur injoignable et rien en mémoire : les cahiers restent accessibles', async () => {

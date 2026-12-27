@@ -38,6 +38,7 @@ const ERRORS = {
   invalid_name: 'Ce nom ne convient pas : de 2 à 40 caractères, sans « @ ».',
   invalid_group: 'Choisis au moins un ami, et 31 au maximum.',
   group_full: 'Un groupe compte 32 personnes au maximum.',
+  'row-level security': 'Tu as envoyé beaucoup de photos et de vocaux aujourd’hui. Réessaie demain.',
   not_in_group: 'Tu ne fais plus partie de ce groupe.',
 };
 export const friendlyError = (err, fallback = 'Une erreur est survenue. Réessaie.') => {
@@ -64,6 +65,7 @@ export const mergeMessages = (list = [], incoming = []) => {
     // Une réponse arrivée en retard ne retire pas un accusé déjà reçu.
     if (old?.delivered_at && !m.delivered_at) next.delivered_at = old.delivered_at;
     if (old?.read_at && !m.read_at) next.read_at = old.read_at;
+    if (old?.kind === 'deleted') Object.assign(next, { kind: 'deleted', body: old.body, media_path: null, reply_to: null });
     byId.set(m.id, next);
   });
   return [...byId.values()].sort((a, b) => {
@@ -163,6 +165,15 @@ export const receiptOf = (message, me, members) => {
   if (others.every((m) => Date.parse(m.last_read_at) >= at)) return 'read';
   return others.every((m) => Date.parse(m.last_delivered_at) >= at) ? 'delivered' : 'sent';
 };
+
+/** Ce qu'une citation montre d'un message. */
+export const quoteOf = (message) => {
+  if (!message) return 'Message plus ancien';
+  if (message.kind === 'voice') return 'Message vocal';
+  return message.body;
+};
+/** Une photo sans légende : « Photo » ne s'écrit pas sous l'image. */
+export const captionOf = (message) => (message.kind === 'image' && message.body === 'Photo' ? '' : message.body);
 
 /** Recherche sans accents ni majuscules. */
 export const fold = (text) =>

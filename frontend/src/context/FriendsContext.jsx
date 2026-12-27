@@ -8,6 +8,7 @@ import * as api from '../lib/friends/api';
 import {
   applyIncoming, friendlyError, isRetryable, mergeMessages, newClientId, splitFriends, totalUnread,
 } from '../lib/friends/logic';
+import { dropWaiting, keepWaiting, sendWaiting } from '../lib/friends/media';
 import { syncPush } from '../lib/push/push';
 import ShareSheet from '../components/friends/ShareSheet';
 
@@ -144,6 +145,7 @@ const PublicFriendsProvider = ({ children }) => {
       await refreshAll();
       if (!dead) setReady(true);
       api.cleanOwnShares().catch(() => {});
+      api.cleanOwnMedia().catch(() => {});
       syncPush().catch(() => {});
     })();
     return () => {
@@ -183,6 +185,15 @@ const PublicFriendsProvider = ({ children }) => {
       else soon('groups', refreshGroups);
     },
     [addToThread, deliver, soon, refreshGroups]
+  );
+  const onChanged = useCallback(
+    (threadId, msg) => {
+      if (msg.kind !== 'deleted') return;
+      addToThread(threadId, [msg]);
+      soon('conversations', refreshConversations);
+      soon('groups', refreshGroups);
+    },
+    [addToThread, soon, refreshConversations, refreshGroups]
   );
   const onMembers = useCallback(() => {
     soon('groups', refreshGroups);
@@ -253,7 +264,10 @@ const PublicFriendsProvider = ({ children }) => {
           if (!item) break;
           try {
             const call = item.isGroup ? api.sendGroupMessage : api.sendMessage;
-            const msg = await call(target, item.body, item.client_id);
+            const media = item.media ? await sendWaiting(meRef.current, item) : null;
+            const extra = media || item.reply_to ? { ...media, ...(item.reply_to ? { reply_to: item.reply_to } : {}) } : null;
+            const msg = await call(target, item.body, item.client_id, extra);
+            if (media) dropWaiting(item.client_id);
             setThreads((t) => ({ ...t, [target]: mergeMessages(t[target] || [], [msg]) }));
             updateQueue((q) => q.filter((x) => x.client_id !== item.client_id));
             soon(item.isGroup ? 'groups' : 'conversations', item.isGroup ? refreshGroups : refreshConversations, 100);
@@ -321,6 +335,7 @@ const PublicFriendsProvider = ({ children }) => {
         onMessage: onIncomingMessage,
         onOwn: onOwnMessage,
         onGroupMessage,
+        onChanged,
         onMembers,
         onFriends: () => {
           refreshFriends();
@@ -362,7 +377,7 @@ const PublicFriendsProvider = ({ children }) => {
       clearInterval(tick);
       clearInterval(fallback);
     };
-  }, [me, onIncomingMessage, onOwnMessage, onGroupMessage, onMembers, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread, refreshRequests]);
+  }, [me, onIncomingMessage, onOwnMessage, onGroupMessage, onChanged, onMembers, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread, refreshRequests]);
 
   /* ── Amis ── */
   const request = useCallback(
@@ -423,8 +438,10 @@ const PublicFriendsProvider = ({ children }) => {
   }, []);
   // Le message s'affiche tout de suite ; il part dès que possible, même après un rechargement.
   const send = useCallback(
-    (target, body, isGroup = false) => {
-      updateQueue((q) => [...q, { client_id: newClientId(), target, isGroup, body, created_at: new Date().toISOString() }]);
+    async (target, body, isGroup = false, { media = null, blob = null, replyTo = null } = {}) => {
+      const client_id = newClientId();
+      if (blob) await keepWaiting(client_id, blob);
+      updateQueue((q) => [...q, { client_id, target, isGroup, body, media, reply_to: replyTo, created_at: new Date().toISOString() }]);
       flush(target);
     },
     [updateQueue, flush]
@@ -436,7 +453,15 @@ const PublicFriendsProvider = ({ children }) => {
     },
     [updateQueue, flushAll]
   );
-  const discard = useCallback((clientId) => updateQueue((q) => q.filter((x) => x.client_id !== clientId)), [updateQueue]);
+  const discard = useCallback((clientId) => {
+    updateQueue((q) => q.filter((x) => x.client_id !== clientId));
+    dropWaiting(clientId);
+  }, [updateQueue]);
+  /** Supprime mon message pour tous. */
+  const removeMessage = useCallback(async (threadId, message, isGroup) => {
+    await api.deleteMessage(message.id, isGroup);
+    onChanged(threadId, { ...message, kind: 'deleted', body: 'Message supprimé', media_path: null, reply_to: null });
+  }, [onChanged]);
 
   const outbox = useMemo(() => {
     const byTarget = {};
@@ -444,6 +469,7 @@ const PublicFriendsProvider = ({ children }) => {
       if (threads[q.target]?.some((m) => m.client_id === q.client_id && m.sender_id === me)) return; // déjà revenu du serveur
       (byTarget[q.target] ||= []).push({
         id: q.client_id, client_id: q.client_id, sender_id: me, body: q.body, created_at: q.created_at,
+        kind: q.media?.kind || 'text', media_w: q.media?.w, media_h: q.media?.h, media_seconds: q.media?.seconds, reply_to: q.reply_to || null,
         pending: !q.failed, failed: q.failed,
       });
     });
@@ -571,6 +597,7 @@ const PublicFriendsProvider = ({ children }) => {
       send,
       retry,
       discard,
+      removeMessage,
       loadOlder,
       hasMore,
       groups,
@@ -591,7 +618,7 @@ const PublicFriendsProvider = ({ children }) => {
       newCode,
     }),
     [ready, myProfile, friends, incoming, outgoing, people, conversations, tiers, inbox, threads, outbox, unreadMessages, pendingCount,
-      refreshAll, request, respond, remove, block, openThread, closeThread, send, retry, discard, loadOlder, hasMore, groups,
+      refreshAll, request, respond, remove, block, openThread, closeThread, send, retry, discard, removeMessage, loadOlder, hasMore, groups,
       members, presence, presenceVisible, setPresenceVisible, createGroup, addMembers, removeMember, renameGroup, leaveGroup,
       openShare, sendTo, acceptShare, declineShare, setPhotoVisible, newCode]
   );

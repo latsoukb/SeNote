@@ -96,8 +96,8 @@ const parseDataUrl = (url) => {
 };
 
 /** `messages` : [{ role: 'user' | 'assistant', content }] ; `image` (data URL) joint au dernier message. */
-export const buildRequest = (key, { messages, image, images, documents = [], level, maxTokens = 1500, model }) => {
-  const system = buildSystemPrompt(level);
+export const buildRequest = (key, { messages, image, images, documents = [], level, mode, maxTokens = mode ? 3000 : 1500, model }) => {
+  const system = buildSystemPrompt(level, mode);
   const urls = (images || (image ? [image] : [])).filter((u) => parseDataUrl(u));
   const imgs = urls.map((u) => ({ url: u, ...parseDataUrl(u) }));
   const lastIdx = messages.length - 1;

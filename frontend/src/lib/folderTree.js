@@ -173,7 +173,7 @@ export const flattenTree = (folders, { compare = () => 0, exclude = new Set() } 
  * Recherche sur toute l'arborescence : dossiers dont le nom correspond, cahiers dont le titre correspond.
  * `where` : chemin lisible du lieu (« Année › Cours ») pour afficher où se trouve chaque résultat.
  */
-export const searchTree = (folders, notebooks, query, { compare = () => 0 } = {}) => {
+export const searchTree = (folders, notebooks, query, { compare = () => 0, inside = null } = {}) => {
   const q = foldText(query);
   if (!q) return { folders: [], notebooks: [] };
   const where = (folderId) => folderChain(folders, folderId).map((f) => f.name).join(' › ');
@@ -183,7 +183,7 @@ export const searchTree = (folders, notebooks, query, { compare = () => 0 } = {}
       .sort(compare)
       .map((f) => ({ ...f, where: where(ref(f.parentId)) })),
     notebooks: notebooks
-      .filter((n) => foldText(n.title).includes(q))
+      .filter((n) => foldText(n.title).includes(q) || inside?.has(n.id))
       .sort(compare)
       .map((n) => ({ ...n, where: where(ref(n.folderId)) })),
   };

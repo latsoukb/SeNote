@@ -67,6 +67,7 @@ import { createInkSignal, isVariableStroke, roundPoint, variableStrokePath } fro
 import { markPressureSeen, strokePenFor, usePenStyle } from '../lib/penStyle';
 import { dashPattern, lineWidthOf } from '../lib/lineStyle';
 import InkSvgLayer from './InkSvgLayer';
+import PageMarks from './PageMarks';
 import { MAX_ZOOM } from './NoteCanvas';
 import InstrumentReach from './InstrumentReach';
 import { wheelZoomFactor } from '../lib/zoomRange';
@@ -1456,6 +1457,7 @@ const PageSheet = ({
         onCommitStroke={commitInstrumentStroke}
         onMergeLockedArcs={mergeLockedArcs}
       />
+      <PageMarks pageId={page.id} strokes={inkStrokes} />
       {tool === 'lasso' ? (
         <svg
           viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}

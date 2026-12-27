@@ -24,6 +24,9 @@ import {
   getDriveStatus,
 } from '../lib/googleDriveSync';
 
+import { cleanupVersions, keepVersion, versionImageRefs } from '../lib/versions';
+import { cleanupRecordings } from '../lib/audio/store';
+import { cleanupInkIndex } from '../lib/inkSearch';
 import { isPenSessionActive } from '../lib/pointerInput';
 import { useEntitlement } from './EntitlementContext';
 import { canCreateNotebook, lockedNotebookIds } from '../lib/freemium';
@@ -228,9 +231,26 @@ export const NotesProvider = ({ children }) => {
   // on ne supprime que ce que ni les cahiers, ni la corbeille, ni la copie de secours n'utilisent.
   useEffect(() => {
     if (!bootSyncDone || workspaceUnread()) return undefined;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      // Versions, sons et textes lus des cahiers disparus (la Corbeille compte comme présente).
+      const { notebooks: live, trash: bin } = workspaceRef.current;
+      const ids = new Set([...live, ...(bin?.notebooks || []).map((e) => e?.notebook || e)].map((n) => n.id));
+      const pageIds = new Set([...live, ...(bin?.notebooks || []).map((e) => e?.notebook || e)].flatMap((n) => (n.sections || []).flatMap((s) => (s.pages || []).map((p) => p.id))));
+      let kept;
+      try {
+        if (ids.size) await cleanupVersions(ids);
+        kept = await versionImageRefs();
+      } catch {
+        return; // versions illisibles : leurs images restent toutes
+      }
+      if (ids.size) {
+        cleanupRecordings(ids).catch(() => {});
+        cleanupInkIndex(pageIds).catch(() => {});
+      }
       const keep = collectPageImageRefs(workspaceRef.current);
       const keepSources = collectPdfSourceIds(workspaceRef.current);
+      kept.images.forEach((r) => keep.add(r));
+      kept.sources.forEach((id) => keepSources.add(id));
       try {
         const backup = JSON.parse(localStorage.getItem(backupKey()) || 'null');
         collectPageImageRefs(backup?.data || backup).forEach((r) => keep.add(r));
@@ -274,6 +294,7 @@ export const NotesProvider = ({ children }) => {
           error: 'Aucun cahier à synchroniser. Créez un cahier dans l’app (renommer ou changer le modèle de page suffit).',
         };
       }
+      if (result.needsReconnect) return { ok: false, error: 'Tes PDF sont à jour, mais la sauvegarde complète attend : reconnecte ton compte Google Drive.' };
       return { ok: true, count: result.count, inFolder: result.inFolder, folderUrl: result.folderUrl };
     } catch (e) {
       console.warn('Sync Google Drive échouée', e);
@@ -690,6 +711,16 @@ export const NotesProvider = ({ children }) => {
     );
   }, [setNotebooks]);
 
+  /** Remet le contenu d'une version ; l'état présent est gardé d'abord. Renvoie de quoi annuler. */
+  const restoreVersion = useCallback(async (id, sections) => {
+    const current = workspaceRef.current.notebooks.find((n) => n.id === id);
+    if (!current || current.collab || lockedRef.current.has(id)) return null;
+    await keepVersion(current);
+    const put = (value) => setNotebooks((prev) => prev.map((n) => (n.id === id ? migrateNotebook({ ...n, sections: value, updatedAt: Date.now() }) : n)));
+    put(sections);
+    return () => put(current.sections);
+  }, [setNotebooks]);
+
   const setPageTemplate = useCallback((notebookId, sectionId, pageId, template) => {
     updatePage(notebookId, sectionId, pageId, { template, pdfBackground: undefined, pdfSource: undefined });
   }, [updatePage]);
@@ -906,6 +937,7 @@ export const NotesProvider = ({ children }) => {
         permanentlyDeletePage,
         emptyTrash: clearTrash,
         updatePage,
+        restoreVersion,
         setPageTemplate,
         setNotebookTemplate,
         addSection,

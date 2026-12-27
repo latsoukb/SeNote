@@ -6,7 +6,6 @@ import { useAccountRole } from '../../context/AccountRoleContext';
 import { accountInfo, useAuth } from '../../context/AuthContext';
 import ClassList from './ClassList';
 import DisplayNameField from './DisplayNameField';
-import TeacherNotice from './TeacherNotice';
 import { ROLES, roleLabel } from '../../lib/roles';
 import { levelInfo } from '../../lib/senia/storage';
 import { isSchoolEdition } from '../../lib/edition';
@@ -16,7 +15,6 @@ export const classLevelText = (klass) =>
   klass ? [levelInfo(klass.level)?.label || klass.level, klass.series].filter(Boolean).join(' ') : '';
 
 const CHANGE_WARNING = {
-  teacher: 'Les classes et les devoirs se gèrent dans JokkoNote, après validation de ton compte.',
   student: 'SeNia s’adaptera à ton niveau.',
   other: 'Usage libre. Si tu es dans une classe, son niveau reste appliqué.',
 };
@@ -136,8 +134,7 @@ const RoleSettings = ({ focusCode = false }) => {
               </button>
             ))}
           </div>
-          {account.role === 'teacher' ? <TeacherNotice /> : null}
-          {account.teacher !== 'approved' ? <JoinClass focus={focusCode} /> : null}
+          <JoinClass focus={focusCode} />
         </>
       )}
 

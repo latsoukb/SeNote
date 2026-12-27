@@ -196,7 +196,6 @@ const LibrarySidebar = ({
   showDevoirs,
   devoirsBadge,
   showAdmin,
-  adminBadge,
   showExams,
   showFriends,
   friendsBadge,
@@ -242,8 +241,7 @@ const LibrarySidebar = ({
       {showAdmin ? (
         <SidebarRow
           icon={ShieldCheck}
-          label="Administration"
-          badge={adminBadge > 0 ? adminBadge : null}
+          label="Signalements"
           active={view === 'admin'}
           onClick={() => onNavigate('admin')}
         />

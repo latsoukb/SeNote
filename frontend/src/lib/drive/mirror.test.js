@@ -68,16 +68,14 @@ test.each([1, 2, 10, 20])('supprimer %i cahiers ensemble puis les restaurer un p
 
 test('ancienne disposition : JSON et images quittent le Drive visible, sans rien perdre', async () => {
   const drive = createFakeDrive();
-  drive.appdata = false; // connexion d'avant
   const old = createDriveDevice(drive, 'A', { tidy: false });
   old.ws.folders = [F('t', 'Terminale')];
   old.add(nb('n1', 'Maths', 100, 't'));
   old.add(nb('n2', 'SVT', 101));
   await old.sync();
+  drive.asBefore();
   expect(drive.tree()).toEqual(expect.arrayContaining(['SeNote/Cahiers']));
-  expect(old.events.some((e) => e.type === 'needsScope')).toBe(true);
 
-  drive.appdata = true; // reconnexion avec la nouvelle autorisation
   const now = createDriveDevice(drive, 'B');
   await now.sync();
   expect(now.ws.notebooks.map((n) => n.title).sort()).toEqual(['Maths', 'SVT']);
@@ -108,14 +106,34 @@ test('un autre appareil : ses suppressions suivent, ce qu’on n’a jamais vu r
 
 test('Drive plein pendant le déménagement : rien n’est effacé avant d’être copié', async () => {
   const drive = createFakeDrive();
-  drive.appdata = false;
   const old = createDriveDevice(drive, 'A', { tidy: false });
   old.add(nb('n1', 'Maths', 100));
   await old.sync();
-  drive.appdata = true;
+  drive.asBefore();
   drive.limit = drive.usage(); // plus un octet de libre
   const now = createDriveDevice(drive, 'B');
   await now.sync();
   expect(drive.of('nb').filter((f) => !f.trashed)).toHaveLength(1);
   expect(now.ws.notebooks.map((n) => n.title)).toEqual(['Maths']);
+});
+
+test('connexion sans l’espace privé : les PDF suivent, aucun fichier technique visible, puis tout part après reconnexion', async () => {
+  const drive = createFakeDrive();
+  drive.appdata = false;
+  const a = createDriveDevice(drive, 'A');
+  a.ws.folders = [F('t', 'Terminale')];
+  a.add(nb('n1', 'Maths', 100, 't'));
+  await a.sync();
+  expect(drive.tree()).toEqual(['SeNote', 'SeNote/Terminale', 'SeNote/Terminale/Maths.pdf']);
+  expect(a.status()).toMatchObject({ status: 'error', error: 'scope' });
+  expect(a.events.some((e) => e.type === 'needsScope')).toBe(true);
+
+  drive.appdata = true; // reconnexion
+  a.restart();
+  await a.sync();
+  expect(a.status().status).toBe('idle');
+  const b = createDriveDevice(drive, 'B');
+  await b.sync();
+  expect(b.ws.notebooks.map((n) => n.title)).toEqual(['Maths']);
+  noJson(drive);
 });

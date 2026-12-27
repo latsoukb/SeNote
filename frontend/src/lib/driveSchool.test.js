@@ -1,7 +1,7 @@
 /** Édition école : le Drive suit « Tous les cahiers », sans fichier technique visible. */
 import { TextDecoder, TextEncoder } from 'util';
 import { createFakeDrive } from './drive/fakeDrive';
-import { mergeWithGoogleDrive, syncToGoogleDrive } from './googleDriveSync';
+import { getDriveStatus, mergeWithGoogleDrive, syncToGoogleDrive } from './googleDriveSync';
 
 Object.assign(global, { TextEncoder, TextDecoder });
 
@@ -62,13 +62,25 @@ test('mêmes dossiers, sous-dossiers et cahiers ; aucun JSON visible', async () 
 });
 
 test('ancienne sauvegarde visible : lue, puis retirée une fois la nouvelle en place', async () => {
-  drive.appdata = false;
   await syncToGoogleDrive(workspace());
-  expect(drive.tree()).toContain('SeNote/senote-workspace.json');
-  drive.appdata = true;
+  drive.asBefore();
+  expect(drive.tree().some((p) => p.endsWith('senote-workspace.json'))).toBe(true);
+  const json = [...drive.files.values()].find((f) => f.name === 'senote-workspace.json');
+  json.parents = [[...drive.files.values()].find((f) => f.name === 'SeNote' && f.appProperties.senoteApp).id];
   localStorage.removeItem('senote-pref-senote_drive_hidden_workspace_id');
   const restored = await mergeWithGoogleDrive({ folders: [], notebooks: [] });
   expect(restored.notebooks).toHaveLength(2);
   await syncToGoogleDrive(workspace());
   expect(drive.tree().filter((p) => /json|sources/.test(p))).toEqual([]);
+});
+
+test('connexion sans l’espace privé : les PDF partent, rien de technique, et les réglages le disent', async () => {
+  drive.appdata = false;
+  expect(await syncToGoogleDrive(workspace())).toMatchObject({ needsReconnect: true });
+  expect(drive.tree()).toContain('SeNote/Journal.pdf');
+  expect(drive.tree().filter((p) => /json|sources/.test(p))).toEqual([]);
+  expect((await getDriveStatus()).needsReconnect).toBe(true);
+  drive.appdata = true;
+  expect((await syncToGoogleDrive(workspace())).needsReconnect).toBeUndefined();
+  expect((await getDriveStatus()).needsReconnect).toBe(false);
 });

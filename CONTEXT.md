@@ -7,14 +7,14 @@ Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablet
 ### Comptes
 
 **Rôle** :
-Enseignant, élève ou autre : choisi à l'inscription, lié au compte Google, changé seulement dans les Réglages avec confirmation.
+Élève ou autre : choisi à l'inscription, lié au compte Google, changé seulement dans les Réglages avec confirmation.
 
 **Demande d'adhésion** :
 Ce que crée un code de classe saisi par un élève : en attente, puis acceptée ou refusée par l'enseignant, qui lit le nom affiché et l'adresse e-mail. Avant l'acceptation, le compte n'est pas membre et ne voit aucun devoir.
 _À éviter_ : invitation, inscription directe
 
 **Enseignant validé** :
-Un compte au rôle enseignant que l'administrateur a approuvé. Lui seul entre dans JokkoNote avec son compte Google et crée des classes. Choisir « enseignant » ne suffit pas.
+Un compte Google qui a demandé l'accès dans JokkoNote et que l'administrateur a approuvé. Lui seul crée des classes. Sans lien avec son rôle dans SeNote.
 _À éviter_ : professeur vérifié, admin
 
 **Code de classe** :
@@ -84,10 +84,20 @@ _À éviter_ : Épreuve, ancien sujet
 **Document** :
 Dans la Bibliothèque, tout autre support qui n'est ni un fascicule, ni un livre, ni un devoir, ni une annale (fiche, carte, texte…). Le cahier de l'élève n'est jamais appelé document.
 
+### Dans le cahier
+
+**Son du cours** :
+Un enregistrement audio lié au cahier : toucher un mot écrit pendant l'enregistrement fait entendre ce moment. Il reste sur l'appareil.
+_À éviter_ : mémo, podcast
+
+**Version** :
+Un état antérieur du cahier, gardé tout seul sur l'appareil et que l'on peut restaurer.
+_À éviter_ : sauvegarde, historique
+
 ### Ma classe
 
 **JokkoNote** :
-Le bureau du professeur, distinct de SeNote : classes, devoirs, correction, notes et communications. SeNote n'a plus de fonctions de professeur ; il y renvoie l'enseignant. L'élève n'en a pas l'usage.
+Le bureau du professeur, distinct de SeNote : classes, devoirs, correction, notes et communications. SeNote n'a aucune fonction de professeur et ne le mentionne pas. L'élève n'en a pas l'usage.
 
 **Communication** :
 Un document ou un message envoyé par le professeur via JokkoNote à l'élève.
@@ -130,6 +140,10 @@ Le PDF d'un cahier de l'élève tel qu'il a été remis. La **copie corrigée** 
 Le document d'un examen ou d'un devoir, montré en lecture seule dans la fenêtre flottante à côté du cahier. Jamais dans ses pages.
 
 ### SeNia
+
+**Révision** :
+Ce que SeNia prépare à partir de pages choisies du cahier : un **résumé**, des **fiches** (question et réponse) ou un **quiz**. Gardée sur l'appareil.
+_À éviter_ : flashcard, deck
 
 **SeNia** :
 Le répétiteur IA de SeNote, destiné aux élèves du collège et du lycée (de la 6ᵉ à la terminale, programme sénégalais). Il guide l'élève par la méthode, des questions et des indices de plus en plus précis, sans jamais donner la réponse ni faire le devoir à sa place.

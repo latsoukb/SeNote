@@ -61,6 +61,7 @@ import { useSeniaEnabled } from '../lib/senia/access';
 import LibrarySidebar from '../components/library/LibrarySidebar';
 import SidebarDrawer from '../components/library/SidebarDrawer';
 import DrivePrompt from '../components/drive/DrivePrompt';
+import { loadInkIndex, notebooksWithText } from '../lib/inkSearch';
 import ReplayConsent from '../components/ReplayConsent';
 import SelectionBar from '../components/library/SelectionBar';
 import NewNotebookSheet from '../components/library/NewNotebookSheet';
@@ -256,6 +257,10 @@ const Library = () => {
   const view = mainView === 'library' ? selectedFolder : mainView;
   const currentFolder = folders.find((f) => f.id === selectedFolder) || null;
   const searching = search.trim().length > 0;
+  const [inkIndex, setInkIndex] = useState(() => new Map());
+  useEffect(() => {
+    if (searchOpen) loadInkIndex().then(setInkIndex).catch(() => {});
+  }, [searchOpen]);
   const showsNotebookGrid =
     searching || (mainView === 'library' && selectedFolder !== 'trash');
 
@@ -339,7 +344,8 @@ const Library = () => {
 
   const chain = currentFolder ? folderChain(folders, currentFolder.id) : [];
   const parentFolder = chain[chain.length - 2] || null;
-  const hit = searching ? searchTree(folders, notebooks, search) : null;
+  const inside = searching ? notebooksWithText(notebooks, inkIndex, search) : null; // mot écrit ou tapé dans les pages
+  const hit = searching ? searchTree(folders, notebooks, search, { inside }) : null;
   const searchFolders = hit ? hit.folders : [];
   const hereId = currentFolder ? currentFolder.id : null;
   const showFolders = !searching && (selectedFolder === 'all' || Boolean(currentFolder));
@@ -374,7 +380,7 @@ const Library = () => {
         : view === 'devoirs'
           ? 'Devoirs'
         : view === 'admin'
-          ? 'Administration'
+          ? 'Signalements'
         : view === 'planning'
           ? 'Emploi du temps'
         : view === 'examens'
@@ -412,7 +418,7 @@ const Library = () => {
           : view === 'devoirs'
             ? 'Les devoirs de tes classes, avec leur date limite'
           : view === 'admin'
-            ? 'Enseignants, classes et signalements'
+            ? 'Documents et comptes signalés'
           : view === 'planning'
             ? 'Tes cours et tes programmes, avec des rappels'
           : view === 'examens'
@@ -695,7 +701,6 @@ const Library = () => {
     showDevoirs: isSupabaseConfigured,
     devoirsBadge,
     showAdmin: isAdmin,
-    adminBadge: role?.requests || 0,
     showClass: school,
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || toSubmit > 0 || view === 'deadlines'),
     showSenia: seniaEnabled,
@@ -767,6 +772,7 @@ const Library = () => {
               key={nb.id}
               notebook={nb}
               where={searching ? nb.where : ''}
+              openSearch={searching && inside?.has(nb.id) ? search.trim() : ''}
               selectMode={selectMode}
               selected={selected.has(nb.id)}
               locked={isNotebookLocked(nb.id)}
@@ -828,7 +834,7 @@ const Library = () => {
     return null;
   };
 
-  const sidebarBadge = (isAdmin && role?.requests > 0) || devoirsBadge > 0 || newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
+  const sidebarBadge = devoirsBadge > 0 || newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
   const canSelect = showsNotebookGrid && gridNotebooks.length > 0;
 
   return (

@@ -222,3 +222,13 @@ test("niveau imposé illisible : SeNia répond quand même, avec la règle", asy
   await res.text();
   assert.match(system(calls), RULE);
 });
+
+test("mode révision : consigne ajoutée à la règle absolue, réponse plus longue, autre mode ignoré", () => {
+  const messages = [{ role: "user", content: "quiz" }];
+  const rev = buildPayload(validateInput({ messages, mode: "revision" }) as any, { text: "t", vision: "v" });
+  assert.match(String(rev.messages[0].content), /RÈGLE ABSOLUE[\s\S]*MODE RÉVISION/);
+  assert.equal(rev.max_tokens, 3000);
+  const other = buildPayload(validateInput({ messages, mode: "libre" }) as any, { text: "t", vision: "v" });
+  assert.doesNotMatch(String(other.messages[0].content), /MODE RÉVISION/);
+  assert.equal(other.max_tokens, 1500);
+});

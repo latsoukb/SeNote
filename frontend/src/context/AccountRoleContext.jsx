@@ -45,11 +45,11 @@ export const AccountRoleProvider = ({ children }) => {
   useEffect(() => {
     if (!userId) return undefined;
     refresh();
-    // La validation d'un enseignant ou un changement de niveau se voit en revenant sur l'app.
+    // Un changement de niveau se voit en revenant sur l'app.
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };
-    // Une notification arrivée (demande d'enseignant, décision) : relu sans attendre.
+    // Une notification arrivée (décision sur une classe) : relu sans attendre.
     const onPush = ({ data }) => data?.type === 'senote-refresh' && refresh();
     navigator.serviceWorker?.addEventListener('message', onPush);
     document.addEventListener('visibilitychange', onVisible);

@@ -23,7 +23,7 @@ const localEntries = (workspace) => {
   };
 };
 
-export const createAccountSync = ({ repo, workspace, store, legacy, mirror, newId, emit = () => {}, now = Date.now }) => {
+export const createAccountSync = ({ repo, workspace, store, legacy, mirror, newId, keepImages = async () => [], emit = () => {}, now = Date.now }) => {
   let legacyDone = !legacy;
   let account = '';
 
@@ -157,14 +157,13 @@ export const createAccountSync = ({ repo, workspace, store, legacy, mirror, newI
     if (engine.pending() || !everything) return;
     const referenced = new Set();
     local.forEach(({ item }) => imageKeys(item).forEach((k) => referenced.add(k)));
+    (await keepImages()).forEach((k) => referenced.add(k)); // versions précédentes : restaurables avec leurs images
     await repo.collectGarbage(referenced);
   };
 
   /** Range le Drive : données techniques hors de vue, puis dossiers et PDF comme dans l'application. */
   const tidy = async () => {
-    const hidden = await repo.canHide();
-    if (hidden) await repo.hide();
-    else emit({ type: 'needsScope' });
+    if (await repo.canHide()) await repo.hide();
     if (!mirror) return;
     const w = workspace.read();
     const result = await mirror({ folders: w.folders || [], notebooks: w.notebooks || [], trash: w.trash?.notebooks || [] });
@@ -175,12 +174,22 @@ export const createAccountSync = ({ repo, workspace, store, legacy, mirror, newI
   let again = false;
   let cleaned = false;
   const cycle = async () => {
+    let hidden = true;
     try {
+      hidden = await repo.canHide();
       await checkAccount();
-      await seedFromLegacy();
+      if (hidden) await seedFromLegacy();
     } catch (e) {
       const kind = e?.kind || 'network';
       emit({ type: 'status', status: kind === 'network' ? 'offline' : 'error', error: kind, pending: engine.pending(), lastSyncAt: engine.getState().lastSyncAt });
+      return;
+    }
+    if (!hidden) {
+      // Ancienne connexion, sans l'espace privé : les PDF suivent, mais aucun fichier technique n'est
+      // écrit à la vue de la personne. Ses cahiers restent sur l'appareil jusqu'à la reconnexion.
+      await tidy().catch((e) => console.warn('Rangement du Drive reporté', e));
+      emit({ type: 'needsScope' });
+      emit({ type: 'status', status: 'error', error: 'scope', pending: engine.pending(), lastSyncAt: engine.getState().lastSyncAt });
       return;
     }
     await engine.run();

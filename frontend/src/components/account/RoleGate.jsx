@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import TeacherNotice from './TeacherNotice';
 import EntryScreen, { LegalLinks } from '../entry/EntryScreen';
 import ActionButton from '../ui/action-button';
 import { useAccountRole } from '../../context/AccountRoleContext';
@@ -48,41 +47,10 @@ const RoleChoice = () => {
   );
 };
 
-const seenKey = (id) => `senote-jokko:${id}`;
-const wasSeen = (id) => {
-  try {
-    return localStorage.getItem(seenKey(id)) === '1';
-  } catch {
-    return false;
-  }
-};
-
-/** Un enseignant est orienté vers JokkoNote, une fois ; ses cahiers restent à un toucher. */
-const TeacherWelcome = ({ userId, children }) => {
-  const [seen, setSeen] = useState(() => wasSeen(userId));
-  if (seen) return children;
-  const keep = () => {
-    try {
-      localStorage.setItem(seenKey(userId), '1');
-    } catch {
-      /* remontré au prochain lancement */
-    }
-    setSeen(true);
-  };
-  return (
-    <EntryScreen footer={<LegalLinks />}>
-      <TeacherNotice className="entry-text">
-        <ActionButton variant="plain" onClick={keep}>Continuer dans SeNote</ActionButton>
-      </TeacherNotice>
-    </EntryScreen>
-  );
-};
-
 const RoleGate = ({ children }) => {
   const { account, status } = useAccountRole();
   if (status === 'loading') return <div className="min-h-dvh bg-ui-canvas" aria-busy="true" />;
   if (status === 'ready' && !account?.role) return <RoleChoice />;
-  if (account?.role === 'teacher') return <TeacherWelcome key={account.user_id} userId={account.user_id}>{children}</TeacherWelcome>;
   return children;
 };
 

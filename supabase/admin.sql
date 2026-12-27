@@ -43,15 +43,14 @@ begin
   perform public._require_admin();
   return jsonb_build_object(
     'requests', (select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'email', u.email,
-                          'name', public._account_name(u.id), 'asked_at', coalesce(r.changed_at, r.chosen_at))
-                        order by coalesce(r.changed_at, r.chosen_at)), '[]'::jsonb)
-                   from public.account_roles r join auth.users u on u.id = r.user_id
-                  where r.role = 'teacher' and not public._is_teacher(r.user_id) and not public._is_rejected(r.user_id)),
+                          'name', public._account_name(u.id), 'asked_at', r.asked_at)
+                        order by r.asked_at), '[]'::jsonb)
+                   from public.teacher_asks r join auth.users u on u.id = r.user_id
+                  where not public._is_teacher(r.user_id) and not public._is_rejected(r.user_id)),
     'rejected', (select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'email', u.email,
                           'name', public._account_name(u.id)) order by x.rejected_at desc), '[]'::jsonb)
                    from public.teacher_rejections x join auth.users u on u.id = x.user_id
-                  where public._is_rejected(x.user_id) and exists (select 1 from public.account_roles r
-                        where r.user_id = x.user_id and r.role = 'teacher')),
+                  where public._is_rejected(x.user_id)),
     'teachers', (select coalesce(jsonb_agg(jsonb_build_object('user_id', u.id, 'email', u.email,
                           'name', public._account_name(u.id), 'approved_at', a.approved_at,
                           'classes', (select count(*) from public.school_classes c where c.teacher_id = u.id and c.archived_at is null))
@@ -71,12 +70,12 @@ begin
 end;
 $$;
 
--- Valider ou refuser une demande. Ne touche que les comptes qui ont choisi « enseignant ».
+-- Valider ou refuser une demande. Ne touche que les comptes qui ont fait une demande.
 create or replace function public.admin_decide_teacher(p_user uuid, p_approve boolean)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform public._require_admin();
-  if not exists (select 1 from public.account_roles r where r.user_id = p_user and r.role = 'teacher') then
+  if not exists (select 1 from public.teacher_asks r where r.user_id = p_user) then
     raise exception 'request_gone';
   end if;
   if p_approve then
@@ -91,7 +90,7 @@ begin
     perform public._notify(p_user, 'admin',
       case when p_approve then 'Compte enseignant validé' else 'Demande enseignant refusée' end,
       case when p_approve then 'Tu peux ouvrir JokkoNote avec ce compte.' else 'Contacte l’équipe SeNote si c’est une erreur.' end,
-      'teacher-answer', 'view=devoirs');
+      'teacher-answer', '');
   exception when others then
     null; -- une notification ratée ne fait jamais échouer la décision
   end;
@@ -139,24 +138,23 @@ create or replace function public._notify_admins_of_request()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare a record;
 begin
-  if new.role <> 'teacher' or (tg_op = 'UPDATE' and old.role = 'teacher') or public._is_teacher(new.user_id) then
-    return new;
-  end if;
-  -- Une par compte et par heure : changer de rôle en boucle n'inonde pas le téléphone.
+  if public._is_teacher(new.user_id) then return new; end if;
+  -- Une par compte et par heure : redemander en boucle n'inonde pas le téléphone.
   insert into public.teacher_notices as n (user_id) values (new.user_id)
   on conflict (user_id) do update set notified_at = now() where n.notified_at < now() - interval '1 hour';
   if not found then return new; end if;
   for a in select user_id from public.app_admins loop
     perform public._notify(a.user_id, 'admin', 'Nouvelle demande enseignant',
-      left(public._account_name(new.user_id), 80), 'teacher:' || new.user_id, 'view=admin');
+      left(public._account_name(new.user_id), 80), 'teacher:' || new.user_id, 'page=admin');
   end loop;
   return new;
 exception when others then
-  return new; -- une notification ratée ne bloque jamais le choix du rôle
+  return new; -- une notification ratée ne bloque jamais la demande
 end;
 $$;
 drop trigger if exists account_roles_request on public.account_roles;
-create trigger account_roles_request after insert or update of role on public.account_roles
+drop trigger if exists teacher_asks_notice on public.teacher_asks;
+create trigger teacher_asks_notice after insert or update of asked_at on public.teacher_asks
   for each row execute function public._notify_admins_of_request();
 
 revoke all on function public._require_admin(), public._account_name(uuid), public._admin_documents(), public._notify_admins_of_request()

@@ -95,6 +95,7 @@ export const NotebookCard = ({
   notebook,
   folders,
   where = '',
+  openSearch = '', // mot trouvé dans les pages : le cahier s'ouvre dessus
   onDragStart,
   selectMode = false,
   selected = false,
@@ -156,6 +157,7 @@ export const NotebookCard = ({
         <motion.div {...pressable}>
           <Link
             to={`/notebook/${notebook.id}`}
+            state={openSearch ? { search: openSearch } : undefined}
             className="block select-none rounded-[7px] outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             aria-label={`Ouvrir ${notebook.title}`}
             draggable={false}

@@ -112,7 +112,7 @@ describe('consigne identique côté serveur et côté app', () => {
   test('prompt.ts et prompt.js ont le même texte', () => {
     const extract = (file) => {
       const src = fs.readFileSync(file, 'utf8');
-      return src.slice(src.indexOf('/* PROMPT-START */'), src.indexOf('/* PROMPT-END */'));
+      return src.slice(src.indexOf('/* PROMPT-START */'), src.indexOf('/* REVISION-END */'));
     };
     const server = extract(path.resolve(__dirname, '../../../../supabase/functions/senia-chat/prompt.ts'));
     const client = extract(path.resolve(__dirname, 'prompt.js'));

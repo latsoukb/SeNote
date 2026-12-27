@@ -1,4 +1,4 @@
--- Messages JokkoNote → tablettes SeNote (remplace le serveur Render « jokko-sync »).
+-- Messages JokkoNote → tablettes SeNote (remplace l'ancien serveur).
 -- À exécuter APRÈS roles.sql. Rejouable sans danger.
 --
 -- Sécurité : toutes les tables sont fermées ; on n'y accède que par les fonctions ci-dessous.

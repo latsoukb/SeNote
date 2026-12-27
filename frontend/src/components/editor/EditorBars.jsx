@@ -4,12 +4,15 @@ import {
   Download,
   FileDown,
   Send,
+  FilePlus2,
   FileStack,
   Hash,
+  History,
   LayoutGrid,
+  Mic,
   MoreHorizontal,
-  Plus,
   Redo2,
+  Search,
   Settings,
   Share,
   Undo2,
@@ -102,6 +105,10 @@ const EditorBars = ({
   onOpenSettings,
   seniaOpen,
   onToggleSenia,
+  onRevise,
+  onSearch,
+  onAudio,
+  onVersions,
   splitOpen,
   onSplit,
   focus = false,
@@ -132,7 +139,7 @@ const EditorBars = ({
       <IconButton icon={Undo2} label="Annuler" onClick={onUndo} />
       <IconButton icon={Redo2} label="Rétablir" onClick={onRedo} />
       <IconButton
-        icon={Plus}
+        icon={FilePlus2}
         label="Ajouter une page (appui long : choisir la position et le modèle)"
         onClick={onAddPage}
         {...addPageLongPress}
@@ -185,6 +192,27 @@ const EditorBars = ({
           <IconButton icon={MoreHorizontal} label="Plus d’options" />
         </MenuTrigger>
         <MenuContent align="end" className="w-[16rem]">
+          {onSearch ? (
+            <MenuItem icon={Search} onSelect={onSearch}>
+              Rechercher dans le cahier
+            </MenuItem>
+          ) : null}
+          {onRevise ? (
+            <MenuItem icon={SeniaIcon} onSelect={onRevise}>
+              Réviser avec SeNia
+            </MenuItem>
+          ) : null}
+          {onAudio ? (
+            <MenuItem icon={Mic} onSelect={onAudio}>
+              Son du cours
+            </MenuItem>
+          ) : null}
+          {onVersions ? (
+            <MenuItem icon={History} onSelect={onVersions}>
+              Versions précédentes
+            </MenuItem>
+          ) : null}
+          <MenuSeparator />
           <MenuItem icon={FileStack} onSelect={onNotebookStyle}>
             Style de page du cahier
           </MenuItem>

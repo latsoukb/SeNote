@@ -51,3 +51,22 @@ test("échange et renouvellement : session obligatoire, secret ajouté côté se
   const gone = await post({ action: "refresh", refreshToken: "r" });
   assert.deepEqual([gone.status, await gone.json()], [400, { error: "invalid_grant" }]);
 });
+
+test("école : sans session SeNote, avec son propre client, et seulement vers ses adresses", async () => {
+  const school = { clientId: "ecole", clientSecret: "secret-ecole", redirectUris: ["https://ecole.example/"] };
+  const ask = (body: unknown, d: DriveDeps = { ...deps, school }) =>
+    handleDriveAuth(new Request(`${URL_}?school=1`, { method: "POST", body: JSON.stringify(body) }), d);
+  google = { status: 200, body: { access_token: "a", refresh_token: "r", expires_in: 3600, scope: "s", id_token: "caché" } };
+  const res = await ask({ code: "c", code_verifier: "v", redirect_uri: "https://ecole.example/" });
+  assert.deepEqual(await res.json(), { access_token: "a", refresh_token: "r", expires_in: 3600, scope: "s" });
+  assert.deepEqual([calls.at(-1)!.get("client_id"), calls.at(-1)!.get("client_secret")], ["ecole", "secret-ecole"]);
+  assert.equal((await ask({ grant_type: "refresh_token", refresh_token: "r" })).status, 200);
+  const before = calls.length;
+  for (const bad of [null, {}, { code: "c", code_verifier: "v", redirect_uri: "https://evil.example/" }, { code: "c", redirect_uri: "https://ecole.example/" }, { grant_type: "refresh_token" }]) {
+    assert.equal((await ask(bad)).status, 400);
+  }
+  assert.equal(calls.length, before, "Google n'est pas appelé");
+  assert.equal((await ask({ grant_type: "refresh_token", refresh_token: "r" }, deps)).status, 503);
+  assert.equal((await get("school=1")).status, 503);
+  assert.deepEqual(await (await get("school=1", { ...deps, school })).json(), { ok: true });
+});

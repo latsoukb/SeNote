@@ -1,4 +1,4 @@
-import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread , applyIncoming, chatRows, fold, isRetryable, presenceLabel, receiptOf,
+import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread , applyIncoming, captionOf, chatRows, quoteOf, fold, isRetryable, presenceLabel, receiptOf,
 } from './logic';
 
 describe('recherche d’ami', () => {
@@ -132,5 +132,21 @@ describe('messagerie', () => {
       'moi'
     );
     expect(rows.map((r) => [r.name, r.isGroup, r.fromMe])).toEqual([['Maths', true, true], ['Awa', false, undefined]]);
+  });
+});
+
+describe('photos, vocaux, réponses, suppression', () => {
+  test('un message supprimé le reste, même si une lecture plus ancienne arrive ensuite', () => {
+    const at = '2026-12-26T12:00:00Z';
+    const gone = { id: '1', kind: 'deleted', body: 'Message supprimé', media_path: null, created_at: at };
+    const late = { id: '1', kind: 'image', body: 'secret', media_path: 'a/b.jpg', created_at: at };
+    expect(mergeMessages([gone], [late])[0]).toMatchObject({ kind: 'deleted', body: 'Message supprimé', media_path: null });
+    expect(mergeMessages([late], [gone])[0]).toMatchObject({ kind: 'deleted', media_path: null });
+  });
+  test('citation et légende', () => {
+    expect(quoteOf(null)).toBe('Message plus ancien');
+    expect(quoteOf({ kind: 'voice', body: 'x' })).toBe('Message vocal');
+    expect(captionOf({ kind: 'image', body: 'Photo' })).toBe('');
+    expect(captionOf({ kind: 'text', body: 'Photo' })).toBe('Photo');
   });
 });

@@ -1,3 +1,4 @@
+import { versionImageRefs } from '../lib/versions';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { createAccountSync } from '../lib/drive/accountSync';
@@ -74,9 +75,9 @@ const notify = (evt) => {
       duration: 10000,
     });
   } else if (evt.type === 'needsScope') {
-    toast('Range ton Drive', {
+    toast('Reconnecte Google Drive', {
       id: 'senote-drive-scope',
-      description: 'Reconnecte Google Drive (Réglages → Compte) pour que seuls tes dossiers et tes PDF y apparaissent.',
+      description: 'SeNote range maintenant ses fichiers techniques hors de vue et a besoin de ton accord : Réglages → Compte. Tes cahiers restent sur cet appareil en attendant.',
       duration: 10000,
     });
   } else if (evt.type === 'skipped') {
@@ -148,6 +149,10 @@ const PublicSyncProvider = ({ children }) => {
       store: createDriveStore(),
       legacy: { api: supabaseSyncApi, images: createImageStorage(userId, localImages), store: createLegacyStore() },
       newId,
+      keepImages: async () => {
+        const { images, sources } = await versionImageRefs();
+        return [...images.map((ref) => `i:${ref.slice(4)}`), ...sources.map((id) => `s:${id}`)];
+      },
       emit,
     });
     return { stop, repo, account };
@@ -313,7 +318,7 @@ const PublicSyncProvider = ({ children }) => {
     return {
       enabled: Boolean(session),
       connected,
-      needsReconnect: Boolean(drive.needsReconnect),
+      needsReconnect: Boolean(drive.needsReconnect) || error === 'scope',
       ...view,
       status,
       error,

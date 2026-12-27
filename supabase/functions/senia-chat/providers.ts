@@ -18,6 +18,9 @@ export interface Provider {
   adapt(body: Record<string, unknown>): Record<string, unknown>;
 }
 
+/** OpenRouter facture les autres modèles : un nom mal réglé ne doit jamais coûter. */
+const freeOnly = (model: string) => (model === "openrouter/free" || model.endsWith(":free") ? model : "openrouter/free");
+
 export const DEFAULT_ORDER = ["groq", "gemini", "cloudflare", "openrouter"];
 
 const registry: Record<string, (read: (name: string, fallback?: string) => string) => Provider | null> = {
@@ -73,7 +76,7 @@ const registry: Record<string, (read: (name: string, fallback?: string) => strin
   },
   openrouter: (read) => {
     const key = read("OPENROUTER_API_KEY");
-    const model = read("OPENROUTER_MODEL", "openrouter/free");
+    const model = freeOnly(read("OPENROUTER_MODEL", "openrouter/free"));
     // « deny » : seulement des hébergeurs qui ne conservent pas les messages.
     const dataCollection = read("OPENROUTER_DATA_COLLECTION", "deny") === "allow" ? "allow" : "deny";
     return key
@@ -81,7 +84,7 @@ const registry: Record<string, (read: (name: string, fallback?: string) => strin
         id: "openrouter",
         url: "https://openrouter.ai/api/v1/chat/completions",
         key,
-        models: { text: model, vision: read("OPENROUTER_VISION_MODEL", model) },
+        models: { text: model, vision: freeOnly(read("OPENROUTER_VISION_MODEL", model)) },
         adapt: (b) => ({ ...b, provider: { data_collection: dataCollection } }),
       }
       : null;

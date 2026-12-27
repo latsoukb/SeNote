@@ -150,7 +150,7 @@ test("rappel hebdomadaire, « à l'heure » seul, retard, suppression, déconnex
   assert.equal((await rows(`select * from planning_reminders`)).length, 0);
 });
 
-test("demande d'adhésion : le professeur est prévenu dans SeNote et JokkoNote ; JokkoNote ne reçoit rien de personnel", async () => {
+test("demande d'adhésion : le professeur est prévenu dans JokkoNote seulement ; JokkoNote ne reçoit rien de personnel", async () => {
   const { db, as, root, rows } = await setup();
   await root();
   await db.exec(`alter table auth.users add column raw_user_meta_data jsonb`);
@@ -171,7 +171,7 @@ test("demande d'adhésion : le professeur est prévenu dans SeNote et JokkoNote 
   const sent = await rows<{ id: string; type: string; body: string }>(`select id, type, body from push_outbox where user_id = '${ME}'`);
   assert.deepEqual(sent.map((n) => n.type), ["class"]);
   const claim = async (n: string) => (await rows<{ c: NoticeClaim }>(`select claim_notice_push($1) c`, [n]))[0].c;
-  assert.deepEqual((await claim(sent[0].id)).subscriptions.map((s) => s.endpoint).sort(), [JOKKO, EP].sort());
+  assert.deepEqual((await claim(sent[0].id)).subscriptions.map((s) => s.endpoint), [JOKKO]);
   // Une demande d'ami ne part que vers SeNote.
   await as(ME);
   await rows(`select save_push_subscription($1,$2,$3)`, [EP, KEY, AUTH]);

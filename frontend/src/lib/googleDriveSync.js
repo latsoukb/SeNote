@@ -34,6 +34,7 @@ const PREFS = {
   /** Sauvegarde dans l'espace privé, et état du dossier visible. */
   HIDDEN_WORKSPACE_ID: 'senote_drive_hidden_workspace_id',
   MIRROR: 'senote_drive_mirror',
+  NEEDS_SCOPE: 'senote_drive_needs_scope',
 };
 
 const FOLDER_NAME = 'SeNote';
@@ -588,8 +589,15 @@ const driveFileExists = async (token, fileId) => {
 
 const spaceOf = (folderId) => (folderId === HIDDEN ? HIDDEN : 'drive');
 
-/** L'espace privé est-il autorisé ? (une connexion ancienne ne l'a pas : on garde alors SeNote/) */
-const canHide = (token) => createDriveClient({ getToken: async () => token }).canHide().catch(() => false);
+/**
+ * L'espace privé est-il autorisé ? Une connexion ancienne ne l'a pas : rien de technique n'est alors
+ * écrit dans le Drive visible, et les réglages demandent de reconnecter le compte.
+ */
+const canHide = async (token) => {
+  const ok = await createDriveClient({ getToken: async () => token }).canHide();
+  await (ok ? prefRemove(PREFS.NEEDS_SCOPE) : prefSet(PREFS.NEEDS_SCOPE, '1'));
+  return ok;
+};
 
 const findFileInFolder = async (token, folderId, name, mimeType) => {
   const safeName = name.replace(/'/g, "\\'");
@@ -701,6 +709,7 @@ export const getDriveStatus = async () => {
     connected: Boolean(email),
     email: email || null,
     lastSync: lastSync ? Number(lastSync) : null,
+    needsReconnect: Boolean(email) && (await prefGet(PREFS.NEEDS_SCOPE)) === '1',
     configured: isDriveConfigured(),
     available: isDriveConfigured(),
   };
@@ -851,24 +860,12 @@ const getSourceMap = async () => {
 };
 
 /** Dossier `sources` dans le dossier SeNote (repéré par sa propriété, pas son nom). */
-const findSourcesFolder = async (token, rootId, { create = false } = {}) => {
+const findSourcesFolder = async (token, rootId) => {
   const q = encodeURIComponent(
     `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='${SOURCES_APP_PROP}' and value='1' }`
   );
   const list = await driveFetch(`/files?q=${q}&spaces=drive&fields=files(id)`, token);
-  const found = (await list.json()).files?.[0]?.id;
-  if (found || !create) return found || null;
-  const res = await driveFetch('/files', token, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: SOURCES_FOLDER_NAME,
-      mimeType: 'application/vnd.google-apps.folder',
-      parents: [rootId],
-      appProperties: { [SOURCES_APP_PROP]: '1', [FOLDER_APP_PROP]: '1' },
-    }),
-  });
-  return (await res.json()).id;
+  return (await list.json()).files?.[0]?.id || null;
 };
 
 const base64ToBytes = (b64) => {
@@ -915,12 +912,11 @@ const hideSources = async (token, rootId) => {
 };
 
 const syncPdfSourcesToDrive = async (token, rootId, workspaceData) => {
-  const hidden = await canHide(token);
-  if (hidden) await hideSources(token, rootId);
+  await hideSources(token, rootId);
   const map = await getSourceMap();
   const pending = [...collectPdfSourceIds(workspaceData)].filter((id) => !map[id]);
   if (!pending.length) return 0;
-  const folderId = hidden ? HIDDEN : await findSourcesFolder(token, rootId, { create: true });
+  const folderId = HIDDEN;
   let sent = 0;
   for (const id of pending) {
     const name = sourceFileName(id);
@@ -985,23 +981,18 @@ const uploadWorkspaceJson = async (token, folderId, workspaceData) => {
   const pageImages = await exportPageImages(collectPageImageRefs(workspaceData)).catch(() => ({}));
   const payload = { ...wrapWorkspace(workspaceData), pageImages };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const hidden = await canHide(token);
-  const target = hidden ? HIDDEN : folderId;
-  const pref = hidden ? PREFS.HIDDEN_WORKSPACE_ID : PREFS.WORKSPACE_FILE_ID;
-  const fileId = (await prefGet(pref)) || (await findFileInFolder(token, target, WORKSPACE_NAME, 'application/json'));
+  const fileId = (await prefGet(PREFS.HIDDEN_WORKSPACE_ID)) || (await findFileInFolder(token, HIDDEN, WORKSPACE_NAME, 'application/json'));
   const id = await uploadFileResumable(token, bytes, {
     fileId: fileId || null,
     fileName: WORKSPACE_NAME,
-    folderId: target,
+    folderId: HIDDEN,
     mimeType: 'application/json',
   });
-  await prefSet(pref, id);
-  if (hidden) {
-    // La nouvelle sauvegarde est en place : l'ancienne, visible, part à la Corbeille de Drive.
-    const old = await findFileInFolder(token, folderId, WORKSPACE_NAME, 'application/json');
-    if (old) await driveFetch(`/files/${old}?fields=id`, token, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
-    await prefRemove(PREFS.WORKSPACE_FILE_ID);
-  }
+  await prefSet(PREFS.HIDDEN_WORKSPACE_ID, id);
+  // La nouvelle sauvegarde est en place : l'ancienne, visible, part à la Corbeille de Drive.
+  const old = await findFileInFolder(token, folderId, WORKSPACE_NAME, 'application/json');
+  if (old) await driveFetch(`/files/${old}?fields=id`, token, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+  await prefRemove(PREFS.WORKSPACE_FILE_ID);
   return id;
 };
 
@@ -1011,6 +1002,7 @@ export const syncWorkspaceToDrive = async (workspaceData) => {
   const token = await getAccessToken();
   if (!token) throw new Error('Non connecté à Google Drive');
   const rootFolderId = await findOrCreateFolder(token);
+  if (!(await canHide(token))) return { ok: false, needsReconnect: true };
   try {
     await syncPdfSourcesToDrive(token, rootFolderId, workspaceData);
   } catch (e) {
@@ -1053,7 +1045,8 @@ const downloadWorkspaceFromDrive = async (token, folderId) => {
 export const syncToGoogleDrive = async (workspaceData) => {
   const pdfResult = await syncNotebookPdfsToDrive(workspaceData);
   try {
-    await syncWorkspaceToDrive(workspaceData);
+    const { needsReconnect } = await syncWorkspaceToDrive(workspaceData);
+    if (needsReconnect) return { ...pdfResult, needsReconnect };
   } catch (e) {
     // Les PDF sont deja en ligne : la sauvegarde JSON retentera au prochain cycle.
     console.warn('Sauvegarde JSON Drive echouee', e);

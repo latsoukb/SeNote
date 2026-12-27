@@ -239,17 +239,17 @@ test("notifications : classe à la création, enseignant à la remise, élève a
     return rows.map((r) => [r.user_id, r.title, r.url]);
   };
   const d = await assign({ due: "20 hours" });
-  assert.deepEqual(await outbox(), [[AWA, "Nouveau devoir · Classe CLS-A", "view=devoirs"], [MODOU, "Nouveau devoir · Classe CLS-A", "view=devoirs"]]);
+  assert.deepEqual(await outbox(), [[AWA, "Nouveau devoir · Classe CLS-A", `view=devoirs&devoir=${d}`], [MODOU, "Nouveau devoir · Classe CLS-A", `view=devoirs&devoir=${d}`]]);
   await submit(d, AWA);
   assert.deepEqual(await outbox(), [[PROF, "Copie remise", "view=devoirs"]]);
   await root();
   await db.exec(`update devoirs set created_at = now() - interval '2 hours'`);
   await db.exec("select _devoir_tick(); select _devoir_tick()");
-  assert.deepEqual(await outbox(), [[MODOU, "Devoir à rendre bientôt", "view=devoirs"]], "une fois, à qui n'a rien remis");
+  assert.deepEqual(await outbox(), [[MODOU, "Devoir à rendre bientôt", `view=devoirs&devoir=${d}`]], "une fois, à qui n'a rien remis");
   await as(PROF);
   await one(`select devoir_grade('${d}', '${AWA}', '${copyPath(d, AWA)}', 12, '')`);
   await one(`select devoir_return('${d}', '${AWA}')`);
-  assert.deepEqual(await outbox(), [[AWA, "Copie corrigée", "view=devoirs"]]);
+  assert.deepEqual(await outbox(), [[AWA, "Copie corrigée", `view=devoirs&devoir=${d}`]]);
 });
 
 test("supprimer un devoir l’archive : fichiers, copies et notes restent", async () => {

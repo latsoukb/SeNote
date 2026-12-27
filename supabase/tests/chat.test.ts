@@ -19,7 +19,9 @@ async function setup() {
     grant execute on function auth.uid() to anon, authenticated;
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-    create table storage.objects (bucket_id text, name text, unique (bucket_id, name));
+    create table storage.objects (bucket_id text, name text, created_at timestamptz not null default now(), unique (bucket_id, name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated; grant select, insert, delete on storage.objects to authenticated;
     create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n, '/') $$;
     create schema net;
     create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$;
@@ -148,6 +150,7 @@ test("groupe : créé avec ses amis, fermé aux autres, responsable seul maître
   await fails(`select create_group('   ', array['${MODOU}']::uuid[])`, /invalid_name/);
   assert.equal((await q(`select * from list_groups()`)).length, 0);
   const g = await one(`select create_group('Maths 3e', array['${MODOU}']::uuid[])`);
+  await new Promise((r) => setTimeout(r, 5)); // l'horloge du Postgres embarqué compte en millisecondes
   await q(`select send_group_message('${g}', 'Avant Fatou', '${id(9)}')`);
   await q(`select send_group_message('${g}', 'Avant Fatou', '${id(9)}')`);
   assert.equal((await q(`select * from chat_group_messages`)).length, 1);
@@ -202,4 +205,90 @@ test("groupe : une notification par membre abonné, au nom de l'expéditeur", as
   await root();
   const rows = await q(`select user_id, type, title, body, url from push_outbox where type = 'group'`);
   assert.deepEqual(rows, [{ user_id: MODOU, type: "group", title: "Maths", body: "Awa Diop : Devoir lundi", url: `view=friends&group=${g}` }]);
+});
+
+const FILE = (u: string, n: number, ext = "jpg") => `${u}/00000000-0000-4000-9000-00000000000${n}.${ext}`;
+
+test("photo et vocal : dépôt dans son dossier, lus par les deux, refusés aux autres", async () => {
+  const { as, q, one, fails } = await setup();
+  await as(AWA);
+  const photo = FILE(AWA, 1);
+  await fails(`select send_chat('${MODOU}', '', '${id(7)}', '{"kind":"image","path":"${photo}"}')`, /file_missing/);
+  await q(`insert into storage.objects (bucket_id, name) values ('chat-media', '${photo}')`);
+  await fails(`insert into storage.objects (bucket_id, name) values ('chat-media', '${FILE(MODOU, 1)}')`, /row-level security/);
+  await fails(`insert into storage.objects (bucket_id, name) values ('chat-media', '${AWA}/virus.exe')`, /row-level security/);
+  await fails(`select send_chat('${MODOU}', '', '${id(7)}', '{"kind":"voice","path":"${photo}"}')`, /file_missing/);
+  await fails(`select send_chat('${MODOU}', '', '${id(7)}', '{"kind":"deleted","path":"${photo}"}')`, /invalid_message/);
+  const [m] = await q(`select * from send_chat('${MODOU}', '', '${id(7)}', '{"kind":"image","path":"${photo}","w":800,"h":99999}')`);
+  assert.deepEqual([m.body, m.kind, m.media_w, m.media_h], ["Photo", "image", 800, 4000]);
+  assert.equal((await q(`select * from send_chat('${MODOU}', '', '${id(7)}', '{"kind":"image","path":"${photo}"}')`))[0].id, m.id, "renvoi sans doublon");
+  const voice = FILE(AWA, 2, "webm");
+  await q(`insert into storage.objects (bucket_id, name) values ('chat-media', '${voice}')`);
+  const [v] = await q(`select * from send_chat('${MODOU}', 'ignoré', '${id(8)}', '{"kind":"voice","path":"${voice}","seconds":12.4}')`);
+  assert.deepEqual([v.body, v.media_seconds], ["Message vocal", 12]);
+  await as(MODOU);
+  assert.equal(await one(`select count(*)::int from storage.objects`), 2);
+  assert.equal(await one(`select last_body from list_conversations()`), "Message vocal");
+  await fails(`select send_chat('${AWA}', '', '${id(9)}', '{"kind":"image","path":"${photo}"}')`, /file_missing/);
+  for (const u of [FATOU, INTRUS]) {
+    await as(u);
+    assert.equal(await one(`select count(*)::int from storage.objects`), 0);
+  }
+});
+
+test("réponse : seulement à un message de la même discussion ; ancienne application acceptée", async () => {
+  const { as, q } = await setup();
+  await as(AWA);
+  const [a] = await q(`select * from send_chat('${MODOU}', 'Bonjour', '${id(1)}')`);
+  assert.equal(a.kind, "text");
+  await as(MODOU);
+  const reply = async (to: string, target: string, c: number) =>
+    (await q(`select reply_to from send_chat('${to}', 'Oui', '${id(c)}', '{"reply_to":"${target}"}')`))[0].reply_to;
+  assert.equal(await reply(AWA, a.id, 2), a.id);
+  await as(FATOU);
+  assert.equal(await reply(AWA, a.id, 3), null);
+});
+
+test("suppression : par l'auteur seul, texte et fichier disparaissent pour tous", async () => {
+  const { as, root, q, one, fails } = await setup();
+  await as(AWA);
+  const g = await one(`select create_group('Devoirs', array['${MODOU}']::uuid[])`);
+  const photo = FILE(AWA, 3);
+  await q(`insert into storage.objects (bucket_id, name) values ('chat-media', '${photo}')`);
+  const [m] = await q(`select * from send_group_message('${g}', 'Mon secret', '${id(4)}', '{"kind":"image","path":"${photo}"}')`);
+  const [d] = await q(`select * from send_chat('${MODOU}', 'Autre secret', '${id(5)}')`);
+  await as(MODOU);
+  assert.equal(await one(`select count(*)::int from storage.objects`), 1);
+  await fails(`select delete_chat_message('${m.id}', true)`, /not_allowed/);
+  await fails(`select delete_chat_message('${d.id}', false)`, /not_allowed/);
+  await as(AWA);
+  assert.equal(await one(`select delete_chat_message('${m.id}', true)`), photo);
+  assert.equal(await one(`select delete_chat_message('${d.id}', false)`), null);
+  await as(MODOU);
+  assert.equal(await one(`select count(*)::int from storage.objects`), 0);
+  assert.equal(await one(`select body from chat_group_messages`), "Message supprimé");
+  assert.equal(await one(`select count(*)::int from search_messages('secret')`), 0);
+  assert.equal(await one(`select count(*)::int from search_messages('supprimé')`), 0);
+  await root();
+  assert.ok(await one(`select pushed_at from messages where id = '${d.id}'`), "aucune notification après suppression");
+});
+
+test("groupe : un nouveau membre ne voit pas les photos d'avant ; ménage des fichiers", async () => {
+  const { as, root, q, one } = await setup();
+  await as(AWA);
+  const g = await one(`select create_group('Devoirs', array['${MODOU}']::uuid[])`);
+  for (const n of [1, 2, 3]) await q(`insert into storage.objects (bucket_id, name) values ('chat-media', '${FILE(AWA, n)}')`);
+  await q(`select send_group_message('${g}', '', '${id(4)}', '{"kind":"image","path":"${FILE(AWA, 1)}"}')`);
+  await q(`select send_group_message('${g}', '', '${id(5)}', '{"kind":"image","path":"${FILE(AWA, 2)}"}')`);
+  await new Promise((r) => setTimeout(r, 5)); // l'horloge du Postgres embarqué compte en millisecondes
+  await q(`select add_group_members('${g}', array['${FATOU}']::uuid[])`);
+  await as(FATOU);
+  assert.equal(await one(`select count(*)::int from storage.objects`), 0);
+  await root();
+  await q(`update storage.objects set created_at = now() - interval '2 days' where name in ('${FILE(AWA, 1)}', '${FILE(AWA, 3)}')`);
+  await q(`update storage.objects set created_at = now() - interval '91 days' where name = '${FILE(AWA, 2)}'`);
+  await as(AWA);
+  assert.deepEqual((await q(`select * from chat_media_to_clean() as n order by n`)).map((r) => r.n), [FILE(AWA, 2), FILE(AWA, 3)]);
+  await as(MODOU);
+  assert.equal((await q(`select * from chat_media_to_clean()`)).length, 0);
 });

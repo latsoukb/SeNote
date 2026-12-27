@@ -22,8 +22,7 @@ self.addEventListener('push', (event) => {
       const inApp = windows.some((w) => w.visibilityState === 'visible');
       const notice = data.type && data.type !== 'message';
       // Dans l'app, la pastille suffit. Un rappel, lui, s'affiche toujours.
-      // Une demande d'enseignant aussi : l'administrateur doit la voir tout de suite.
-      const always = data.type === 'planning' || data.type === 'admin';
+      const always = data.type === 'planning';
       if (inApp && !isApple() && !always) return;
       const tag = notice ? data.tag : `msg:${data.from || ''}`;
       const name = data.title || 'SeNote';

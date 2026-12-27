@@ -72,7 +72,7 @@ export const readSeniaStream = async (body, onDelta) => {
 
 const saturated = () => new SeniaServiceError('saturated', SATURATED_MESSAGE);
 
-const callServer = async ({ messages, images, documents, level, onDelta, signal }) => {
+const callServer = async ({ messages, images, documents, level, mode, onDelta, signal }) => {
   if (!supabase) throw saturated();
   const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
   const token = data?.session?.access_token;
@@ -87,7 +87,7 @@ const callServer = async ({ messages, images, documents, level, onDelta, signal 
         authorization: `Bearer ${token}`,
         apikey: process.env.REACT_APP_SUPABASE_ANON_KEY,
       },
-      body: JSON.stringify({ messages, images: images || [], documents: documents || [], level: level || null }),
+      body: JSON.stringify({ messages, images: images || [], documents: documents || [], level: level || null, ...(mode ? { mode } : {}) }),
       signal,
     });
   } catch (e) {
@@ -114,8 +114,8 @@ const callServer = async ({ messages, images, documents, level, onDelta, signal 
   return { text, quota: done ? { used: done.used, limit: done.limit } : null };
 };
 
-const askOwnAi = async (byok, { messages, images, documents, level, onDelta, signal }) => {
-  const text = await byokChat({ key: byok.key, messages, images, documents, level, signal });
+const askOwnAi = async (byok, { messages, images, documents, level, mode, onDelta, signal }) => {
+  const text = await byokChat({ key: byok.key, messages, images, documents, level, mode, signal });
   onDelta?.(text);
   return { text, via: 'byok', provider: byok.provider };
 };
@@ -124,14 +124,14 @@ const askOwnAi = async (byok, { messages, images, documents, level, onDelta, sig
  * Renvoie { text, quota, via? } ; `via: 'byok'` quand la réponse vient de la clé personnelle,
  * avec `fallback: true` si c'est en secours (quota atteint, saturation, panne).
  */
-export const sendPublic = async ({ history, text, images = [], documents = [], level, onDelta, signal }) => {
+export const sendPublic = async ({ history, text, images = [], documents = [], level, mode, onDelta, signal }) => {
   const messages = toChatMessages(history, text);
-  const request = { messages, images, documents, level, onDelta, signal };
+  const request = { messages, images, documents, level, mode, onDelta, signal };
   const chosen = loadUseOwnAi() ? await loadByok() : null;
   // Choix explicite : une clé qui ne répond pas est dite telle quelle, sans rien envoyer à SeNote à la place.
   if (chosen) return { ...(await askOwnAi(chosen, request)), quota: null };
   try {
-    return await callServer({ messages, images, documents, level, onDelta, signal });
+    return await callServer(request);
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     const byok = await loadByok();

@@ -13,7 +13,7 @@ Sync optionnelle vers votre Drive personnel (gratuit, 15 Go). Les cahiers resten
    - Type : **External** (ou Internal si compte Google Workspace)
    - Nom de l'app : `SeNote`
    - Email de support : le vôtre
-   - Scopes : ajoutez `.../auth/drive.file` (accès aux fichiers créés par l'app)
+   - Scopes : ajoutez `.../auth/drive.file` (fichiers créés par l'app) et `.../auth/drive.appdata` (espace privé : sauvegarde complète, jamais visible)
    - Utilisateurs test : ajoutez **votre adresse Gmail** (obligatoire tant que l'app n'est pas publiée)
 5. **APIs & Services → Credentials → Create credentials → OAuth client ID**
    - Type : **Application Web**
@@ -36,7 +36,7 @@ Sync optionnelle vers votre Drive personnel (gratuit, 15 Go). Les cahiers resten
 
 Le flux utilise **OAuth code + PKCE** (pas de popup `gsi/transform`). L’URI de redirection doit correspondre **exactement** à celle utilisée par l’app.
 
-Le **client_secret** ne doit jamais être dans l’app : déployez le mini-serveur `oauth-proxy/` sur Render (voir [oauth-proxy/README.md](./oauth-proxy/README.md)), puis ajoutez le secret GitHub `REACT_APP_GOOGLE_TOKEN_URL` (URL du proxy + `/google/token`).
+Le **client_secret** ne doit jamais être dans l’app : il est gardé par la fonction Supabase `google-drive-auth`, qui échange le code (`?school=1` pour l’édition école). Pour le poser ou le changer : `bash scripts/poser-secret-drive.sh ecole` (il ne s’affiche pas). Vérifier : `…/functions/v1/google-drive-auth?school=1` répond `{"ok":true}`. L’adresse est dans les deux workflows GitHub.
 
 ---
 
@@ -83,7 +83,7 @@ npm start
 2. **Paramètres** (icône engrenage)
 3. Section **Google Drive** → **Connecter Google Drive**
 4. Choisissez votre compte Google → autoriser l'accès
-5. Un dossier **SeNote** apparaît dans votre Drive avec `senote-workspace.json`
+5. Un dossier **SeNote** apparaît dans votre Drive : les mêmes dossiers que « Tous les cahiers », un PDF par cahier, rien d’autre
 
 ---
 
@@ -91,7 +91,7 @@ npm start
 
 - Créez un cahier, écrivez quelques traits
 - Cliquez **Sync maintenant** dans les paramètres
-- Sur [drive.google.com](https://drive.google.com) → dossier **SeNote** → fichier `senote-workspace.json`
+- Sur [drive.google.com](https://drive.google.com) → dossier **SeNote** → vos dossiers et vos PDF (la sauvegarde complète est dans l’espace privé de l’app, invisible)
 - Ouvrez SeNote dans un autre navigateur (ou videz le localStorage) → reconnectez Drive → vos cahiers reviennent
 
 ---

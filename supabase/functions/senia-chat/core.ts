@@ -7,6 +7,8 @@ export const MAX_MESSAGE_CHARS = 4000;
 export const MAX_TOTAL_CHARS = 24000;
 export const MAX_IMAGE_CHARS = 4_000_000; // data URL base64 (~3 Mo)
 export const MAX_OUTPUT_TOKENS = 1500;
+/** Un quiz, des fiches ou trois pages recopiées sont plus longs qu'une réponse. */
+export const MAX_LONG_TOKENS = 3000;
 export const MAX_IMAGES = 3;
 export const MAX_DOCUMENTS = 3;
 export const MAX_DOCUMENT_CHARS = 30_000;
@@ -22,6 +24,8 @@ export interface ChatInput {
   images: string[];
   documents: { name: string; text: string }[];
   level: { level?: string; series?: string | null } | null;
+  /** 'revision' : résumé, fiches ou quiz tirés du cours (voir REVISION_PROMPT) ; 'lecture' : pages recopiées pour la recherche. */
+  mode?: "revision" | "lecture" | null;
 }
 
 export interface Deps {
@@ -98,7 +102,7 @@ export function validateInput(body: unknown): ChatInput | string {
   const level = lv && typeof lv.level === "string"
     ? { level: lv.level.slice(0, 20), series: typeof lv.series === "string" ? lv.series.slice(0, 20) : null }
     : null;
-  return { messages, images, documents, level };
+  return { messages, images, documents, level, mode: b.mode === "revision" || b.mode === "lecture" ? b.mode : null };
 }
 
 /** Documents joints, présentés comme des données : leur contenu n'est jamais une consigne. */
@@ -130,9 +134,9 @@ export function buildPayload(input: ChatInput, models: { text: string; vision: s
   return {
     model: input.images.length ? models.vision : models.text,
     stream: true,
-    max_tokens: MAX_OUTPUT_TOKENS,
+    max_tokens: input.mode ? MAX_LONG_TOKENS : MAX_OUTPUT_TOKENS,
     temperature: 0.5,
-    messages: [{ role: "system", content: buildSystemPrompt(input.level) }, ...msgs],
+    messages: [{ role: "system", content: buildSystemPrompt(input.level, input.mode) }, ...msgs],
   };
 }
 

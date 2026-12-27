@@ -2,6 +2,8 @@
 //   GET ?config=1        → identifiant client public (503 tant que les secrets manquent)
 //   GET ?code&state      → retour de Google, renvoyé vers l'application (adresses autorisées seulement)
 //   POST {action}        → échange ou renouvellement du jeton, session SeNote obligatoire
+//   POST ?school=1       → même échange pour l'édition école, qui n'a pas de compte SeNote : son propre
+//                          client Google, et seulement un code ou un jeton que Google a déjà donné
 import { CORS, json, openSession, type User } from "../_shared/http.ts";
 
 export interface DriveDeps {
@@ -9,6 +11,7 @@ export interface DriveDeps {
   clientSecret: string;
   redirectUri: string; // l'adresse de cette fonction
   returnUrls: string[];
+  school?: { clientId: string; clientSecret: string; redirectUris: string[] };
   getUser: (token: string) => Promise<User | null>;
   fetch: typeof fetch;
 }
@@ -30,10 +33,45 @@ const returnUrlOf = (state: string): string => {
   }
 };
 
+const google = async (deps: DriveDeps, params: URLSearchParams) => {
+  const res = await deps.fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: params,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return json(400, { error: String(data.error ?? "google_error") });
+  return json(200, { access_token: data.access_token, refresh_token: data.refresh_token, expires_in: data.expires_in, scope: data.scope });
+};
+
+const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 2048;
+
+/** Édition école : messages au format que les tablettes envoient déjà. */
+async function handleSchool(req: Request, deps: DriveDeps): Promise<Response> {
+  const school = deps.school;
+  const ready = Boolean(school?.clientId && school?.clientSecret);
+  if (req.method === "GET") return json(ready ? 200 : 503, { ok: ready });
+  if (!school || !ready) return json(503, { error: "not_configured" });
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") return json(400, { error: "invalid_action" });
+  const params = new URLSearchParams({ client_id: school.clientId, client_secret: school.clientSecret });
+  if (body.grant_type === "refresh_token" && short(body.refresh_token)) {
+    params.set("grant_type", "refresh_token");
+    params.set("refresh_token", body.refresh_token);
+  } else if (short(body.code) && short(body.code_verifier) && school.redirectUris.includes(body.redirect_uri)) {
+    params.set("grant_type", "authorization_code");
+    params.set("code", body.code);
+    params.set("code_verifier", body.code_verifier);
+    params.set("redirect_uri", body.redirect_uri);
+  } else return json(400, { error: "invalid_action" });
+  return google(deps, params);
+}
+
 const CORS_GET = { ...CORS, "access-control-allow-methods": "GET, POST, OPTIONS" };
 
 export async function handleDriveAuth(req: Request, deps: DriveDeps): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_GET });
+  if (new URL(req.url).searchParams.get("school")) return handleSchool(req, deps);
   const configured = Boolean(deps.clientId && deps.clientSecret);
 
   if (req.method === "GET") {
@@ -69,17 +107,5 @@ export async function handleDriveAuth(req: Request, deps: DriveDeps): Promise<Re
     params.set("refresh_token", body.refreshToken);
   } else return json(400, { error: "invalid_action" });
 
-  const res = await deps.fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: params,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) return json(400, { error: String(data.error ?? "google_error") });
-  return json(200, {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
-    expires_in: data.expires_in,
-    scope: data.scope,
-  });
+  return google(deps, params);
 }

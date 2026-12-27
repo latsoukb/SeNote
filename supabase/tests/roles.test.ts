@@ -36,7 +36,8 @@ test("inscription : chaque rôle, un seul premier choix", async () => {
     await as(u);
     assert.equal((await one("select my_account()")).role, null);
     const a = await one(`select choose_role('${role}')`);
-    assert.deepEqual([a.role, a.teacher, a.class, a.user_id], [role, teacher, null, u]);
+    // Un vieux client qui envoie encore « enseignant » : rôle « autre », et une demande d'accès.
+    assert.deepEqual([a.role, a.teacher, a.class, a.user_id], [role === "teacher" ? "other" : role, teacher, null, u]);
     await fails(`select choose_role('other')`, /role_already_chosen/);
   }
   await as(PROF2);
@@ -44,20 +45,38 @@ test("inscription : chaque rôle, un seul premier choix", async () => {
   await fails(`select choose_role(null)`, /invalid_role/);
 });
 
-test("changement de rôle : confirmé par le rôle actuel ; devenir enseignant reste à valider", async () => {
+test("l'accès enseignant se demande à part et ne dépend pas du rôle SeNote", async () => {
   const { as, one, fails, approve } = await setup();
   await as(ELEVE);
   await one(`select choose_role('student')`);
   await fails(`select change_role('other', 'teacher')`, /role_changed_elsewhere/);
   await fails(`select change_role('student', 'student')`, /role_changed_elsewhere/);
-  assert.equal((await one(`select change_role('student', 'teacher')`)).teacher, "pending");
+  const asked = await one(`select ask_teacher()`);
+  assert.deepEqual([asked.teacher, asked.role], ["pending", "student"]);
+  assert.equal((await one(`select change_role('student', 'teacher')`)).teacher, "pending"); // vieux client
+  await fails(`select * from teacher_asks`, /permission denied/);
+  await fails(`select teacher_classes()`, /not_a_teacher/);
   await approve(ELEVE);
   await as(ELEVE);
   assert.equal((await one("select my_account()")).teacher, "approved");
-  // La validation reste acquise si le compte change de rôle puis revient, mais ne sert qu'en rôle enseignant.
-  await one(`select change_role('teacher', 'other')`);
-  await fails(`select teacher_classes()`, /not_a_teacher/);
-  assert.equal((await one(`select change_role('other', 'teacher')`)).teacher, "approved");
+  // Changer de rôle dans SeNote ne ferme pas JokkoNote.
+  assert.equal((await one(`select change_role('student', 'other')`)).teacher, "approved");
+  assert.deepEqual(await one(`select teacher_classes()`), []);
+});
+
+test("comptes d'avant 2.26 : le rôle « enseignant » devient une demande, la validation est gardée", async () => {
+  const { db, as, admin, one } = await setup();
+  await admin();
+  await db.exec(`alter table account_roles drop constraint account_roles_role_check;
+    insert into account_roles (user_id, role) values ('${PROF}', 'teacher'), ('${PROF2}', 'teacher'), ('${ELEVE}', 'student');
+    insert into teacher_approvals (user_id) values ('${PROF}')`);
+  await db.exec(sql("roles.sql"));
+  await db.exec(sql("roles.sql"));
+  for (const [u, role, teacher] of [[PROF, "other", "approved"], [PROF2, "other", "pending"], [ELEVE, "student", "none"]]) {
+    await as(u);
+    const a = await one("select my_account()");
+    assert.deepEqual([a.role, a.teacher], [role, teacher]);
+  }
 });
 
 test("un élève ou un enseignant non validé n'obtient aucun droit d'enseignant", async () => {

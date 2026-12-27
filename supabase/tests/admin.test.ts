@@ -107,7 +107,7 @@ test("demande : une notification à l'administrateur, validation ou refus, nouve
   const { as, root, one } = await setup();
   const notices = async () => {
     await root();
-    return one(`select count(*)::int from push_outbox where url = 'view=admin'`);
+    return one(`select count(*)::int from push_outbox where url = 'page=admin'`);
   };
   await as(PROF);
   await one(`select choose_role('teacher')`);
@@ -122,8 +122,7 @@ test("demande : une notification à l'administrateur, validation ou refus, nouve
   await as(PROF);
   assert.equal((await one("select my_account()")).teacher, "rejected");
   // Nouvelle demande : elle réapparaît, mais pas de seconde notification dans l'heure.
-  await one(`select change_role('teacher', 'other')`);
-  await one(`select change_role('other', 'teacher')`);
+  await one(`select ask_teacher()`);
   assert.equal((await one("select my_account()")).teacher, "pending");
   assert.equal(await notices(), 1);
   await as(LAT);
@@ -227,11 +226,14 @@ test("aide à la correction : serveur seulement, pour l'enseignant du devoir, av
     await fails(q(PROF), /permission denied/);
   }
   await root();
-  assert.deepEqual(await one(q(PROF)), { title: "Thalès", instructions: "ex 1", max: 20 });
+  await db.exec(`do $$ begin if to_regclass('public.profiles') is null then create table public.profiles (id uuid primary key, plan text, premium_until timestamptz); end if; end $$;`);
+  await db.exec(sql("senia.sql"));
+  assert.deepEqual(await one(q(PROF)), { title: "Thalès", instructions: "ex 1", max: 20, used: 1, limit: 20 });
   for (const u of [AWA, LAT, PIRATE]) await fails(q(u), /not_allowed/);
   await fails(`select devoir_assist_context('${PROF}', '${d}', '${MODOU}')`, /copy_not_found/);
-  await db.exec(`update assist_usage set count = 80`);
-  await fails(q(PROF), /assist_quota/);
+  assert.equal(await one(`select used from consume_senia_message('${PROF}')`), 2, "même compteur que SeNia");
+  await db.exec(`update senia_usage set count = 20`);
+  await fails(q(PROF), /assist_quota 20/);
   await one(`select devoir_assist_refund('${PROF}')`);
   assert.ok(await one(q(PROF)));
 });
