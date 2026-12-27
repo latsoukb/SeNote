@@ -1,0 +1,262 @@
+// Devoirs : les vrais fichiers SQL dans un Postgres embarqué, avec les politiques de stockage appliquées.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+const [PROF, AWA, MODOU, PROF2, INTRUS] = [id(1), id(2), id(3), id(4), id(5)];
+const sql = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8").replace(/create extension[^;]*;/g, "");
+const file = (n: number) => `${id(n)}.pdf`;
+
+async function setup() {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+    create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    grant usage on schema auth, public to anon, authenticated, service_role;
+    grant execute on function auth.uid() to anon, authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (bucket_id text, name text, unique (bucket_id, name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated;
+    grant select, insert, update, delete on storage.objects to authenticated;
+    create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n, '/') $$;
+    create schema net;
+    create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$;
+    create schema cron;
+    create table cron.job (jobname text primary key, schedule text, command text);
+    create function cron.schedule(n text, s text, c text) returns bigint language sql as
+      $$ insert into cron.job values (n, s, c) on conflict (jobname) do update set schedule = s, command = c returning 1::bigint $$;`);
+  for (const f of ["friends.sql", "collab.sql", "push.sql", "notify.sql", "roles.sql", "devoirs.sql", "devoirs.sql"]) await db.exec(sql(f));
+  for (const [u, name] of [[PROF, "Mme Sow"], [AWA, "Awa"], [MODOU, "Modou"], [PROF2, "M. Ba"], [INTRUS, "Intrus"]]) {
+    await db.exec(`insert into auth.users values ('${u}', '${u.slice(-1)}@test.sn', '{"full_name":"${name}"}')`);
+  }
+  const as = (u: string) => db.exec(`reset role; set test.uid = '${u}'; set role authenticated`);
+  const root = () => db.exec("reset role; set test.uid = ''");
+  const one = async (q: string, p: unknown[] = []) => Object.values((await db.query<Record<string, any>>(q, p)).rows[0] ?? {})[0] as any;
+  const fails = (q: string, re: RegExp) => assert.rejects(db.query(q), re, q);
+  const put = (name: string) => db.query(`insert into storage.objects values ('devoirs', '${name}')`);
+  const sees = async (name: string) => (await db.query(`select 1 from storage.objects where bucket_id = 'devoirs' and name = '${name}'`)).rows.length === 1;
+  const removes = async (name: string) => (await db.query(`delete from storage.objects where name = '${name}' returning 1`)).rows.length === 1;
+
+  const teacher = async (u: string, sync: string) => {
+    await as(u);
+    await one(`select choose_role('teacher')`);
+    await root();
+    await db.query(`select approve_teacher('${u.slice(-1)}@test.sn')`);
+    await as(u);
+    return one(`select teacher_save_class('${sync}', 'Classe ${sync}', '3e', null)`);
+  };
+  const a = await teacher(PROF, "CLS-A");
+  const b = await teacher(PROF2, "CLS-B");
+  for (const [u, code] of [[AWA, a.join_code], [MODOU, a.join_code], [INTRUS, b.join_code]]) {
+    await as(u);
+    await one(`select choose_role('student')`);
+    await one(`select join_class('${code}')`);
+  }
+  await as(PROF);
+  const classA = (await one("select teacher_classes()"))[0].id;
+
+  const assign = async (over: { due?: string; path?: string } = {}) => {
+    await as(PROF);
+    const path = over.path ?? `sujets/${PROF}/${file(1)}`;
+    if (!(await sees(path))) await put(path);
+    return one(`select devoir_create('${classA}', 'Thalès', 'Exercices 1 à 3', now() + interval '${over.due ?? "3 days"}', '${path}', 'sujet.pdf')`) as Promise<string>;
+  };
+  const copyPath = (d: string, u: string, n = 2) => `copies/${d}/${u}/${file(n)}`;
+  const submit = async (d: string, u: string, n = 2) => {
+    await as(u);
+    await put(copyPath(d, u, n));
+    return one(`select devoir_submit('${d}', '${copyPath(d, u, n)}')`);
+  };
+  const pastDue = async (d: string) => { await root(); await db.exec(`update devoirs set due_at = now() - interval '1 minute' where id = '${d}';
+    update devoir_copies set submitted_at = now() - interval '1 hour' where devoir_id = '${d}'`); };
+  return { db, as, root, one, fails, put, sees, removes, classA, assign, submit, copyPath, pastDue };
+}
+
+test("seul un enseignant validé crée un devoir, dans SA classe", async () => {
+  const { as, one, fails, put, classA, assign } = await setup();
+  await as(AWA);
+  await fails(`select devoir_create('${classA}', 'x', '', now() + interval '1 day')`, /not_a_teacher/);
+  await assert.rejects(put(`sujets/${AWA}/${file(9)}`), /row-level security/);
+  await as(PROF2);
+  await fails(`select devoir_create('${classA}', 'x', '', now() + interval '1 day')`, /class_not_found/);
+  await as(PROF);
+  await fails(`select devoir_create('${classA}', ' ', '', now() + interval '1 day')`, /title_missing/);
+  await fails(`select devoir_create('${classA}', 'x', '', now() - interval '1 minute')`, /due_in_past/);
+  await fails(`select devoir_create('${classA}', 'x', '', now() + interval '1 day', 'sujets/${PROF2}/${file(1)}')`, /bad_path/);
+  const d = await assign();
+  const list = await one("select devoirs_list()");
+  assert.deepEqual([list.teaching.length, list.teaching[0].members, list.teaching[0].submitted, list.teaching[0].id], [1, 2, 0, d]);
+  assert.equal(list.learning.length, 0);
+});
+
+test("les tables sont fermées à l'application", async () => {
+  const { as, fails } = await setup();
+  for (const u of [AWA, PROF]) {
+    await as(u);
+    for (const q of [`select * from devoirs`, `select * from devoir_copies`, `update devoir_copies set mark = 20`,
+      `delete from devoirs`, `select _devoir_tick()`, `select _devoir_notify('${AWA}', 'a', 'b', 'c')`]) {
+      await fails(q, /permission denied/);
+    }
+  }
+});
+
+test("la classe voit le devoir et le sujet ; les autres ne voient rien", async () => {
+  const { as, one, sees, assign } = await setup();
+  const d = await assign();
+  const sujet = `sujets/${PROF}/${file(1)}`;
+  for (const u of [AWA, MODOU]) {
+    await as(u);
+    const list = await one("select devoirs_list()");
+    assert.deepEqual([list.learning[0].id, list.learning[0].copy, list.teaching.length], [d, null, 0]);
+    assert.ok(await sees(sujet));
+  }
+  for (const u of [INTRUS, PROF2]) {
+    await as(u);
+    const list = await one("select devoirs_list()");
+    assert.equal(list.learning.length + list.teaching.length, 0);
+    assert.equal(await sees(sujet), false);
+  }
+});
+
+test("remise : horodatée par le serveur, une copie par élève, privée", async () => {
+  const { as, one, fails, put, sees, removes, assign, submit, copyPath } = await setup();
+  const d = await assign();
+  assert.equal((await submit(d, AWA)).late, false);
+  assert.ok(await sees(copyPath(d, AWA)));
+  assert.equal(await removes(copyPath(d, AWA)), false, "un élève n'efface pas sa copie");
+
+  await as(MODOU);
+  assert.equal(await sees(copyPath(d, AWA)), false, "un élève ne voit pas la copie d'un autre");
+  await assert.rejects(put(copyPath(d, AWA, 7)), /row-level security/);
+  await fails(`select devoir_submit('${d}', '${copyPath(d, AWA)}')`, /bad_path/);
+  await fails(`select devoir_copies_of('${d}')`, /not_allowed/);
+  await fails(`select devoir_grade('${d}', '${MODOU}', 'x', 20, '')`, /not_allowed/);
+  await fails(`select devoir_return('${d}')`, /not_allowed/);
+  await fails(`select devoir_delete('${d}')`, /not_allowed/);
+  await fails(`select devoir_files('${d}')`, /not_allowed/);
+  await fails(`select devoir_update('${d}', 'x', '', now() + interval '9 days')`, /not_allowed/);
+
+  for (const u of [INTRUS, PROF2]) {
+    await as(u);
+    assert.equal(await sees(copyPath(d, AWA)), false);
+    await assert.rejects(put(copyPath(d, u, 7)), /row-level security/);
+    await fails(`select devoir_copies_of('${d}')`, /not_allowed/);
+  }
+  // Remplacer avant la date limite : la dernière remise compte.
+  await submit(d, AWA, 3);
+  await as(PROF);
+  const copies = await one(`select devoir_copies_of('${d}')`);
+  assert.deepEqual(copies.map((c: any) => [c.name, c.file_path]), [["Awa", copyPath(d, AWA, 3)], ["Modou", null]]);
+});
+
+test("retard : la remise passe mais est signalée ; une copie déjà remise ne se remplace plus", async () => {
+  const { as, one, fails, put, assign, submit, copyPath, pastDue } = await setup();
+  const d = await assign();
+  await submit(d, AWA);
+  await pastDue(d);
+  assert.equal((await submit(d, MODOU)).late, true);
+  await as(AWA);
+  await put(copyPath(d, AWA, 8));
+  await fails(`select devoir_submit('${d}', '${copyPath(d, AWA, 8)}')`, /too_late_to_replace/);
+  await as(PROF);
+  const list = await one("select devoirs_list()");
+  assert.deepEqual([list.teaching[0].submitted, list.teaching[0].late], [2, 1]);
+  // Une date repoussée retire la mention de retard.
+  await one(`select devoir_update('${d}', 'Thalès', '', now() + interval '2 days')`);
+  assert.equal((await one("select devoirs_list()")).teaching[0].late, 0);
+});
+
+test("correction : rien n'est visible avant le renvoi, puis chacun reçoit la sienne", async () => {
+  const { db, as, one, fails, put, sees, assign, submit, copyPath } = await setup();
+  const d = await assign();
+  await submit(d, AWA);
+  await submit(d, MODOU);
+  const corrige = (u: string) => `corriges/${d}/${u}/${file(4)}`;
+  await as(AWA);
+  await assert.rejects(put(corrige(AWA)), /row-level security/);
+
+  await as(PROF);
+  assert.ok(await sees(copyPath(d, AWA)));
+  await put(corrige(AWA));
+  await fails(`select devoir_grade('${d}', '${AWA}', 'autre', 15, '')`, /copy_changed/);
+  await fails(`select devoir_grade('${d}', '${AWA}', '${copyPath(d, AWA)}', 21, '')`, /bad_mark/);
+  await fails(`select devoir_grade('${d}', '${AWA}', '${copyPath(d, AWA)}', 15, '', '${corrige(MODOU)}')`, /bad_path/);
+  await one(`select devoir_grade('${d}', '${AWA}', '${copyPath(d, AWA)}', 15.5, 'Bien', '${corrige(AWA)}')`);
+
+  await as(AWA);
+  let mine = (await one("select devoirs_list()")).learning[0].copy;
+  assert.deepEqual([mine.mark, mine.comment, mine.corrected_path, mine.locked], [null, null, null, true]);
+  assert.equal(await sees(corrige(AWA)), false, "pas avant le renvoi");
+  await put(copyPath(d, AWA, 8));
+  await fails(`select devoir_submit('${d}', '${copyPath(d, AWA, 8)}')`, /copy_locked/);
+
+  await as(PROF);
+  assert.equal(await one(`select devoir_return('${d}')`), 1, "seule la copie notée part");
+  assert.equal(await one(`select devoir_return('${d}')`), 0);
+  await as(AWA);
+  mine = (await one("select devoirs_list()")).learning[0].copy;
+  assert.deepEqual([mine.mark, mine.comment, mine.corrected_path], [15.5, "Bien", corrige(AWA)]);
+  assert.ok(await sees(corrige(AWA)));
+  await as(MODOU);
+  mine = (await one("select devoirs_list()")).learning[0].copy;
+  assert.equal(mine.returned_at, null);
+  assert.equal(await sees(corrige(AWA)), false);
+  void db;
+});
+
+test("un enseignant dont la validation est retirée perd tout accès", async () => {
+  const { db, as, root, one, fails, sees, assign, submit, copyPath } = await setup();
+  const d = await assign();
+  await submit(d, AWA);
+  await root();
+  await db.query(`select revoke_teacher('1@test.sn')`);
+  await as(PROF);
+  assert.equal(await sees(copyPath(d, AWA)), false);
+  await fails(`select devoir_copies_of('${d}')`, /not_allowed/);
+  assert.equal((await one("select devoirs_list()")).teaching.length, 0);
+});
+
+test("notifications : classe à la création, enseignant à la remise, élève au renvoi, rappel la veille", async () => {
+  const { db, as, root, one, assign, submit, copyPath } = await setup();
+  for (const u of [PROF, AWA, MODOU]) {
+    await as(u);
+    await one(`select save_push_subscription('https://fcm.googleapis.com/fcm/send/${u.slice(-1)}', '${"B".repeat(87)}', '${"a".repeat(22)}')`);
+  }
+  const outbox = async () => {
+    await root();
+    const rows = (await db.query<any>(`select user_id, title, url from push_outbox order by title, user_id`)).rows;
+    await db.exec("delete from push_outbox");
+    return rows.map((r) => [r.user_id, r.title, r.url]);
+  };
+  const d = await assign({ due: "20 hours" });
+  assert.deepEqual(await outbox(), [[AWA, "Nouveau devoir · Classe CLS-A", "view=devoirs"], [MODOU, "Nouveau devoir · Classe CLS-A", "view=devoirs"]]);
+  await submit(d, AWA);
+  assert.deepEqual(await outbox(), [[PROF, "Copie remise", "view=devoirs"]]);
+  await root();
+  await db.exec(`update devoirs set created_at = now() - interval '2 hours'`);
+  await db.exec("select _devoir_tick(); select _devoir_tick()");
+  assert.deepEqual(await outbox(), [[MODOU, "Devoir à rendre bientôt", "view=devoirs"]], "une fois, à qui n'a rien remis");
+  await as(PROF);
+  await one(`select devoir_grade('${d}', '${AWA}', '${copyPath(d, AWA)}', 12, '')`);
+  await one(`select devoir_return('${d}', '${AWA}')`);
+  assert.deepEqual(await outbox(), [[AWA, "Copie corrigée", "view=devoirs"]]);
+});
+
+test("suppression : les fichiers s'effacent, puis le devoir et les copies", async () => {
+  const { as, root, one, removes, assign, submit, copyPath, db } = await setup();
+  const d = await assign();
+  await submit(d, AWA);
+  await as(PROF);
+  const files: string[] = await one(`select devoir_files('${d}')`);
+  assert.deepEqual(files.sort(), [copyPath(d, AWA), `sujets/${PROF}/${file(1)}`].sort());
+  for (const f of files) assert.ok(await removes(f), f);
+  await one(`select devoir_delete('${d}')`);
+  await root();
+  assert.equal((await db.query("select 1 from devoir_copies")).rows.length, 0);
+});

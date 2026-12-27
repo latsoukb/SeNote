@@ -7,7 +7,7 @@ import { FADE, PRESS_SCALE, SPRING_MOMENTUM, SPRING_PRESS, project } from '@/lib
 import { COLS, ROWS, dotsPath, renderLcd } from '@/lib/calc/lcd';
 import { initialState, press, prefsOf, wake } from '@/lib/calc/machine';
 import { SHELLS, clampPosition, loadPrefs, savePrefs } from '@/lib/calc/prefs';
-import { dockSide, fitSize, roomForDock } from '@/lib/calc/layout';
+import { dockSide, fitSize, roomForDock, widthFromCorner } from '@/lib/calc/layout';
 import { BODY, FACE } from './faceplate';
 import './calculator.css';
 import { capture } from '../../lib/pointer';
@@ -190,10 +190,47 @@ const ColorMenu = ({ side, top, shell, onShell }) => {
   );
 };
 
+/** Coin bas droit à tirer, comme celui des documents flottants : la coque grandit sans changer de forme. */
+const ResizeCorner = ({ onStart, onMove, onEnd }) => {
+  const from = useRef(null);
+  const finish = (e) => {
+    if (from.current?.id !== e.pointerId) return;
+    from.current = null;
+    onEnd();
+  };
+  return (
+    <div
+      role="separator"
+      aria-label="Redimensionner la calculatrice par le coin"
+      data-calc-resize
+      className="cc-resize"
+      onPointerDown={(e) => {
+        // Ni déplacement de la coque, ni trait sur la page dessous.
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button > 0) return;
+        capture(e.currentTarget, e.pointerId);
+        from.current = { id: e.pointerId, x: e.clientX, y: e.clientY, start: onStart() };
+      }}
+      onPointerMove={(e) => {
+        const g = from.current;
+        if (g?.id === e.pointerId) onMove(g.start, e.clientX - g.x, e.clientY - g.y);
+      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onLostPointerCapture={finish}
+    >
+      <span aria-hidden="true" />
+    </div>
+  );
+};
+
 const Calculator = ({ open, onOpenChange }) => {
   const [saved] = useState(loadPrefs);
   const [state, setState] = useState(() => initialState(saved));
-  const [size, setSize] = useState(() => fitSize(screen()));
+  const [size, setSize] = useState(() => fitSize(screen(), saved.width));
+  /** Largeur choisie en tirant le coin ; un écran étroit l'affiche plus petite sans l'oublier. */
+  const wanted = useRef(saved.width);
   const [held, setHeld] = useState(false);
   const [dock, setDock] = useState({ side: 'left', top: 40 });
   /** Le côté du bouton de couleur, gardé tant qu'il a sa place. */
@@ -211,7 +248,7 @@ const Calculator = ({ open, onOpenChange }) => {
   const prefs = prefsOf(state);
   const prefsKey = JSON.stringify(prefs);
   const remember = useCallback(() => {
-    savePrefs({ ...JSON.parse(prefsKey), x: spot.current?.x ?? null, y: spot.current?.y ?? null });
+    savePrefs({ ...JSON.parse(prefsKey), x: spot.current?.x ?? null, y: spot.current?.y ?? null, width: wanted.current });
   }, [prefsKey]);
   useEffect(remember, [remember]);
 
@@ -235,7 +272,7 @@ const Calculator = ({ open, onOpenChange }) => {
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = () => {
-      const next = fitSize(screen());
+      const next = fitSize(screen(), wanted.current);
       setSize((old) => (old.width === next.width && old.height === next.height ? old : next));
       const at = settle(spot.current ?? { x: window.innerWidth - next.width - 24, y: 64 }, next);
       x.stop();
@@ -294,6 +331,24 @@ const Calculator = ({ open, onOpenChange }) => {
     slide(y, target.y, info.velocity.y, top, bottom);
   };
 
+  const resizeStart = () => {
+    x.stop();
+    y.stop();
+    return size.width;
+  };
+  const resizeMove = (start, dx, dy) => {
+    const at = { x: x.get(), y: y.get() };
+    const next = fitSize(screen(), widthFromCorner(start, dx, dy, at, screen()));
+    wanted.current = next.width;
+    setSize(next);
+  };
+  const resizeEnd = () => {
+    const at = { x: x.get(), y: y.get() };
+    spot.current = at;
+    remember();
+    park(at, size);
+  };
+
   // Le portail remonte ses évènements React jusqu'au cahier : on arrête l'appui ici, sinon il écrirait dessous.
   // Les mouvements, eux, doivent passer : le glissement les suit depuis la fenêtre.
   const stop = (e) => e.stopPropagation();
@@ -342,6 +397,7 @@ const Calculator = ({ open, onOpenChange }) => {
         <span className="cc-solar" aria-hidden="true" />
         <Lcd state={state} />
         <Keypad onPress={onPress} />
+        <ResizeCorner onStart={resizeStart} onMove={resizeMove} onEnd={resizeEnd} />
         <button type="button" aria-label="Fermer la calculatrice" className="cc-close" onClick={() => onOpenChange(false)}>
           <X size={15} strokeWidth={2.6} aria-hidden="true" />
         </button>

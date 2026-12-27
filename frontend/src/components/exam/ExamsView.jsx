@@ -13,12 +13,11 @@ import { useEntitlement } from '../../context/EntitlementContext';
 import { useSenia } from '../../context/SeniaContext';
 import { coverForColor, useCatalogue } from '../../lib/bibliotheque/catalogue';
 import { rankForClass, rankOf } from '../../lib/bibliotheque/rangement';
-import { getNotebookSections } from '../../lib/notebookSections';
+import { newPdfPage } from '../../mock/mock';
 import { loadAnswerKey, loadExam, originOf, subjectBackgrounds } from '../../lib/exam/prepare';
 import { enterFullscreen } from '../../lib/exam/fullscreen';
 import { examStore } from '../../lib/exam/correction';
 import { formatDuration, removeResult, saveSession, useExamHistory } from '../../lib/exam/store';
-import { useOpenNotebooks } from '../../context/OpenNotebooksContext';
 import ExamResult, { scoreText } from './ExamResult';
 import { userMessage } from '../../lib/userMessage';
 
@@ -27,8 +26,7 @@ const DEFAULT_DURATION = 60;
 /** Fiche avant l'épreuve : ce qui sera montré, la durée, les règles. */
 const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
   const navigate = useNavigate();
-  const { importPdfNotebook, updateNotebookMeta, addPage, canCreateNotebook } = useNotes();
-  const { updateNotebookSession } = useOpenNotebooks();
+  const { addNotebook, updateNotebookMeta, canCreateNotebook } = useNotes();
   const { openPremium } = useEntitlement();
   const [exam, setExam] = useState(null);
   const [error, setError] = useState(null);
@@ -63,10 +61,10 @@ const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
     try {
       const refs = await subjectBackgrounds(doc, exam);
       const day = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-      const nb = importPdfNotebook(`Examen : ${doc.titre} (${day})`, refs, coverForColor(matiere?.couleur));
+      // La copie est un cahier vierge ; le sujet flotte à côté, hors des pages.
+      const nb = addNotebook(`Examen : ${doc.titre} (${day})`, coverForColor(matiere?.couleur), 'seyes');
       if (!nb) throw new Error('Impossible de créer la copie.');
-      updateNotebookMeta(nb.id, { origine: originOf(doc) });
-      addPage(nb.id, getNotebookSections(nb)[0].id, 'seyes'); // page de réponse
+      updateNotebookMeta(nb.id, { origine: originOf(doc), sujet: { titre: 'Sujet', pages: refs.map((bg) => newPdfPage(bg)) } });
       const id = `ex-${Date.now().toString(36)}`;
       const correction = exam.correction || (await loadAnswerKey(answerKey));
       await examStore.set(`sujet:${id}`, { subject: exam.subject, correction });
@@ -77,13 +75,10 @@ const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
         titre: doc.titre,
         notebookId: nb.id,
         outOf: exam.outOf,
-        subjectPages: exam.subjectPages,
         durationMin: minutes,
         startedAt: now,
         endsAt: now + minutes * 60000,
       });
-      // La copie s'ouvre sur la page de réponse ; le sujet flotte à côté.
-      updateNotebookSession(nb.id, { currentPageIdx: exam.subjectPages });
       navigate(`/notebook/${nb.id}`);
     } catch (e) {
       toast.error('L’examen n’a pas pu commencer', { description: userMessage(e) });
@@ -136,7 +131,8 @@ const SetupSheet = ({ doc, matiere, answerKey, onClose }) => {
             <IconButton icon={Plus} label="5 minutes de plus" onClick={() => change(5)} />
           </div>
           <ul className="list-disc space-y-1 pl-5 type-footnote text-ui-label-2">
-            <li>Plein écran, sans SeNia, sans autre document, sans insertion d’image.</li>
+            <li>Plein écran : ta copie est un cahier vierge, le sujet reste à côté en lecture seule.</li>
+            <li>Sans SeNia, sans autre document, sans insertion d’image.</li>
             <li>Le temps continue même si tu fermes l’application.</li>
             <li>À la fin, tu choisis d’envoyer ou non ta copie à SeNia pour la corriger.</li>
           </ul>

@@ -6,6 +6,9 @@ import { useStudentClass } from '../context/StudentClassContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import DeadlineDoneButton from './DeadlineDoneButton';
 import EmptyState from './ui/empty-state';
+import CountdownBadge from './devoirs/CountdownBadge';
+import { useDevoirs, useNow } from '../lib/devoirs/store';
+import { formatDate, pending, studentState } from '../lib/devoirs/status';
 import Icon from './ui/icon';
 import { DEADLINE_STYLES, formatDeadline, formatDeadlineStatus } from '../lib/deadline';
 
@@ -24,8 +27,11 @@ const URGENCY_ACCENT = {
 const DeadlineView = () => {
   const { markCommunicationSeen } = useStudentClass();
   const { items } = useDeadlineItems();
+  const { data } = useDevoirs();
+  const now = useNow();
+  const devoirs = pending(data?.learning, now);
 
-  if (items.length === 0) {
+  if (items.length === 0 && devoirs.length === 0) {
     return (
       <EmptyState icon={CalendarClock} title="Aucune échéance en cours">
         Quand tu marques un travail comme fait, il disparaît de cette liste.
@@ -35,6 +41,13 @@ const DeadlineView = () => {
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {devoirs.map((d) => (
+        <Link key={d.id} to={`/?view=devoirs&devoir=${d.id}`} className="rounded-2xl bg-ui-surface p-4 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))] outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-brand-500">
+          <CountdownBadge state={studentState(d, now)} />
+          <span className="mt-2 block type-headline text-ui-label">{d.title}</span>
+          <span className="block type-footnote text-ui-label-2">{d.class_name} · pour le {formatDate(d.due_at)}</span>
+        </Link>
+      ))}
       {items.map(({ comm, urgency, done }) => {
         const style = DEADLINE_STYLES[urgency];
         const accent = URGENCY_ACCENT[urgency] || URGENCY_ACCENT.green;

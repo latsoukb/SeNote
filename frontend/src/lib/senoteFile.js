@@ -88,7 +88,8 @@ const blobBytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
  * @param readers   { readImage(id) → Blob|null, readSource(id) → Blob|null }
  * @returns {{ bytes: Uint8Array, missing: number }}  `missing` : médias absents de cet appareil
  */
-export const buildSenoteFile = async (notebook, readers, { app = '', folderPath = [] } = {}) => {
+/** Le sujet d'un examen ou d'un devoir n'est pas dans le cahier : il ne part pas avec lui. */
+export const buildSenoteFile = async ({ sujet: _sujet, ...notebook }, readers, { app = '', folderPath = [] } = {}) => {
   const { images, sources } = collectMedia(notebook);
   const files = {};
   const media = [];

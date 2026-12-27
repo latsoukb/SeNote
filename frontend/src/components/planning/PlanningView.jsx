@@ -23,6 +23,9 @@ import { notificationPermission, syncReminders } from '../../lib/planning/notifi
 import { currentMissed, markPlanningSeen } from '../../lib/planning/missed';
 import { enablePush, PUSH_CHANGE, pushState, undecided } from '../../lib/push/push';
 import EventSheet from './EventSheet';
+import { useNavigate } from 'react-router-dom';
+import { useDevoirs } from '../../lib/devoirs/store';
+import { planningEvents } from '../../lib/devoirs/status';
 import { toast } from 'sonner';
 
 const HOUR_PX = 52;
@@ -88,6 +91,10 @@ const ReminderNotice = ({ events }) => {
 /** Emploi du temps façon agenda : semaine (ou jour sur petit écran), grille horaire. */
 const PlanningView = () => {
   const events = usePlanning();
+  // Les dates limites des devoirs apparaissent dans l'agenda sans y être enregistrées : le serveur en est la source.
+  const { data: devoirs } = useDevoirs();
+  const deadlines = planningEvents(devoirs?.learning);
+  const navigate = useNavigate();
   const wide = useMediaQuery('(min-width: 700px)');
   const [mode, setMode] = useState(null); // null : selon la largeur
   const view = mode || (wide ? 'week' : 'day');
@@ -96,7 +103,7 @@ const PlanningView = () => {
   const [editing, setEditing] = useState(null);
 
   const monday = weekStart(day);
-  const week = weekDays(events, monday);
+  const week = weekDays([...events, ...deadlines], monday);
   const shown = view === 'week' ? week : week.filter((d) => d.iso === toISODate(day));
   const [nowMin, setNowMin] = useState(() => minuteOfDay(new Date()));
   useEffect(() => {
@@ -275,7 +282,7 @@ const PlanningView = () => {
                   <button
                     key={e.id}
                     type="button"
-                    onClick={() => setEditing(events.find((x) => x.id === e.id))}
+                    onClick={() => (e.devoirId ? navigate(`/?view=devoirs&devoir=${e.devoirId}`) : setEditing(events.find((x) => x.id === e.id)))}
                     aria-label={`${e.title}, ${e.start} à ${e.end}`}
                     className="absolute overflow-hidden rounded-lg border-l-[3px] px-1.5 py-0.5 text-left outline-none transition-transform duration-100 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-brand-500 motion-reduce:transition-none"
                     style={{

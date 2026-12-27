@@ -30,6 +30,7 @@ export const parseFormat = (id) => {
 export const DEFAULT_PREFS = {
   x: null,
   y: null,
+  width: null,
   palette: 'noir',
   unit: 'DEG',
   format: 'norm2',
@@ -46,6 +47,7 @@ export const sanitizePrefs = (raw) => {
   return {
     x: num(p.x),
     y: num(p.y),
+    width: num(p.width),
     palette: SHELLS.some((c) => c.id === shell) ? shell : DEFAULT_PREFS.palette,
     unit: UNITS.includes(p.unit) ? p.unit : DEFAULT_PREFS.unit,
     format: p.format === 'eng3' ? 'eng' : parseFormat(p.format) ? p.format : DEFAULT_PREFS.format,

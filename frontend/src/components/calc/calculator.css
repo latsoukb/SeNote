@@ -85,6 +85,12 @@
 .cc-brand {
   left: calc(var(--u) * 108); top: calc(var(--u) * 84); color: var(--ink); font-size: calc(var(--u) * 54); font-weight: 700; letter-spacing: -.01em;
 }
+/* Coin à tirer : il dépasse de la coque pour ne recouvrir aucune touche. */
+.cc-resize { right: -18px; bottom: -22px; width: 40px; height: 40px; z-index: 2; touch-action: none; cursor: nwse-resize; }
+.cc-resize > span {
+  position: absolute; right: 9px; bottom: 9px; width: 15px; height: 15px; border: solid #6b6b70; border-width: 0 4px 4px 0; border-radius: 0 0 9px 0;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+}
 /* Couleur : petit bouton et menu à côté de la coque, jamais dessus. */
 .cc-dock { display: flex; }
 .cc-dock-left { right: calc(100% + 8px); }

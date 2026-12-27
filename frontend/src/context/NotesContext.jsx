@@ -69,7 +69,8 @@ export const NotesProvider = ({ children }) => {
   // Cahiers verrouillés (gratuit, au-delà de 3) : lecture seule, jamais supprimés.
   // Les cahiers partagés d'un autre ne comptent pas dans les 3 cahiers gratuits, même gardés après la fin du
   // partage (`keptShare`) : rien ne passe en lecture seule ; en lecture seule, ils sont verrouillés.
-  const countable = useMemo(() => notebooks.filter((n) => !n.keptShare && !(n.collab && n.collab.role !== 'owner')), [notebooks]);
+  // Les cahiers de devoirs (`devoir`) ne comptent pas non plus.
+  const countable = useMemo(() => notebooks.filter((n) => !n.devoir && !n.keptShare && !(n.collab && n.collab.role !== 'owner')), [notebooks]);
   const lockedIds = useMemo(() => {
     const ids = lockedNotebookIds(countable, limited);
     notebooks.forEach((n) => {
@@ -586,6 +587,15 @@ export const NotesProvider = ({ children }) => {
     [creationAllowed, setNotebooks]
   );
 
+  /** Cahier d'un devoir (travail, correction, copie rendue) : le travail scolaire ne compte pas dans la limite gratuite. */
+  const addDevoirNotebook = useCallback(
+    (nb) => {
+      setNotebooks((prev) => [nb, ...prev]);
+      return nb;
+    },
+    [setNotebooks]
+  );
+
   const appendPdfPagesToNotebook = useCallback((notebookId, sectionId, pdfBackgrounds) => {
     const pages = pdfBackgrounds.map((bg) => createPdfPage(bg));
     setNotebooks((prev) =>
@@ -888,6 +898,7 @@ export const NotesProvider = ({ children }) => {
         insertPageAt,
         importPdfNotebook,
         addImportedNotebook,
+        addDevoirNotebook,
         appendPdfPagesToNotebook,
         deletePage,
         movePageToTrash,

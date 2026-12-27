@@ -46,6 +46,10 @@ import StudentInbox from '../components/StudentInbox';
 import StudentLogin from '../components/StudentLogin';
 import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
+import DevoirsView from '../components/devoirs/DevoirsView';
+import { useDevoirs } from '../lib/devoirs/store';
+import { pending as pendingDevoirs } from '../lib/devoirs/status';
+import { isSupabaseConfigured } from '../lib/supabase';
 import SeniaLibraryView from '../components/senia/SeniaLibraryView';
 import BibliothequeView from '../components/bibliotheque/BibliothequeView';
 import PlanningView from '../components/planning/PlanningView';
@@ -212,12 +216,17 @@ const Library = () => {
           ? 'senia'
           : viewParam === 'friends' && friendsEnabled
             ? 'friends'
+            : viewParam === 'devoirs' && isSupabaseConfigured
+              ? 'devoirs'
             : viewParam === 'bibliotheque'
               ? 'bibliotheque'
               : viewParam === 'examens' || (isPublicEdition() && viewParam === 'planning')
                 ? viewParam
                 : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
+  const { data: devoirs } = useDevoirs();
+  const toSubmit = pendingDevoirs(devoirs?.learning).length;
+  const devoirsBadge = toSubmit + (devoirs?.teaching || []).reduce((n, d) => n + Math.max(0, d.submitted - d.graded), 0);
 
   const [itAdminOpen, setItAdminOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -249,6 +258,7 @@ const Library = () => {
     else if (target === 'deadlines') setSearchParams({ view: 'echeances' }, { replace: true });
     else if (target === 'senia') setSearchParams({ view: 'senia' }, { replace: true });
     else if (target === 'friends') setSearchParams({ view: 'friends' }, { replace: true });
+    else if (target === 'devoirs') setSearchParams({ view: 'devoirs' }, { replace: true });
     else if (target === 'bibliotheque') setSearchParams({ view: 'bibliotheque' }, { replace: true });
     else if (target === 'planning' || target === 'examens') setSearchParams({ view: target }, { replace: true });
     else {
@@ -351,6 +361,8 @@ const Library = () => {
           ? <SeniaName />
         : view === 'bibliotheque'
           ? 'Bibliothèque'
+        : view === 'devoirs'
+          ? 'Devoirs'
         : view === 'planning'
           ? 'Emploi du temps'
         : view === 'examens'
@@ -385,13 +397,15 @@ const Library = () => {
             ? 'Messages, demandes d’amis et cahiers reçus'
           : view === 'bibliotheque'
             ? 'Sujets, corrigés et cours, par niveau et par matière'
+          : view === 'devoirs'
+            ? 'Les devoirs de tes classes, avec leur date limite'
           : view === 'planning'
             ? 'Tes cours et tes programmes, avec des rappels'
           : view === 'examens'
             ? 'Une épreuve en conditions réelles, puis la correction'
           : view === 'deadlines'
-            ? deadlinePendingCount > 0
-              ? `${plural(deadlinePendingCount, 'travail en cours', 'travaux en cours')}`
+            ? deadlinePendingCount + toSubmit > 0
+              ? `${plural(deadlinePendingCount + toSubmit, 'travail en cours', 'travaux en cours')}`
               : null
         : view === 'pinned'
           ? plural(gridNotebooks.length, 'cahier', 'cahiers')
@@ -663,9 +677,11 @@ const Library = () => {
     onNavigate: navigateTo,
     folders: moveTargetsAll,
     newCount,
-    deadlineCount: deadlinePendingCount,
+    deadlineCount: deadlinePendingCount + toSubmit,
+    showDevoirs: isSupabaseConfigured,
+    devoirsBadge,
     showClass: school,
-    showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || view === 'deadlines'),
+    showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || toSubmit > 0 || view === 'deadlines'),
     showSenia: seniaEnabled,
     showStudy: isPublicEdition(),
     showExams: true,
@@ -785,7 +801,8 @@ const Library = () => {
         <StudentInbox />
       );
     }
-    if (view === 'deadlines') return enrolled ? <DeadlineView /> : <StudentWaiting />;
+    if (view === 'deadlines') return enrolled || toSubmit ? <DeadlineView /> : <StudentWaiting />;
+    if (view === 'devoirs') return <DevoirsView />;
     if (view === 'senia') return <SeniaLibraryView />;
     if (view === 'friends') return <FriendsView />;
     if (view === 'bibliotheque') return <BibliothequeView />;
@@ -794,7 +811,7 @@ const Library = () => {
     return null;
   };
 
-  const sidebarBadge = newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
+  const sidebarBadge = devoirsBadge > 0 || newCount > 0 || deadlinePendingCount > 0 || planningBadge > 0;
   const canSelect = showsNotebookGrid && gridNotebooks.length > 0;
 
   return (

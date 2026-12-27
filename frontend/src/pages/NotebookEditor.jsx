@@ -29,6 +29,7 @@ import { HandwritingError, countLines, renderStrokesImage, textBoxForTranscripti
 import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
 import { CalculatorLauncher } from '../components/calc/Calculator';
+import DevoirBar from '../components/devoirs/DevoirBar';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
 import SplitLayout from '../components/split/SplitLayout';
@@ -68,6 +69,8 @@ import { doubleTapTarget, minZoomFor } from '../lib/zoomRange';
 import { useDoubleTap } from '../lib/useMarginZoom';
 import { toast } from 'sonner';
 
+
+const CORRECTION_RED = '#DC2626';
 
 const NotebookEditor = () => {
   const { id } = useParams();
@@ -151,6 +154,7 @@ const NotebookEditor = () => {
 
   /** Met à jour les favoris de couleur et les enregistre. */
   const updateColors = useCallback((fn) => {
+    setRedPen(false);
     setColorFavorites((prev) => {
       const next = fn(prev);
       saveColorFavorites(next);
@@ -166,7 +170,14 @@ const NotebookEditor = () => {
     });
   }, []);
 
-  const color = colorForTool(colorFavorites, tool);
+  // Correction d'une copie : on commence au stylo rouge, jusqu'à ce qu'une autre couleur soit choisie.
+  const [redPen, setRedPen] = useState(true);
+  const correcting = notebook?.devoir?.kind === 'correction';
+  // Le stylo rouge ne remplace aucun favori enregistré : il occupe seulement la pastille affichée.
+  const shownColors = correcting && redPen
+    ? withFavoriteValue(colorFavorites, 'pen', colorFavorites.pen.selected, CORRECTION_RED)
+    : colorFavorites;
+  const color = colorForTool(shownColors, tool);
   const thickness = thicknessForTool(thicknessFavorites, tool);
   const [writeZoom, setWriteZoom] = useState(
     () => initialSession?.writeZoom ?? DEFAULT_WRITE_ZOOM
@@ -345,21 +356,30 @@ const NotebookEditor = () => {
 
   // Pendant l'épreuve aussi : le sujet peut s'ouvrir à côté de la copie (bouton « Sujet à côté »).
   const Workspace = SplitLayout;
-  const subjectPages = subjectPageCount(exam);
+  // Pages du sujet en tête du cahier : seulement pour une épreuve commencée avant que le sujet flotte à côté.
+  const subjectPages = notebook?.sujet ? 0 : subjectPageCount(exam);
+  const sujetId = notebook?.sujet ? notebook.id : null;
   const subjectOpen = splitReference?.doc.kind === 'subject';
-  // Le sujet ne reste pas ouvert après l'épreuve ; pendant l'épreuve, seul le sujet peut être à côté.
+  // Le sujet n'accompagne que son cahier ; pendant l'épreuve, seul le sujet peut être à côté.
   useEffect(() => {
     if (!splitReference) return;
     const isSubject = splitReference.doc.kind === 'subject';
-    if (exam ? !isSubject : isSubject) closeReference();
-  }, [exam, splitReference, closeReference]);
-  // L'épreuve commence sujet ouvert, à côté de la copie (une fois : on reste libre de le fermer).
+    const mine = isSubject && splitReference.doc.id === `subject:${id}` && (exam || sujetId === id);
+    if (exam ? !mine : isSubject && !mine) closeReference();
+  }, [exam, id, sujetId, splitReference, closeReference]);
+  // Le cahier s'ouvre avec son sujet à côté (une fois par ouverture : on reste libre de le fermer).
   const subjectShownFor = useRef(null);
   useEffect(() => {
-    if (!exam || !notebook || !subjectPages || subjectShownFor.current === exam.id) return;
-    subjectShownFor.current = exam.id;
+    const key = exam?.id || sujetId;
+    if (!key || !notebook || subjectShownFor.current === key || (!notebook.sujet && !subjectPages)) return;
+    subjectShownFor.current = key;
     openSubject(notebook, subjectPages);
-  }, [exam, notebook, subjectPages, openSubject]);
+  }, [exam, sujetId, notebook, subjectPages, openSubject]);
+  const toggleSubject = () => {
+    if (subjectOpen && splitTucked) setSplitTucked(false);
+    else if (subjectOpen) closeReference();
+    else openSubject(notebook, subjectPages);
+  };
 
   if (!notebook && movedIds?.[id]) return <Navigate replace to={`/notebook/${movedIds[id]}`} />;
 
@@ -707,7 +727,7 @@ const NotebookEditor = () => {
     <Toolbar
       tool={tool}
       setTool={setTool}
-      colorFavorites={colorFavorites}
+      colorFavorites={shownColors}
       thicknessFavorites={thicknessFavorites}
       onSelectColor={(t, i) => updateColors((st) => withSelected(st, t, i))}
       onReplaceColor={(t, i, value) => updateColors((st) => withFavoriteValue(st, t, i, value))}
@@ -735,11 +755,7 @@ const NotebookEditor = () => {
               onExpire={finishExam}
               onAbandon={abandonExam}
               subjectOpen={subjectOpen && !splitTucked}
-              onToggleSubject={() => {
-                if (subjectOpen && splitTucked) setSplitTucked(false);
-                else if (subjectOpen) closeReference();
-                else openSubject(notebook, subjectPages);
-              }}
+              onToggleSubject={toggleSubject}
             />
           ) : (
             <OpenNotebookTabBar activeId={id} alwaysShow />
@@ -866,6 +882,11 @@ const NotebookEditor = () => {
               onWholePageZoomChange={setWholePageZoom}
             />
           )}
+          <DevoirBar
+            devoir={exam ? null : notebook.devoir}
+            onSubject={!exam && notebook.sujet ? toggleSubject : null}
+            subjectOpen={subjectOpen && !splitTucked}
+          />
           <FloatingPills zoom={writeZoom} onResetZoom={handleWriteZoomReset} />
           {/* Pendant une épreuve, son propre chrono suffit. Sous SeNia, les boutons flottants couvriraient ses commandes. */}
           <PomodoroPill notebookId={id} top={barsHeight} hidden={Boolean(exam) || (seniaEnabled && seniaOpen)} />

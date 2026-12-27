@@ -35,6 +35,7 @@ import { ReplayRecorder } from './components/ReplayConsent';
 import ExamGuard from './components/exam/ExamGuard';
 import PlanningReminders from './components/planning/PlanningReminders';
 import PomodoroRunner from './components/pomodoro/PomodoroRunner';
+import DevoirsWatcher from './components/devoirs/DevoirsWatcher';
 import { FriendsProvider } from './context/FriendsContext';
 import { CollabProvider } from './context/CollabContext';
 import NotificationOpener from './components/friends/NotificationOpener';
@@ -61,6 +62,7 @@ function App() {
       {isPublicEdition() && !native && <NotificationOpener />}
       {isPublicEdition() && <PlanningReminders />}
       <PomodoroRunner />
+      <DevoirsWatcher />
       <Routes>
         <Route path="/" element={<Library />} />
         {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}

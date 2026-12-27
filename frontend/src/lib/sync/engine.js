@@ -42,7 +42,7 @@ export const folderFingerprint = (folder) => JSON.stringify(folder || {});
 /** Clés des images d'un cahier : `i:<id>` (fond de page) et `s:<id>` (PDF d'origine). */
 export const imageKeys = (nb) => {
   const keys = new Set();
-  (nb?.sections || []).forEach((s) =>
+  [...(nb?.sections || []), nb?.sujet || {}].forEach((s) =>
     (s.pages || []).forEach((p) => {
       if (typeof p?.pdfBackground === 'string' && p.pdfBackground.startsWith('img:')) keys.add(`i:${p.pdfBackground.slice(4)}`);
       (p?.images || []).forEach((im) => {

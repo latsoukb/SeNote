@@ -80,10 +80,16 @@ export const SplitProvider = ({ children }) => {
     [openPageSet]
   );
 
-  /** Sujet d'une épreuve : les `count` premières pages du cahier d'examen, en lecture seule. */
+  /**
+   * Sujet d'une épreuve ou d'un devoir, en lecture seule à côté du cahier : `notebook.sujet`. Une épreuve
+   * commencée avant la 2.20 l'avait dans ses `count` premières pages.
+   */
   const openSubject = useCallback(
-    (notebook, count) =>
-      openPageSet({ id: `subject:${notebook.id}`, titre: 'Sujet', kind: 'subject' }, getAllNotebookPages(notebook).slice(0, count)),
+    (notebook, count = 0) =>
+      openPageSet(
+        { id: `subject:${notebook.id}`, titre: notebook.sujet?.titre || 'Sujet', kind: 'subject' },
+        notebook.sujet?.pages || getAllNotebookPages(notebook).slice(0, count)
+      ),
     [openPageSet]
   );
 

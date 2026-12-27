@@ -163,3 +163,9 @@ minute les rappels dus (`planning_reminders`, un jeu par appareil abonné).
 2. `supabase functions deploy push-message --no-verify-jwt` (la base l'appelle sans session ; elle ne reçoit qu'un
    identifiant de message, qui ne donne qu'une notification).
 3. Exécuter `push.sql` (active `pg_net`, gratuit ; l'adresse de la fonction y est écrite).
+
+## Devoirs de classe (`devoirs.sql`)
+
+À exécuter après `roles.sql` et `notify.sql`, **avant** de déployer le web. Crée les tables `devoirs` et `devoir_copies`
+(fermées à l'application), le stockage privé `devoirs` (PDF, 20 Mo par fichier) et la tâche `senote-devoirs`
+(rappel la veille). Rien à redéployer côté fonctions.

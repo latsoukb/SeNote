@@ -159,8 +159,11 @@ export const putPdfSource = (id, blob) => tx('readwrite', (store) => store.put(b
 /* ── Parcours des données ── */
 
 const forEachPage = (data, fn) => {
-  const visitNotebook = (nb) =>
+  const visitNotebook = (nb) => {
     (nb?.sections || []).forEach((s) => (s.pages || []).forEach((p) => fn(p)));
+    // Sujet montré à côté du cahier : hors des pages, mais ses images servent.
+    (nb?.sujet?.pages || []).forEach((p) => fn(p));
+  };
   (data?.notebooks || []).forEach(visitNotebook);
   (data?.trash?.notebooks || []).forEach((entry) => visitNotebook(entry?.notebook || entry));
   (data?.trash?.pages || []).forEach((entry) => fn(entry?.page || entry));

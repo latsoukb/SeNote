@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import {
   CalendarClock,
   CalendarDays,
+  ClipboardList,
   Copy,
   Folder,
   Inbox,
@@ -191,6 +192,8 @@ const LibrarySidebar = ({
   showDeadlines,
   showSenia,
   showStudy,
+  showDevoirs,
+  devoirsBadge,
   showExams,
   showFriends,
   friendsBadge,
@@ -222,6 +225,15 @@ const LibrarySidebar = ({
           badge={deadlineCount > 0 ? deadlineCount : null}
           active={view === 'deadlines'}
           onClick={() => onNavigate('deadlines')}
+        />
+      ) : null}
+      {showDevoirs ? (
+        <SidebarRow
+          icon={ClipboardList}
+          label="Devoirs"
+          badge={devoirsBadge > 0 ? devoirsBadge : null}
+          active={view === 'devoirs'}
+          onClick={() => onNavigate('devoirs')}
         />
       ) : null}
       {showSenia ? (

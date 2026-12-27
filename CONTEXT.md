@@ -85,6 +85,21 @@ _À éviter_ : Boîte de réception, inbox, messagerie
 Une communication assortie d'une date limite que l'élève n'a pas encore marquée comme faite.
 _À éviter_ : Deadline, devoir à rendre
 
+### Devoirs de classe
+
+**Devoir de classe** :
+Ce qu'un enseignant validé donne à sa classe : titre, consignes, document facultatif, date limite. À ne pas confondre avec le genre « Devoir » de la Bibliothèque.
+_À éviter_ : turnin, assignment
+
+**Remise** :
+L'envoi de sa copie par l'élève, datée par le serveur ; « en retard » après la date limite.
+
+**Copie** :
+Le PDF d'un cahier de l'élève tel qu'il a été remis. La **copie corrigée** est celle que l'enseignant annote au stylo rouge puis **renvoie** avec la note.
+
+**Sujet** :
+Le document d'un examen ou d'un devoir, montré en lecture seule dans la fenêtre flottante à côté du cahier. Jamais dans ses pages.
+
 ### SeNia
 
 **SeNia** :
