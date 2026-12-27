@@ -40,16 +40,39 @@ export const removePushSubscription = (endpoint) => call('remove_push_subscripti
 export const listConversations = async () => (await call('list_conversations')) || [];
 /** Offre Premium de mes amis (et la mienne), pour les couronnes : [{ user_id, tier }]. */
 export const listFriendTiers = async () => (await call('friend_tiers')) || [];
-export const sendMessage = async (to, body) => first(await call('send_message', { p_to: to, p_body: body }));
+export const sendMessage = async (to, body, clientId) =>
+  first(await call('send_chat', { p_to: to, p_body: body, p_client_id: clientId }));
+export const sendGroupMessage = async (group, body, clientId) =>
+  first(await call('send_group_message', { p_group: group, p_body: body, p_client_id: clientId }));
+export const markDelivered = () => call('mark_delivered');
+export const markGroupRead = (group) => call('mark_group_read', { p_group: group });
+export const searchMessages = async (query) => (await call('search_messages', { p_query: query })) || [];
+
+export const listGroups = async () => (await call('list_groups')) || [];
+export const groupMembers = async (group) => (await call('group_members', { p_group: group })) || [];
+export const createGroup = (name, members) => call('create_group', { p_name: name, p_members: members });
+export const addGroupMembers = (group, members) => call('add_group_members', { p_group: group, p_members: members });
+export const removeGroupMember = (group, userId) => call('remove_group_member', { p_group: group, p_user: userId });
+export const renameGroup = (group, name) => call('rename_group', { p_group: group, p_name: name });
+export const leaveGroup = (group) => call('leave_group', { p_group: group });
+
+export const pingPresence = (away) => call('ping_presence', { p_away: away });
+export const friendsPresence = async () => (await call('friends_presence')) || [];
+export const myPresenceVisible = () => call('my_presence_visible');
+export const setPresenceVisible = (visible) => call('set_presence_visible', { p_visible: visible });
+
 export const markRead = (from) => call('mark_read', { p_from: from });
 
 /** Les 60 derniers messages avec un ami (ou les précédents, avant `before`). */
-export const fetchThread = async (me, friendId, { before = null, limit = 60 } = {}) => {
-  let q = need()
-    .from('messages')
-    .select('id, sender_id, recipient_id, body, created_at, read_at')
-    .or(`and(sender_id.eq.${me},recipient_id.eq.${friendId}),and(sender_id.eq.${friendId},recipient_id.eq.${me})`)
-    .order('created_at', { ascending: false })
+export const PAGE = 60;
+export const fetchThread = async (me, targetId, { isGroup = false, before = null, limit = PAGE } = {}) => {
+  let q = isGroup
+    ? need().from('chat_group_messages').select('id, group_id, sender_id, body, client_id, created_at').eq('group_id', targetId)
+    : need()
+        .from('messages')
+        .select('id, sender_id, recipient_id, body, client_id, created_at, delivered_at, read_at')
+        .or(`and(sender_id.eq.${me},recipient_id.eq.${targetId}),and(sender_id.eq.${targetId},recipient_id.eq.${me})`);
+  q = q.order('created_at', { ascending: false })
     .limit(limit);
   if (before) q = q.lt('created_at', before);
   const { data, error } = await q;
@@ -111,15 +134,19 @@ export const cleanOwnShares = async () => {
 /** Abonnement temps réel. Renvoie une fonction pour se désabonner. */
 export const subscribeRealtime = (me, handlers) => {
   const client = need();
-  const channel = client
-    .channel(`friends:${me}`, { config: { private: true } })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `recipient_id=eq.${me}` }, (p) =>
-      handlers.onMessage?.(p.new)
-    )
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => handlers.onFriends?.())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'shares', filter: `recipient_id=eq.${me}` }, () => handlers.onShares?.())
-    // 'SUBSCRIBED' à chaque (re)connexion ; tout autre état : le temps réel ne passe pas.
-    .subscribe((status) => handlers.onStatus?.(status === 'SUBSCRIBED'));
+  const on = (channel, event, table, filter, handler) =>
+    channel.on('postgres_changes', { event, schema: 'public', table, ...(filter ? { filter } : {}) }, handler);
+  let channel = client.channel(`friends:${me}`, { config: { private: true } });
+  channel = on(channel, 'INSERT', 'messages', `recipient_id=eq.${me}`, (p) => handlers.onMessage?.(p.new));
+  // Mes propres messages : envoyés d'un autre appareil, puis distribués et lus.
+  channel = on(channel, 'INSERT', 'messages', `sender_id=eq.${me}`, (p) => handlers.onOwn?.(p.new));
+  channel = on(channel, 'UPDATE', 'messages', `sender_id=eq.${me}`, (p) => handlers.onOwn?.(p.new));
+  channel = on(channel, 'INSERT', 'chat_group_messages', null, (p) => handlers.onGroupMessage?.(p.new));
+  channel = on(channel, '*', 'chat_group_members', null, (p) => handlers.onMembers?.(p.eventType, p.new));
+  channel = on(channel, '*', 'friendships', null, () => handlers.onFriends?.());
+  channel = on(channel, '*', 'shares', `recipient_id=eq.${me}`, () => handlers.onShares?.());
+  // 'SUBSCRIBED' à chaque (re)connexion ; tout autre état : le temps réel ne passe pas.
+  channel.subscribe((status) => handlers.onStatus?.(status === 'SUBSCRIBED'));
   return () => {
     client.removeChannel(channel);
   };

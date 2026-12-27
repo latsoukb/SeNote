@@ -196,6 +196,15 @@ l'application. Les notifications de nouvelle demande n'arrivent que sur le web p
 propriétaire du devoir ; n'écrit ni note ni remarque ; 80 aides par jour. Gemini gratuit est écarté par défaut pour les
 copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).
 
+## Messagerie : nom affiché, présence, accusés, groupes, recherche (`chat.sql`)
+
+À exécuter après `friends.sql`, `push.sql`, `notify.sql`, `roles.sql` et `devoirs.sql`, **avant** de déployer les
+applications. Aucune fonction à redéployer : les notifications de groupe passent par `push_outbox` et `push-message`.
+
+## Classes JokkoNote : école, matière, classe, code unique (`classes.sql`)
+
+À exécuter après `roles.sql` et `messages.sql`, avant de publier JokkoNote. Les classes existantes ne changent pas.
+
 ## Messages JokkoNote → tablettes (`messages.sql`, `functions/jokko-login`)
 
 À exécuter après `roles.sql`, **avant** de déployer les applications. Les tables `jokko_*` sont fermées : les tablettes

@@ -5,7 +5,9 @@ import { useNotes } from './NotesContext';
 import { useEntitlement } from './EntitlementContext';
 import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/friends/api';
-import { applyIncoming, friendlyError, mergeMessages, splitFriends, totalUnread } from '../lib/friends/logic';
+import {
+  applyIncoming, friendlyError, isRetryable, mergeMessages, newClientId, splitFriends, totalUnread,
+} from '../lib/friends/logic';
 import { syncPush } from '../lib/push/push';
 import ShareSheet from '../components/friends/ShareSheet';
 
@@ -22,8 +24,12 @@ const INERT = {
   unreadMessages: 0,
   pendingCount: 0,
   badge: 0,
+  groups: [],
+  members: {},
+  presence: new Map(),
   threads: {},
   outbox: {},
+  hasMore: {},
   openShare: () => {},
 };
 const FriendsContext = createContext(INERT);
@@ -34,6 +40,20 @@ const REFRESH_MS = 60_000;
 const FALLBACK_MS = 4_000;
 /** Demandes d'ami et cahiers reçus : relus à ce rythme même si le temps réel se tait. */
 const REQUESTS_MS = 10_000;
+/** « En ligne » : je me signale à ce rythme tant que l'app est à l'écran, et je relis mes amis. */
+const PING_MS = 30_000;
+const PRESENCE_MS = 20_000;
+/** Messages en attente (réseau coupé) : nouvel essai à ce rythme. */
+const RETRY_MS = 5_000;
+const queueKey = (me) => `senote-outbox:${me}`;
+const readQueue = (me) => {
+  try {
+    const list = JSON.parse(localStorage.getItem(queueKey(me)) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
 
 /**
  * Amis, messagerie et partage de cahiers (édition publique, compte connecté).
@@ -54,9 +74,16 @@ const PublicFriendsProvider = ({ children }) => {
   const [threads, setThreads] = useState({});
   const [ready, setReady] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
-  const [outbox, setOutbox] = useState({});
-  const activeThread = useRef(null);
-  const sendQueue = useRef({});
+  const [queue, setQueue] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [members, setMembers] = useState({});
+  const [presence, setPresence] = useState(() => new Map());
+  const [presenceVisible, setVisibleState] = useState(true);
+  const [hasMore, setHasMore] = useState({});
+  const activeThread = useRef(null); // { id, isGroup }
+  const queueRef = useRef([]);
+  const flushing = useRef(new Set());
+  const timers = useRef({});
   const meRef = useRef(me);
   meRef.current = me;
 
@@ -75,9 +102,30 @@ const PublicFriendsProvider = ({ children }) => {
   // Couronnes des amis : décoratives, leur absence (hors ligne, script SQL non exécuté) ne bloque rien.
   const refreshTiers = useCallback(guard(async () => setTiers(Object.fromEntries((await api.listFriendTiers()).map((t) => [t.user_id, t.tier])))), []); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshInbox = useCallback(guard(async () => meRef.current && setInbox(await api.fetchInbox(meRef.current))), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const refreshGroups = useCallback(guard(async () => setGroups(await api.listGroups())), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const refreshMembers = useCallback(guard(async (id) => { // eslint-disable-line react-hooks/exhaustive-deps
+    const list = await api.groupMembers(id);
+    setMembers((m) => ({ ...m, [id]: list }));
+  }), []);
+  const refreshPresence = useCallback(guard(async () => // eslint-disable-line react-hooks/exhaustive-deps
+    setPresence(new Map((await api.friendsPresence()).map((p) => [p.user_id, p])))), []);
+
+  /** Plusieurs événements d'un coup : un seul appel. */
+  const soon = useCallback((name, fn, delay = 250) => {
+    if (timers.current[name]) return;
+    timers.current[name] = setTimeout(() => {
+      delete timers.current[name];
+      fn();
+    }, delay);
+  }, []);
+  const deliver = useCallback(() => soon('delivered', () => api.markDelivered().catch(() => {})), [soon]);
+
   const refreshAll = useCallback(
-    () => Promise.all([refreshFriends(), refreshConversations(), refreshInbox(), refreshTiers()]),
-    [refreshFriends, refreshConversations, refreshInbox, refreshTiers]
+    () => {
+      deliver();
+      return Promise.all([refreshFriends(), refreshConversations(), refreshGroups(), refreshInbox(), refreshTiers()]);
+    },
+    [deliver, refreshFriends, refreshConversations, refreshGroups, refreshInbox, refreshTiers]
   );
 
   // Profil public (nom et photo du compte), puis première charge.
@@ -87,7 +135,8 @@ const PublicFriendsProvider = ({ children }) => {
     (async () => {
       try {
         const info = accountInfo(user);
-        const p = await api.ensureMyProfile({ name: info.name, avatarUrl: info.avatarUrl });
+        const name = info.name.includes('@') ? 'Utilisateur' : info.name;
+        const p = await api.ensureMyProfile({ name, avatarUrl: info.avatarUrl });
         if (!dead) setMyProfile(p);
       } catch {
         /* hors ligne : la page Amis réessaiera */
@@ -102,32 +151,72 @@ const PublicFriendsProvider = ({ children }) => {
     };
   }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const addToThread = useCallback((id, list) => {
+    setThreads((t) => (t[id] ? { ...t, [id]: mergeMessages(t[id], list) } : t));
+  }, []);
+  const isReading = (id) => activeThread.current?.id === id && document.visibilityState === 'visible';
+
   const onIncomingMessage = useCallback(
     (msg) => {
-      setThreads((t) => (t[msg.sender_id] ? { ...t, [msg.sender_id]: mergeMessages(t[msg.sender_id], [msg]) } : t));
-      const reading = activeThread.current === msg.sender_id && document.visibilityState === 'visible';
+      addToThread(msg.sender_id, [msg]);
+      deliver();
+      const reading = isReading(msg.sender_id);
       setConversations((list) => applyIncoming(list, msg, reading));
       if (reading) api.markRead(msg.sender_id).then(refreshConversations).catch(() => {});
       else refreshConversations();
     },
-    [refreshConversations]
+    [addToThread, deliver, refreshConversations]
   );
+  const onOwnMessage = useCallback(
+    (msg) => {
+      addToThread(msg.recipient_id, [msg]);
+      soon('conversations', refreshConversations);
+    },
+    [addToThread, soon, refreshConversations]
+  );
+  const onGroupMessage = useCallback(
+    (msg) => {
+      addToThread(msg.group_id, [msg]);
+      const mine = msg.sender_id === meRef.current;
+      if (!mine) deliver();
+      if (!mine && isReading(msg.group_id)) api.markGroupRead(msg.group_id).then(refreshGroups).catch(() => {});
+      else soon('groups', refreshGroups);
+    },
+    [addToThread, deliver, soon, refreshGroups]
+  );
+  const onMembers = useCallback(() => {
+    soon('groups', refreshGroups);
+    soon('members', () => activeThread.current?.isGroup && refreshMembers(activeThread.current.id));
+  }, [soon, refreshGroups, refreshMembers]);
 
   /** Relit la discussion ouverte : rattrape tout ce que le temps réel a pu manquer. */
   const syncThread = useCallback(
-    async (friendId) => {
+    async (id, isGroup) => {
+      if (isGroup) refreshMembers(id);
       try {
-        const list = await api.fetchThread(meRef.current, friendId);
-        setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], list) }));
-        if (list.some((m) => m.sender_id === friendId && !m.read_at)) {
-          await api.markRead(friendId);
+        const list = await api.fetchThread(meRef.current, id, { isGroup });
+        setThreads((t) => {
+          const old = t[id] || [];
+          // Plus d'une page arrivée pendant la coupure : on repart de la dernière, sans laisser de trou.
+          const hole = list.length === api.PAGE && old.length && !old.some((m) => m.id === list[0].id);
+          return { ...t, [id]: mergeMessages(hole ? [] : old, list) };
+        });
+        setHasMore((h) => (id in h ? h : { ...h, [id]: list.length === api.PAGE }));
+        if (document.visibilityState !== 'visible') return;
+        if (isGroup) {
+          if (list.some((m) => m.sender_id !== meRef.current)) {
+            await api.markGroupRead(id);
+            refreshGroups();
+          }
+        } else if (list.some((m) => m.sender_id === id && !m.read_at)) {
+          await api.markRead(id);
           refreshConversations();
         }
       } catch {
         /* hors ligne : on montre ce qu'on a */
       }
     },
-    [refreshConversations]
+    [refreshConversations, refreshGroups, refreshMembers]
   );
   const refreshRequests = useCallback(() => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return;
@@ -136,9 +225,91 @@ const PublicFriendsProvider = ({ children }) => {
   }, [refreshFriends, refreshInbox]);
   const catchUp = useCallback(() => {
     if (document.visibilityState !== 'visible') return;
+    deliver();
     refreshConversations();
-    if (activeThread.current) syncThread(activeThread.current);
-  }, [refreshConversations, syncThread]);
+    refreshGroups();
+    const open = activeThread.current;
+    if (open) syncThread(open.id, open.isGroup);
+  }, [deliver, refreshConversations, refreshGroups, syncThread]);
+
+  /* ── File d'envoi ── */
+  const updateQueue = useCallback((fn) => {
+    queueRef.current = fn(queueRef.current);
+    setQueue(queueRef.current);
+    try {
+      localStorage.setItem(queueKey(meRef.current), JSON.stringify(queueRef.current));
+    } catch {
+      /* stockage plein : la file vaut pour cette visite */
+    }
+  }, []);
+  // Un à la fois par discussion, dans l'ordre. Réseau coupé : on s'arrête, le reste attend.
+  const flush = useCallback(
+    async (target) => {
+      if (flushing.current.has(target)) return;
+      flushing.current.add(target);
+      try {
+        for (;;) {
+          const item = queueRef.current.find((q) => q.target === target && !q.failed);
+          if (!item) break;
+          try {
+            const call = item.isGroup ? api.sendGroupMessage : api.sendMessage;
+            const msg = await call(target, item.body, item.client_id);
+            setThreads((t) => ({ ...t, [target]: mergeMessages(t[target] || [], [msg]) }));
+            updateQueue((q) => q.filter((x) => x.client_id !== item.client_id));
+            soon(item.isGroup ? 'groups' : 'conversations', item.isGroup ? refreshGroups : refreshConversations, 100);
+          } catch (err) {
+            if (isRetryable(err)) break;
+            updateQueue((q) => q.map((x) => (x.client_id === item.client_id ? { ...x, failed: true } : x)));
+            toast.error('Message non envoyé', { description: friendlyError(err) });
+          }
+        }
+      } finally {
+        flushing.current.delete(target);
+      }
+    },
+    [updateQueue, soon, refreshGroups, refreshConversations]
+  );
+  const flushAll = useCallback(() => {
+    new Set(queueRef.current.filter((q) => !q.failed).map((q) => q.target)).forEach(flush);
+  }, [flush]);
+
+  useEffect(() => {
+    if (!me) return undefined;
+    queueRef.current = readQueue(me);
+    setQueue(queueRef.current);
+    flushAll();
+    const retry = setInterval(() => navigator.onLine && flushAll(), RETRY_MS);
+    window.addEventListener('online', flushAll);
+    return () => {
+      clearInterval(retry);
+      window.removeEventListener('online', flushAll);
+    };
+  }, [me, flushAll]);
+
+  /* ── En ligne ── */
+  useEffect(() => {
+    if (!me) return undefined;
+    const visible = () => document.visibilityState === 'visible';
+    const here = () => visible() && api.pingPresence(false).catch(() => {});
+    const look = () => visible() && refreshPresence();
+    const change = () => {
+      if (visible()) {
+        here();
+        look();
+      } else api.pingPresence(true).catch(() => {});
+    };
+    api.myPresenceVisible().then((v) => setVisibleState(v !== false)).catch(() => {});
+    here();
+    look();
+    const ping = setInterval(here, PING_MS);
+    const read = setInterval(look, PRESENCE_MS);
+    document.addEventListener('visibilitychange', change);
+    return () => {
+      clearInterval(ping);
+      clearInterval(read);
+      document.removeEventListener('visibilitychange', change);
+    };
+  }, [me, refreshPresence]);
 
   // Temps réel + rafraîchissements de secours.
   useEffect(() => {
@@ -148,6 +319,9 @@ const PublicFriendsProvider = ({ children }) => {
     try {
       unsub = api.subscribeRealtime(me, {
         onMessage: onIncomingMessage,
+        onOwn: onOwnMessage,
+        onGroupMessage,
+        onMembers,
         onFriends: () => {
           refreshFriends();
           refreshConversations();
@@ -167,7 +341,8 @@ const PublicFriendsProvider = ({ children }) => {
     const resume = () => {
       if (document.visibilityState !== 'visible') return;
       refreshAll();
-      if (activeThread.current) syncThread(activeThread.current);
+      const open = activeThread.current;
+      if (open) syncThread(open.id, open.isGroup);
     };
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
@@ -187,7 +362,7 @@ const PublicFriendsProvider = ({ children }) => {
       clearInterval(tick);
       clearInterval(fallback);
     };
-  }, [me, onIncomingMessage, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread, refreshRequests]);
+  }, [me, onIncomingMessage, onOwnMessage, onGroupMessage, onMembers, refreshAll, refreshFriends, refreshConversations, refreshInbox, catchUp, syncThread, refreshRequests]);
 
   /* ── Amis ── */
   const request = useCallback(
@@ -230,40 +405,78 @@ const PublicFriendsProvider = ({ children }) => {
 
   /* ── Messages ── */
   const openThread = useCallback(
-    (friendId) => {
-      activeThread.current = friendId;
-      if (friendId) syncThread(friendId);
+    (id, isGroup = false) => {
+      activeThread.current = { id, isGroup };
+      syncThread(id, isGroup);
     },
     [syncThread]
   );
   const closeThread = useCallback(() => {
     activeThread.current = null;
   }, []);
-  // Le message s'affiche tout de suite (« envoi… ») ; les envois à un même ami partent dans l'ordre.
+  /** La page de messages précédente. Renvoie la liste reçue. */
+  const loadOlder = useCallback(async (id, isGroup, before) => {
+    const list = await api.fetchThread(meRef.current, id, { isGroup, before });
+    setThreads((t) => ({ ...t, [id]: mergeMessages(t[id] || [], list) }));
+    setHasMore((h) => ({ ...h, [id]: list.length === api.PAGE }));
+    return list;
+  }, []);
+  // Le message s'affiche tout de suite ; il part dès que possible, même après un rechargement.
   const send = useCallback(
-    async (friendId, body) => {
-      const draft = {
-        id: `envoi-${Date.now()}-${Math.random()}`,
-        sender_id: meRef.current,
-        recipient_id: friendId,
-        body,
-        created_at: new Date().toISOString(),
-        pending: true,
-      };
-      setOutbox((o) => ({ ...o, [friendId]: [...(o[friendId] || []), draft] }));
-      const run = (sendQueue.current[friendId] || Promise.resolve()).then(() => api.sendMessage(friendId, body));
-      sendQueue.current[friendId] = run.catch(() => {});
-      try {
-        const msg = await run;
-        setThreads((t) => ({ ...t, [friendId]: mergeMessages(t[friendId] || [], [msg]) }));
-        refreshConversations();
-        return msg;
-      } finally {
-        setOutbox((o) => ({ ...o, [friendId]: (o[friendId] || []).filter((m) => m !== draft) }));
-      }
+    (target, body, isGroup = false) => {
+      updateQueue((q) => [...q, { client_id: newClientId(), target, isGroup, body, created_at: new Date().toISOString() }]);
+      flush(target);
     },
-    [refreshConversations]
+    [updateQueue, flush]
   );
+  const retry = useCallback(
+    (clientId) => {
+      updateQueue((q) => q.map((x) => (x.client_id === clientId ? { ...x, failed: false } : x)));
+      flushAll();
+    },
+    [updateQueue, flushAll]
+  );
+  const discard = useCallback((clientId) => updateQueue((q) => q.filter((x) => x.client_id !== clientId)), [updateQueue]);
+
+  const outbox = useMemo(() => {
+    const byTarget = {};
+    queue.forEach((q) => {
+      if (threads[q.target]?.some((m) => m.client_id === q.client_id && m.sender_id === me)) return; // déjà revenu du serveur
+      (byTarget[q.target] ||= []).push({
+        id: q.client_id, client_id: q.client_id, sender_id: me, body: q.body, created_at: q.created_at,
+        pending: !q.failed, failed: q.failed,
+      });
+    });
+    return byTarget;
+  }, [queue, threads, me]);
+
+  /* ── Groupes ── */
+  const createGroup = useCallback(async (name, ids) => {
+    const id = await api.createGroup(name, ids);
+    await refreshGroups();
+    return id;
+  }, [refreshGroups]);
+  const groupAction = useCallback(
+    async (fn, id) => {
+      await fn();
+      await Promise.all([refreshGroups(), refreshMembers(id)]);
+    },
+    [refreshGroups, refreshMembers]
+  );
+  const addMembers = useCallback((id, ids) => groupAction(() => api.addGroupMembers(id, ids), id), [groupAction]);
+  const removeMember = useCallback((id, userId) => groupAction(() => api.removeGroupMember(id, userId), id), [groupAction]);
+  const renameGroup = useCallback((id, name) => groupAction(() => api.renameGroup(id, name), id), [groupAction]);
+  const leaveGroup = useCallback(async (id) => {
+    await api.leaveGroup(id);
+    updateQueue((q) => q.filter((x) => x.target !== id));
+    await refreshGroups();
+  }, [refreshGroups, updateQueue]);
+  const setPresenceVisible = useCallback(async (visible) => {
+    await api.setPresenceVisible(visible);
+    setVisibleState(visible);
+    if (visible) refreshPresence();
+    else setPresence(new Map());
+  }, [refreshPresence]);
 
   /* ── Partage ── */
   const openShare = useCallback((target) => setShareTarget(target), []);
@@ -328,7 +541,7 @@ const PublicFriendsProvider = ({ children }) => {
     return code;
   }, []);
 
-  const unreadMessages = totalUnread(conversations);
+  const unreadMessages = totalUnread(conversations) + totalUnread(groups);
   const pendingCount = incoming.length + inbox.length;
   const value = useMemo(
     () => ({
@@ -356,6 +569,20 @@ const PublicFriendsProvider = ({ children }) => {
       openThread,
       closeThread,
       send,
+      retry,
+      discard,
+      loadOlder,
+      hasMore,
+      groups,
+      members,
+      presence,
+      presenceVisible,
+      setPresenceVisible,
+      createGroup,
+      addMembers,
+      removeMember,
+      renameGroup,
+      leaveGroup,
       openShare,
       sendTo,
       acceptShare,
@@ -364,8 +591,9 @@ const PublicFriendsProvider = ({ children }) => {
       newCode,
     }),
     [ready, myProfile, friends, incoming, outgoing, people, conversations, tiers, inbox, threads, outbox, unreadMessages, pendingCount,
-      refreshAll, request, respond, remove, block, openThread, closeThread, send, openShare, sendTo, acceptShare,
-      declineShare, setPhotoVisible, newCode]
+      refreshAll, request, respond, remove, block, openThread, closeThread, send, retry, discard, loadOlder, hasMore, groups,
+      members, presence, presenceVisible, setPresenceVisible, createGroup, addMembers, removeMember, renameGroup, leaveGroup,
+      openShare, sendTo, acceptShare, declineShare, setPhotoVisible, newCode]
   );
 
   return (

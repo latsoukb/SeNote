@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { useNotes } from '../context/NotesContext';
 import { useStudentClass } from '../context/StudentClassContext';
 import { useAuth, accountInfo } from '../context/AuthContext';
+import { useDisplayName } from '../lib/displayName';
 import { useEntitlement } from '../context/EntitlementContext';
 import SeniaName from '../components/SeniaName';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
@@ -203,6 +204,7 @@ const Library = () => {
   const viewParam = searchParams.get('view');
   const school = isSchoolEdition();
   const { user: authUser } = useAuth();
+  const { name: displayName } = useDisplayName(authUser?.id);
   const { openPremium } = useEntitlement();
   const { enabled: friendsEnabled, badge: friendsRawBadge, openShare } = useFriends();
   const { enabled: collabEnabled, openInvite, inviteCount, stopSharing } = useCollab();
@@ -713,7 +715,7 @@ const Library = () => {
       onLogout: logoutStudent,
       onLogin: () => navigateTo('inbox'),
     } : null,
-    account: !school && authUser ? accountInfo(authUser) : null,
+    account: !school && authUser ? { ...accountInfo(authUser), ...(displayName ? { name: displayName } : {}) } : null,
   };
 
   /* ── Rendu ────────────────────────────────────────────────────────────── */

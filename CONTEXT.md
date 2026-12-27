@@ -14,7 +14,19 @@ Un compte au rôle enseignant que l'administrateur a approuvé. Lui seul entre d
 _À éviter_ : professeur vérifié, admin
 
 **Code de classe** :
-Le code qu'un enseignant donne pour qu'un compte rejoigne sa classe dans SeNia ; le niveau de la classe s'impose alors. Différent du code de la tablette, qui sert aux messages de JokkoNote.
+Le code unique, donné par le serveur à la création d'une classe (matière, classe, six caractères : `MATH-3EA-K7PMXQ`), qu'un compte saisit pour la rejoindre ; le niveau de la classe s'impose alors. Les classes créées avant gardent leur ancien code. Différent du code de la tablette, qui sert aux messages de JokkoNote.
+
+**Nom affiché** :
+Le nom que l'utilisateur choisit, indépendant de son adresse e-mail. Amis, groupes, classe et devoirs voient celui-là ; l'administrateur voit toujours le nom Google.
+_À éviter_ : pseudo, nom d'utilisateur
+
+### Messagerie
+
+**Discussion** :
+Les messages échangés avec un ami, ou dans un groupe. Édition publique seulement.
+
+**Groupe** :
+Jusqu'à 32 comptes qui discutent ensemble. Son **responsable**, seul, ajoute (ses amis), retire et renomme.
 
 ### Mes cahiers
 

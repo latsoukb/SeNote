@@ -35,6 +35,10 @@ const ERRORS = {
   invalid_target: 'Cette personne est introuvable.',
   not_found: 'Cette demande n’existe plus.',
   file_missing: 'L’envoi du fichier a échoué. Réessaie.',
+  invalid_name: 'Ce nom ne convient pas : de 2 à 40 caractères, sans « @ ».',
+  invalid_group: 'Choisis au moins un ami, et 31 au maximum.',
+  group_full: 'Un groupe compte 32 personnes au maximum.',
+  not_in_group: 'Tu ne fais plus partie de ce groupe.',
 };
 export const friendlyError = (err, fallback = 'Une erreur est survenue. Réessaie.') => {
   const text = String(err?.message || err || '');
@@ -54,7 +58,14 @@ export const splitFriends = (rows = []) => ({
 /** Ajoute des messages à une liste : sans doublon, du plus ancien au plus récent. */
 export const mergeMessages = (list = [], incoming = []) => {
   const byId = new Map(list.map((m) => [m.id, m]));
-  incoming.forEach((m) => byId.set(m.id, { ...byId.get(m.id), ...m }));
+  incoming.forEach((m) => {
+    const old = byId.get(m.id);
+    const next = { ...old, ...m };
+    // Une réponse arrivée en retard ne retire pas un accusé déjà reçu.
+    if (old?.delivered_at && !m.delivered_at) next.delivered_at = old.delivered_at;
+    if (old?.read_at && !m.read_at) next.read_at = old.read_at;
+    byId.set(m.id, next);
+  });
   return [...byId.values()].sort((a, b) => {
     const d = Date.parse(a.created_at) - Date.parse(b.created_at);
     return d || String(a.id).localeCompare(String(b.id));
@@ -100,3 +111,89 @@ export const ringPositions = (n, radius = 38) =>
 
 /** Plafond de cahiers envoyés d'un coup (un dossier). */
 export const MAX_FOLDER_SHARE = 10;
+
+/* ── Messagerie ── */
+
+/** Une erreur du réseau (ou le plafond d'envoi) : le message reste en attente et repartira tout seul. */
+export const isRetryable = (err) => {
+  const text = String(err?.message || err || '');
+  return /rate_limited|Failed to fetch|NetworkError|network|Load failed|timeout|fetch/i.test(text) || err?.status >= 500;
+};
+
+/** Identifiant donné par l'appareil : un message renvoyé après une coupure n'arrive qu'une fois. */
+export const newClientId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
+    (Number(c) ^ (Math.floor(Math.random() * 256) & (15 >> (Number(c) / 4)))).toString(16)
+  );
+};
+
+const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+const clock = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+export const formatClock = (iso) => clock(new Date(iso));
+
+/** Séparateur d'un fil : « Aujourd’hui », « Hier », « lundi », « 12 mars 2025 ». */
+export const dayLabel = (iso, now = Date.now()) => {
+  const d = new Date(iso);
+  const n = new Date(now);
+  const days = Math.round((startOfDay(n) - startOfDay(d)) / 86_400_000);
+  if (days <= 0) return 'Aujourd’hui';
+  if (days === 1) return 'Hier';
+  if (days < 7) return d.toLocaleDateString('fr-FR', { weekday: 'long' });
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) });
+};
+
+/** Sous le nom d'un ami : « en ligne », « vu hier à 14:05 », ou rien (présence masquée). */
+export const presenceLabel = (presence, now = Date.now()) => {
+  if (!presence) return '';
+  if (presence.online) return 'en ligne';
+  const d = new Date(presence.last_seen);
+  if (!Number.isFinite(d.getTime())) return '';
+  const day = dayLabel(presence.last_seen, now);
+  const relative = day === 'Aujourd’hui' ? 'aujourd’hui' : day === 'Hier' ? 'hier' : null;
+  return `vu ${relative || `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`} à ${clock(d)}`;
+};
+
+/** État d'un de MES messages : 'sent', 'delivered' ou 'read'. */
+export const receiptOf = (message, me, members) => {
+  if (!members) return message.read_at ? 'read' : message.delivered_at ? 'delivered' : 'sent';
+  const at = Date.parse(message.created_at);
+  const others = members.filter((m) => m.user_id !== me && Date.parse(m.joined_at) <= at);
+  if (!others.length) return 'sent';
+  if (others.every((m) => Date.parse(m.last_read_at) >= at)) return 'read';
+  return others.every((m) => Date.parse(m.last_delivered_at) >= at) ? 'delivered' : 'sent';
+};
+
+/** Recherche sans accents ni majuscules. */
+export const fold = (text) =>
+  String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/**
+ * Discussions à deux et groupes en une seule liste, la plus récente en haut.
+ * Une ligne : { id, isGroup, name, avatar, body, at, fromMe, sender, unread }.
+ */
+export const chatRows = (conversations = [], people = new Map(), groups = [], me = null) => [
+  ...conversations
+    .filter((c) => people.has(c.user_id))
+    .map((c) => ({
+      id: c.user_id,
+      isGroup: false,
+      name: people.get(c.user_id).display_name,
+      avatar: people.get(c.user_id).avatar_url,
+      body: c.last_body,
+      at: c.last_at,
+      fromMe: c.last_from_me,
+      unread: c.unread || 0,
+    })),
+  ...groups.map((g) => ({
+    id: g.id,
+    isGroup: true,
+    name: g.name,
+    avatar: null,
+    body: g.last_body,
+    at: g.last_at,
+    fromMe: g.last_sender === me,
+    sender: g.last_sender_name,
+    unread: g.unread || 0,
+  })),
+].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

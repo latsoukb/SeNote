@@ -1,14 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { useSearchParams } from 'react-router-dom';
-import { BookOpen, Check, Copy, Inbox, MessageCircle, RefreshCw, UserPlus, Users, X } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { BookOpen, Check, Copy, Inbox, MessageCircle, MessageSquarePlus, RefreshCw, Search, UserPlus, Users, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { useFriends } from '../../context/FriendsContext';
 import { useCollab } from '../../context/CollabContext';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../../hooks/useMediaQuery';
-import { formatFriendCode, formatMessageTime, friendlyError } from '../../lib/friends/logic';
+import { chatRows, fold, formatFriendCode, formatMessageTime, friendlyError } from '../../lib/friends/logic';
+import { searchMessages } from '../../lib/friends/api';
+import { useAuth } from '../../context/AuthContext';
+import DisplayNameField from '../account/DisplayNameField';
+import { GroupAvatar, NewChatSheet, NewGroupSheet } from './GroupSheets';
 import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
 import EmptyState from '../ui/empty-state';
@@ -22,14 +27,18 @@ import CrownBadge from '../CrownBadge';
 import FriendMenu from './FriendActions';
 import { NotifyCard, NotifyToggle } from './NotifySettings';
 
-const Row = ({ onClick, children, label }) => (
+const Row = ({ onClick, children, label, selected }) => (
   <motion.button
     type="button"
     whileTap={{ scale: PRESS_SCALE + 0.04 }}
     transition={SPRING_PRESS}
     onClick={onClick}
     aria-label={label}
-    className="flex min-h-[3.5rem] w-full select-none items-center gap-3 rounded-2xl px-2 py-1.5 text-left outline-none transition-colors active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500 [@media(hover:hover)]:hover:bg-ui-fill/10"
+    aria-current={selected || undefined}
+    className={cn(
+      'flex min-h-[3.5rem] w-full select-none items-center gap-3 rounded-2xl px-2 py-1.5 text-left outline-none transition-colors active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500 [@media(hover:hover)]:hover:bg-ui-fill/10',
+      selected && 'bg-ui-fill/15'
+    )}
   >
     {children}
   </motion.button>
@@ -62,51 +71,140 @@ const Segments = ({ value, onChange, items }) => (
 );
 
 /* ── Messages ── */
-const Conversations = ({ onOpen, goFriends }) => {
-  const { conversations, people, tiers } = useFriends();
-  const rows = conversations.filter((c) => people.has(c.user_id));
-  if (rows.length === 0) {
-    return (
-      <EmptyState icon={MessageCircle} title="Aucune discussion" className="py-10"
-        action={<ActionButton variant="secondary" onClick={goFriends}>Voir mes amis</ActionButton>}>
-        Écris à un ami depuis la liste de tes amis. Seuls tes amis peuvent t’écrire.
-      </EmptyState>
-    );
-  }
+const Conversations = ({ onOpen, selected, goFriends }) => {
+  const { user } = useAuth();
+  const { conversations, people, groups, tiers, presence, friends } = useFriends();
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState([]);
+  const [sheet, setSheet] = useState(null); // 'chat' | 'group'
+  const all = chatRows(conversations, people, groups, user?.id);
+  const q = fold(query);
+  const rows = q ? all.filter((r) => fold(r.name).includes(q)) : all;
+  // Amis sans message encore : la recherche les trouve aussi.
+  const others = q ? friends.filter((f) => fold(f.display_name).includes(q) && !all.some((r) => r.id === f.user_id)) : [];
+
+  useEffect(() => {
+    const text = query.trim();
+    if (text.length < 2) {
+      setFound([]);
+      return undefined;
+    }
+    let dead = false;
+    const timer = setTimeout(() => {
+      searchMessages(text)
+        .then((list) => !dead && setFound(list))
+        .catch(() => !dead && setFound([]));
+    }, 300);
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const title = (targetId, isGroup) => (isGroup ? groups.find((g) => g.id === targetId)?.name : people.get(targetId)?.display_name) || 'Discussion';
+
   return (
-    <ul className="space-y-0.5">
-      {rows.map((c) => {
-        const p = people.get(c.user_id);
-        return (
-          <li key={c.user_id}>
-            <Row onClick={() => onOpen(p)} label={`Discussion avec ${p.display_name}`}>
-              <FriendAvatar name={p.display_name} url={p.avatar_url} size={44} />
+    <>
+      <div className="mb-2 flex items-center gap-1">
+        <label className="relative min-w-0 flex-1">
+          <span className="sr-only">Rechercher une discussion ou un message</span>
+          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ui-label-3" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Rechercher"
+            className="field-input min-h-11 w-full rounded-xl bg-ui-fill/15 pl-9 pr-3 type-body text-ui-label outline-none placeholder:text-ui-label-3 focus-visible:ring-2 focus-visible:ring-brand-500"
+          />
+        </label>
+        <IconButton icon={MessageSquarePlus} label="Nouvelle discussion" onClick={() => setSheet('chat')} />
+        <IconButton icon={UsersRound} label="Nouveau groupe" onClick={() => setSheet('group')} />
+      </div>
+
+      {all.length === 0 && !q ? (
+        <EmptyState icon={MessageCircle} title="Aucune discussion" className="py-10"
+          action={friends.length
+            ? <ActionButton variant="secondary" onClick={() => setSheet('chat')}>Écrire à un ami</ActionButton>
+            : <ActionButton variant="secondary" onClick={goFriends}>Ajouter un ami</ActionButton>}>
+          Écris à un ami ou crée un groupe. Seuls tes amis et les membres de tes groupes peuvent t’écrire.
+        </EmptyState>
+      ) : null}
+
+      <ul className="space-y-0.5" aria-label="Discussions">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <Row onClick={() => onOpen({ id: r.id, isGroup: r.isGroup })} label={`Discussion ${r.isGroup ? 'du groupe' : 'avec'} ${r.name}${r.unread ? `, ${r.unread} non lus` : ''}`} selected={selected === r.id}>
+              <span className="relative">
+                {r.isGroup ? <GroupAvatar size={48} /> : <FriendAvatar name={r.name} url={r.avatar} size={48} />}
+                {!r.isGroup && presence.get(r.id)?.online ? (
+                  <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-[hsl(var(--ui-surface))]">
+                    <span className="sr-only">en ligne</span>
+                  </span>
+                ) : null}
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <span className={cn('min-w-0 truncate type-callout', c.unread ? 'font-semibold' : 'font-medium')}>{p.display_name}</span>
-                    <CrownBadge tier={tiers[c.user_id]} />
+                    <span className={cn('min-w-0 truncate type-callout', r.unread ? 'font-bold' : 'font-semibold')}>{r.name}</span>
+                    {!r.isGroup ? <CrownBadge tier={tiers[r.id]} /> : null}
                   </span>
-                  <span className="shrink-0 type-caption text-ui-label-3">{formatMessageTime(c.last_at)}</span>
+                  <span className={cn('shrink-0 type-caption', r.unread ? 'font-semibold text-brand-700 dark:text-brand-300' : 'text-ui-label-3')}>{formatMessageTime(r.at)}</span>
                 </span>
                 <span className="flex items-center gap-2">
-                  <span className={cn('min-w-0 flex-1 truncate type-footnote', c.unread ? 'text-ui-label' : 'text-ui-label-2')}>
-                    {c.last_from_me ? 'Toi : ' : ''}{c.last_body}
+                  <span className={cn('min-w-0 flex-1 truncate type-footnote', r.unread ? 'font-medium text-ui-label' : 'text-ui-label-2')}>
+                    {r.body == null ? 'Groupe créé' : `${r.fromMe ? 'Toi : ' : r.isGroup && r.sender ? `${r.sender} : ` : ''}${r.body}`}
                   </span>
-                  {c.unread ? <span aria-label={`${c.unread} non lus`} className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand-600" /> : null}
+                  {r.unread ? (
+                    <span aria-hidden="true" className="min-w-5 shrink-0 rounded-full bg-brand-600 px-1.5 text-center type-caption font-bold leading-5 text-white">
+                      {r.unread > 99 ? '99+' : r.unread}
+                    </span>
+                  ) : null}
                 </span>
               </span>
             </Row>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+        {others.map((f) => (
+          <li key={f.user_id}>
+            <Row onClick={() => onOpen({ id: f.user_id, isGroup: false })} label={`Écrire à ${f.display_name}`}>
+              <FriendAvatar name={f.display_name} url={f.avatar_url} size={48} />
+              <span className="min-w-0 flex-1 truncate type-callout font-semibold">{f.display_name}</span>
+            </Row>
+          </li>
+        ))}
+      </ul>
+
+      {found.length ? (
+        <section aria-label="Messages trouvés" className="mt-3">
+          <h3 className="px-2 pb-1 type-footnote font-semibold text-ui-label-2">Messages</h3>
+          <ul>
+            {found.map((m) => (
+              <li key={m.message_id}>
+                <Row onClick={() => onOpen({ id: m.target_id, isGroup: m.is_group }, m.message_id)} label={`Message dans ${title(m.target_id, m.is_group)} : ${m.body}`}>
+                  <span className="min-w-0 flex-1 px-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1 truncate type-footnote font-semibold">{title(m.target_id, m.is_group)}</span>
+                      <span className="shrink-0 type-caption text-ui-label-3">{formatMessageTime(m.created_at)}</span>
+                    </span>
+                    <span className="line-clamp-2 type-footnote text-ui-label-2 [overflow-wrap:anywhere]">{m.body}</span>
+                  </span>
+                </Row>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {q && !rows.length && !others.length && !found.length ? <p className="px-2 py-6 text-center type-callout text-ui-label-2">Aucun résultat</p> : null}
+
+      <NewChatSheet open={sheet === 'chat'} onOpenChange={(o) => setSheet(o ? 'chat' : null)} onPick={(f) => onOpen({ id: f.user_id, isGroup: false })} />
+      <NewGroupSheet open={sheet === 'group'} onOpenChange={(o) => setSheet(o ? 'group' : null)} onCreated={(id) => onOpen({ id, isGroup: true })} />
+    </>
   );
 };
 
 /* ── Amis ── */
 const MyCode = () => {
-  const { myProfile, setPhotoVisible, newCode } = useFriends();
+  const { myProfile, setPhotoVisible, newCode, presenceVisible, setPresenceVisible, refreshAll } = useFriends();
   const [confirm, setConfirm] = useState(false);
   if (!myProfile) return null;
   const code = formatFriendCode(myProfile.friend_code);
@@ -120,6 +218,7 @@ const MyCode = () => {
   };
   return (
     <section className="mb-5 rounded-2xl bg-ui-fill/10 p-4" aria-label="Mon code d’ami">
+      <DisplayNameField className="mb-4" onSaved={refreshAll} />
       <p className="type-footnote font-semibold text-ui-label-2">Mon code d’ami</p>
       <div className="mt-1 flex items-center gap-2">
         <p className="flex-1 font-mono text-[1.625rem] font-semibold tracking-[0.12em]" aria-label={`Code ${code.split('').join(' ')}`}>{code}</p>
@@ -135,6 +234,15 @@ const MyCode = () => {
           aria-label="Montrer ma photo à mes amis"
         />
       </label>
+      <label className="flex min-h-11 items-center justify-between gap-3 type-callout">
+        <span>Montrer quand je suis en ligne</span>
+        <ToggleSwitch
+          checked={presenceVisible}
+          onCheckedChange={(v) => setPresenceVisible(v).catch((e) => toast.error('Réglage non enregistré', { description: friendlyError(e) }))}
+          aria-label="Montrer quand je suis en ligne"
+        />
+      </label>
+      {!presenceVisible ? <p className="type-footnote text-ui-label-2">Tu ne vois pas non plus quand tes amis sont en ligne.</p> : null}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
@@ -331,30 +439,55 @@ const Received = () => {
  * Paysage : liste à gauche, discussion à droite ; portrait : la liste, puis la discussion.
  */
 const FriendsView = ({ initialTab }) => {
-  const { enabled, ready, refreshAll, unreadMessages, incoming, inbox, friends, people } = useFriends();
+  const { enabled, ready, refreshAll, unreadMessages, incoming, inbox, people, groups } = useFriends();
   const [params, setParams] = useSearchParams();
   const wanted = params.get('chat');
+  const wantedGroup = params.get('group');
   const { invites: collabInvites } = useCollab();
   const wide = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [tab, setTab] = useState(initialTab || (inbox.length + (collabInvites?.length || 0) ? 'received' : 'messages'));
-  const [chat, setChat] = useState(null);
+  const [chat, setChat] = useState(null); // { id, isGroup, focusId }
+  const navigate = useNavigate();
+  const location = useLocation();
+  const pushed = Boolean(location.state?.senoteChat);
+
+  // Téléphone : la discussion prend tout l'écran, et le geste « retour » ramène à la liste.
+  const wasPushed = useRef(false);
+  useEffect(() => {
+    if (wasPushed.current && !pushed) setChat(null);
+    wasPushed.current = pushed;
+  }, [pushed]);
+  const opening = Boolean(wanted || wantedGroup || params.get('tab')); // adresse d'une notification, pas encore nettoyée
+  useEffect(() => {
+    if (chat && !wide && !pushed && !opening) navigate({ search: location.search }, { state: { senoteChat: true } });
+  }, [chat?.id, wide, opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeChat = () => {
+    if (pushed) navigate(-1);
+    else setChat(null);
+  };
 
   useEffect(() => {
     if (enabled) refreshAll();
   }, [enabled, refreshAll]);
 
-  // Notification touchée : `?chat=<ami>` ouvre sa discussion, une fois la liste des amis arrivée.
+  // Notification touchée : `?chat=<ami>` ou `?group=<groupe>` ouvre la discussion, une fois les listes arrivées.
   useEffect(() => {
-    if (!wanted || !ready) return;
-    const person = people.get(wanted);
-    if (person?.status === 'accepted') {
-      setTab('messages');
-      setChat(person);
-    }
+    if (!(wanted || wantedGroup) || !ready) return;
     const next = new URLSearchParams(params);
-    next.delete('chat');
-    setParams(next, { replace: true });
-  }, [wanted, ready, people]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (wantedGroup) {
+      if (!groups.some((g) => g.id === wantedGroup)) return; // liste des groupes pas encore à jour
+      setTab('messages');
+      setChat({ id: wantedGroup, isGroup: true });
+      next.delete('group');
+    } else {
+      if (people.get(wanted)?.status === 'accepted') {
+        setTab('messages');
+        setChat({ id: wanted, isGroup: false });
+      }
+      next.delete('chat');
+    }
+    setParams(next, { replace: true, state: location.state });
+  }, [wanted, wantedGroup, ready, people, groups]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Notification touchée : `?tab=friends` (demande d'ami) ou `?tab=received` (cahier, invitation).
   const wantedTab = params.get('tab');
@@ -366,8 +499,16 @@ const FriendsView = ({ initialTab }) => {
     }
     const next = new URLSearchParams(params);
     next.delete('tab');
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: location.state });
   }, [wantedTab]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ami retiré ou bloqué, groupe quitté (ici ou ailleurs) : sa discussion se ferme.
+  const gone = chat && ready && !(chat.isGroup ? groups.some((g) => g.id === chat.id) : people.get(chat.id)?.status === 'accepted');
+  useEffect(() => {
+    if (!gone) return undefined;
+    const timer = setTimeout(closeChat, 1500); // un groupe tout juste créé arrive avec un léger retard
+    return () => clearTimeout(timer);
+  }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) return null;
   const items = [
@@ -375,23 +516,33 @@ const FriendsView = ({ initialTab }) => {
     { id: 'friends', label: 'Amis', badge: incoming.length },
     { id: 'received', label: 'Reçus', badge: inbox.length + (collabInvites?.length || 0) },
   ];
-  const openChat = (p) => {
+  const openChat = (next, focusId) => {
     setTab('messages');
-    setChat(p);
+    setChat({ ...next, focusId });
+  };
+  const openPerson = (userId) => {
+    if (people.get(userId)?.status === 'accepted') openChat({ id: userId, isGroup: false });
   };
 
   const list = (
     <div className="min-w-0">
       <Segments value={tab} onChange={setTab} items={items} />
       {!ready ? <p className="px-2 pb-3 type-footnote text-ui-label-3">Mise à jour…</p> : null}
-      {tab === 'messages' && friends.length > 0 ? <NotifyCard /> : null}
-      {tab === 'messages' ? <Conversations onOpen={setChat} goFriends={() => setTab('friends')} /> : null}
-      {tab === 'friends' ? <Friends onChat={openChat} /> : null}
+      {tab === 'messages' ? <NotifyCard /> : null}
+      {tab === 'messages' ? <Conversations onOpen={openChat} selected={chat?.id} goFriends={() => setTab('friends')} /> : null}
+      {tab === 'friends' ? <Friends onChat={(p) => openChat({ id: p.user_id, isGroup: false })} /> : null}
       {tab === 'received' ? <Received /> : null}
     </div>
   );
   const thread = chat ? (
-    <ChatThread key={chat.user_id} person={chat} showBack={!wide} onBack={() => setChat(null)} />
+    <ChatThread
+      key={`${chat.id}:${chat.focusId || ''}`}
+      chat={chat}
+      focusId={chat.focusId}
+      showBack={!wide}
+      onBack={closeChat}
+      onOpenPerson={openPerson}
+    />
   ) : (
     <EmptyState icon={MessageCircle} title="Choisis une discussion" className="h-full" />
   );
@@ -405,8 +556,18 @@ const FriendsView = ({ initialTab }) => {
     );
   }
   return (
-    <div className="mx-auto h-[calc(100dvh-10rem)] w-full min-w-0 max-w-2xl sm:px-4 pb-4">
-      {chat ? <div className="h-full">{thread}</div> : <div className="h-full overflow-y-auto overscroll-contain">{list}</div>}
+    <div className="mx-auto h-[calc(100dvh-10rem)] w-full min-w-0 max-w-2xl px-3 pb-3 sm:px-4">
+      <div className="h-full overflow-y-auto overscroll-contain">{list}</div>
+      {chat
+        ? createPortal(
+            <div className="fixed inset-0 z-40 bg-ui-canvas text-ui-label">
+              <div className="mx-auto h-[100dvh] max-w-2xl px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4">
+                {thread}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 };

@@ -4,6 +4,7 @@ import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { accountInfo, useAuth } from '../../context/AuthContext';
+import DisplayNameField from './DisplayNameField';
 import TeacherNotice from './TeacherNotice';
 import { ROLES, roleLabel } from '../../lib/roles';
 import { levelInfo } from '../../lib/senia/storage';
@@ -63,7 +64,7 @@ const JoinClass = ({ focus = false }) => {
           placeholder="Code de classe"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          maxLength={12}
+          maxLength={20}
           autoComplete="off"
           className="min-h-11 min-w-0 flex-1 rounded-xl bg-ui-fill/15 px-3 font-mono uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         />
@@ -134,7 +135,7 @@ const RoleSettings = ({ focusCode = false }) => {
       )}
 
       <div className="rounded-2xl bg-ui-fill/10 p-4">
-        <p className="type-body">{info.name}</p>
+        <DisplayNameField className="mb-3" />
         <p className="type-footnote text-ui-label-2">{info.email}</p>
         {isSchoolEdition() ? (
           leaving ? (

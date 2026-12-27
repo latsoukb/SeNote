@@ -1,4 +1,5 @@
-import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread , applyIncoming } from './logic';
+import { MAX_FOLDER_SHARE, formatFriendCode, formatMessageTime, friendlyError, initials, mergeMessages, parseLookup, ringPositions, splitFriends, totalUnread , applyIncoming, chatRows, fold, isRetryable, presenceLabel, receiptOf,
+} from './logic';
 
 describe('recherche d’ami', () => {
   test('e-mail', () => {
@@ -87,5 +88,49 @@ describe('applyIncoming', () => {
   it('ne compte pas ce qui est lu à l’écran, ni un message déjà connu', () => {
     expect(applyIncoming(list, { sender_id: 'b', body: 'z', created_at: at(5) }, true)[0].unread).toBe(0);
     expect(applyIncoming(list, { sender_id: 'a', body: 'x', created_at: at(1) })).toBe(list);
+  });
+});
+
+describe('messagerie', () => {
+  const at = (s) => new Date(2026, 2, 10, 12, 0, s).toISOString();
+
+  test('accusés à deux : envoyé, distribué, lu', () => {
+    expect(receiptOf({ created_at: at(0) }, 'moi')).toBe('sent');
+    expect(receiptOf({ created_at: at(0), delivered_at: at(1) }, 'moi')).toBe('delivered');
+    expect(receiptOf({ created_at: at(0), delivered_at: at(1), read_at: at(2) }, 'moi')).toBe('read');
+  });
+
+  test('accusés de groupe : tous les membres présents à l’envoi, pas les nouveaux', () => {
+    const member = (user_id, read, delivered, joined = 0) => ({ user_id, joined_at: at(joined), last_read_at: at(read), last_delivered_at: at(delivered) });
+    const msg = { created_at: at(10) };
+    const list = [member('moi', 0, 0), member('a', 11, 11), member('b', 0, 11), member('nouveau', 0, 0, 20)];
+    expect(receiptOf(msg, 'moi', list)).toBe('delivered');
+    expect(receiptOf(msg, 'moi', [member('a', 11, 11), member('b', 12, 12)])).toBe('read');
+    expect(receiptOf(msg, 'moi', [])).toBe('sent');
+  });
+
+  test('une réponse en retard n’efface pas « lu »', () => {
+    const [m] = mergeMessages([{ id: 'a', created_at: at(0), read_at: at(1), delivered_at: at(1) }], [{ id: 'a', created_at: at(0), read_at: null }]);
+    expect(receiptOf(m, 'moi')).toBe('read');
+  });
+
+  test('réseau coupé : on réessaie ; refus du serveur : non', () => {
+    expect(isRetryable({ message: 'TypeError: Failed to fetch' })).toBe(true);
+    expect(isRetryable({ message: 'rate_limited' })).toBe(true);
+    expect(isRetryable({ message: 'not_allowed' })).toBe(false);
+  });
+
+  test('présence, recherche sans accents et liste unique triée', () => {
+    expect(presenceLabel({ online: true })).toBe('en ligne');
+    expect(presenceLabel(undefined)).toBe('');
+    expect(presenceLabel({ online: false, last_seen: at(0) }, Date.parse(at(30)))).toMatch(/^vu aujourd’hui à 12:00/);
+    expect(fold('  Élève Ndèye ')).toBe('eleve ndeye');
+    const rows = chatRows(
+      [{ user_id: 'a', last_at: at(1), last_body: 'x', unread: 2 }],
+      new Map([['a', { display_name: 'Awa' }]]),
+      [{ id: 'g', name: 'Maths', last_at: at(5), last_sender: 'moi', last_body: 'y' }],
+      'moi'
+    );
+    expect(rows.map((r) => [r.name, r.isGroup, r.fromMe])).toEqual([['Maths', true, true], ['Awa', false, undefined]]);
   });
 });
