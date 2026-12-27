@@ -233,3 +233,9 @@ en offre gratuite).
 `supabase functions deploy jokko-login --no-verify-jwt` : seulement pour les anciens comptes à identifiant.
 
 Reprendre les données de l'ancien serveur : `scripts/reprendre-anciens-messages.mjs` dans le dépôt JokkoNote.
+
+## Drive de l'édition école sans son secret (`google-drive-auth?school=1`)
+
+Tant que `GOOGLE_DRIVE_SCHOOL_CLIENT_SECRET` manque, la fonction passe par l'ancien serveur `senote.onrender.com`, qui le détient.
+`GET ?school=1` répond `"direct": false` dans ce cas. Le secret se lit dans Render : service `senote`, Environment,
+`GOOGLE_CLIENT_SECRET` ; il se pose avec `bash scripts/poser-secret-drive.sh ecole`. Ne supprimer Render qu'à `"direct": true`.

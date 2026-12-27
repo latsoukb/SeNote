@@ -11,7 +11,8 @@ export interface DriveDeps {
   clientSecret: string;
   redirectUri: string; // l'adresse de cette fonction
   returnUrls: string[];
-  school?: { clientId: string; clientSecret: string; redirectUris: string[] };
+  /** `relay` : l'ancien serveur, qui détient le secret école tant qu'il n'est pas posé ici. */
+  school?: { clientId: string; clientSecret: string; redirectUris: string[]; relay?: string };
   getUser: (token: string) => Promise<User | null>;
   fetch: typeof fetch;
 }
@@ -33,12 +34,14 @@ const returnUrlOf = (state: string): string => {
   }
 };
 
-const google = async (deps: DriveDeps, params: URLSearchParams) => {
-  const res = await deps.fetch("https://oauth2.googleapis.com/token", {
+const google = async (deps: DriveDeps, params: URLSearchParams) =>
+  answer(await deps.fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: params,
-  });
+  }));
+
+const answer = async (res: Response) => {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) return json(400, { error: String(data.error ?? "google_error") });
   return json(200, { access_token: data.access_token, refresh_token: data.refresh_token, expires_in: data.expires_in, scope: data.scope });
@@ -49,12 +52,13 @@ const short = (v: unknown): v is string => typeof v === "string" && v.length > 0
 /** Édition école : messages au format que les tablettes envoient déjà. */
 async function handleSchool(req: Request, deps: DriveDeps): Promise<Response> {
   const school = deps.school;
-  const ready = Boolean(school?.clientId && school?.clientSecret);
-  if (req.method === "GET") return json(ready ? 200 : 503, { ok: ready });
+  const direct = Boolean(school?.clientId && school?.clientSecret);
+  const ready = direct || Boolean(school?.relay);
+  if (req.method === "GET") return json(ready ? 200 : 503, { ok: ready, direct });
   if (!school || !ready) return json(503, { error: "not_configured" });
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return json(400, { error: "invalid_action" });
-  const params = new URLSearchParams({ client_id: school.clientId, client_secret: school.clientSecret });
+  const params = new URLSearchParams();
   if (body.grant_type === "refresh_token" && short(body.refresh_token)) {
     params.set("grant_type", "refresh_token");
     params.set("refresh_token", body.refresh_token);
@@ -64,6 +68,20 @@ async function handleSchool(req: Request, deps: DriveDeps): Promise<Response> {
     params.set("code_verifier", body.code_verifier);
     params.set("redirect_uri", body.redirect_uri);
   } else return json(400, { error: "invalid_action" });
+  if (!direct) {
+    try {
+      return await answer(await deps.fetch(school.relay!, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(params)),
+        signal: AbortSignal.timeout(90_000), // l'ancien serveur dort : son réveil prend jusqu'à une minute
+      }));
+    } catch {
+      return json(503, { error: "relay_unreachable" });
+    }
+  }
+  params.set("client_id", school.clientId);
+  params.set("client_secret", school.clientSecret);
   return google(deps, params);
 }
 

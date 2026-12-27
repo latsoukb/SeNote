@@ -68,5 +68,27 @@ test("école : sans session SeNote, avec son propre client, et seulement vers se
   assert.equal(calls.length, before, "Google n'est pas appelé");
   assert.equal((await ask({ grant_type: "refresh_token", refresh_token: "r" }, deps)).status, 503);
   assert.equal((await get("school=1")).status, 503);
-  assert.deepEqual(await (await get("school=1", { ...deps, school })).json(), { ok: true });
+  assert.deepEqual(await (await get("school=1", { ...deps, school })).json(), { ok: true, direct: true });
+});
+
+test("école sans secret : l'ancien serveur fait l'échange ; avec le secret, il n'est plus appelé", async () => {
+  const seen: string[] = [];
+  let relayed: unknown;
+  const school = { clientId: "ecole", clientSecret: "", redirectUris: ["https://ecole.example/"], relay: "https://relais.example/token" };
+  const via = (s: typeof school, down = false): DriveDeps => ({ ...deps, school: s, fetch: (async (u: string, init: RequestInit) => {
+    seen.push(u);
+    if (down) throw new Error("injoignable");
+    if (u === school.relay) relayed = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ access_token: "a", expires_in: 3600, id_token: "caché" }), { status: 200 });
+  }) as typeof fetch });
+  const ask = (body: unknown, d: DriveDeps) => handleDriveAuth(new Request(`${URL_}?school=1`, { method: "POST", body: JSON.stringify(body) }), d);
+  const code = { code: "c", code_verifier: "v", redirect_uri: "https://ecole.example/", autre: "x" };
+  assert.deepEqual(await (await ask(code, via(school))).json(), { access_token: "a", expires_in: 3600 });
+  assert.deepEqual(relayed, { grant_type: "authorization_code", code: "c", code_verifier: "v", redirect_uri: "https://ecole.example/" });
+  assert.equal((await ask({ ...code, redirect_uri: "https://evil.example/" }, via(school))).status, 400);
+  assert.equal((await ask(code, via(school, true))).status, 503);
+  assert.deepEqual(await (await get("school=1", via(school))).json(), { ok: true, direct: false });
+  seen.length = 0;
+  await ask(code, via({ ...school, clientSecret: "s" }));
+  assert.deepEqual(seen, ["https://oauth2.googleapis.com/token"]);
 });
