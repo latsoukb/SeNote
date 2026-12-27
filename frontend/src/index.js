@@ -8,6 +8,7 @@ import { installPenTap } from "@/lib/penTap";
 import { watchScrollRows } from './lib/scrollHint';
 import { guardPointerCapture } from "@/lib/pointer";
 import { installFreshVersion } from "@/lib/freshVersion";
+import { keepAppOffline } from "@/lib/offlineApp";
 import installNoBounce from "@/lib/noBounce";
 
 guardPointerCapture();
@@ -41,7 +42,10 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 installPenTap();
-if (!isNative) installFreshVersion();
+if (!isNative) {
+  installFreshVersion();
+  keepAppOffline();
+}
 
 initTelemetry({
   platform: window.Capacitor?.getPlatform?.() || "web",

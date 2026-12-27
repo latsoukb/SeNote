@@ -11,11 +11,12 @@ import {
 import { ensureNotebookSections, insertSection, notebookHasContent } from '../lib/notebookSections';
 import { dedupeById, dedupeNotebooks, mergeWorkspaces } from '../lib/workspaceMerge';
 import { deleteFolderPlan, ensureFolderPath, moveFolderTo, restoreFolderPlan } from '../lib/folderTree';
+import { merge3 } from '../lib/workspaceDelta';
 import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { addTrashed, restoreNotebook, trashNotebook } from '../lib/trashOps';
 import { markPurged, wasPurged } from '../lib/sync/purged';
-import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit, workspaceUnread } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit, workspaceUnread, writeJournal, followOtherTabs, announceLoadProblem } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
@@ -64,6 +65,12 @@ const emptyLibrary = () => ({
 });
 
 const defaultData = () => emptyLibrary();
+
+/** Enregistrement complet après une pause, et au plus tard au bout de ce délai si on écrit sans s'arrêter. */
+const SAVE_PAUSE_MS = 400;
+const SAVE_MAX_MS = 4000;
+/** Entre deux, le journal note les derniers traits à ce rythme (petit, sans gêner l'écriture). */
+const JOURNAL_MS = 250;
 
 export const NotesProvider = ({ children }) => {
   const [folders, setFolders] = useState([]);
@@ -123,6 +130,8 @@ export const NotesProvider = ({ children }) => {
   const [driveSyncing, setDriveSyncing] = useState(false);
   const [lastDriveSync, setLastDriveSync] = useState(null);
   const saveTimerRef = useRef(null);
+  const journalTimerRef = useRef(null);
+  const unsavedSinceRef = useRef(null);
   const driveTimerRef = useRef(null);
   const driveDebounceRef = useRef(null);
   const workspaceRef = useRef({ folders, notebooks, trash });
@@ -263,6 +272,19 @@ export const NotesProvider = ({ children }) => {
     return () => clearTimeout(timer);
   }, [bootSyncDone]);
 
+  // SeNote ouvert dans un autre onglet : ce qu'il enregistre arrive ici, réuni avec ce qui a changé ici.
+  useEffect(() => {
+    if (!ready) return undefined;
+    return followOtherTabs(() => workspaceRef.current, (whole, from = workspaceRef.current) => {
+      const join = (key) => (prev) => (prev === from[key] ? whole[key] : merge3(from[key], prev, whole[key]));
+      const live = workspaceRef.current;
+      workspaceRef.current = { folders: join('folders')(live.folders), notebooks: join('notebooks')(live.notebooks), trash: join('trash')(live.trash) };
+      setFolders(join('folders'));
+      setNotebooksRaw(join('notebooks'));
+      setTrash(join('trash'));
+    });
+  }, [ready]);
+
   const isAutoSyncEnabled = useCallback(() => {
     try {
       const raw = localStorage.getItem('senote-settings-v1');
@@ -360,20 +382,28 @@ export const NotesProvider = ({ children }) => {
       toast.error(
         detail.reason === 'unread'
           ? 'Tes cahiers n’ont pas pu être relus. Ferme complètement SeNote puis rouvre-le : rien n’est effacé.'
+          : detail.reason === 'damaged'
+          ? 'Les cahiers de cet appareil sont abîmés et n’ont pas pu être relus. Une copie est mise de côté. Connecte Google Drive pour retrouver ceux qui y sont.'
           : detail.reason === 'too-large'
           ? 'Cahiers trop lourds pour le stockage local : supprimez des PDF ou des cahiers.'
           : 'Stockage local plein : vos notes ne sont plus sauvegardées. Supprimez des PDF ou des cahiers.',
-        { id: 'senote-storage-full', duration: 10000 }
+        { id: 'senote-storage-full', duration: detail.reason === 'damaged' ? 30000 : 10000 }
       );
     };
     window.addEventListener(STORAGE_FULL_EVENT, onStorageFull);
     return () => window.removeEventListener(STORAGE_FULL_EVENT, onStorageFull);
   }, []);
+  useEffect(() => {
+    if (!ready) return undefined;
+    const timer = setTimeout(announceLoadProblem, 1000);
+    return () => clearTimeout(timer);
+  }, [ready]);
 
   useEffect(() => {
     if (!ready) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     const since = Date.now();
+    if (unsavedSinceRef.current === null) unsavedSinceRef.current = since;
     const run = async () => {
       // La sauvegarde bloque l'écran un instant : pas au milieu d'un trait (5 s d'attente au plus).
       if (isPenSessionActive() && Date.now() - since < 5000) {
@@ -381,10 +411,17 @@ export const NotesProvider = ({ children }) => {
         return;
       }
       saveTimerRef.current = null;
-      await persist({ folders, notebooks, trash }, false);
+      unsavedSinceRef.current = null;
+      await persist(workspaceRef.current, false);
       scheduleDriveSync();
     };
-    saveTimerRef.current = setTimeout(run, 400);
+    if (!journalTimerRef.current) {
+      journalTimerRef.current = setTimeout(() => {
+        journalTimerRef.current = null;
+        if (saveTimerRef.current && !writeJournal(workspaceRef.current)) saveWorkspace(workspaceRef.current);
+      }, JOURNAL_MS);
+    }
+    saveTimerRef.current = setTimeout(run, Math.max(0, Math.min(SAVE_PAUSE_MS, unsavedSinceRef.current + SAVE_MAX_MS - since)));
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };

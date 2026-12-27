@@ -3,6 +3,7 @@
 // et jamais perdre les donnees a cause d'un JSON corrompu ou du quota.
 import { scopedKey } from './accountScope';
 import { createStore } from './idbStore';
+import { diff, mergeWorkspace3, patch } from './workspaceDelta';
 
 const BASE_KEY = 'senote-data-v3';
 /** Clés du compte actif (inchangées en édition école et pour le propriétaire de l'appareil). */
@@ -23,8 +24,94 @@ let currentSize = 0; // taille du dernier etat rangé à part
 let unread = false; // l'etat rangé à part n'a pas pu être relu : on n'écrit plus par-dessus
 let sequence = 0;
 let previousApart = null;
+
+/** Cet onglet. `known` : dernier état commun avec le stockage (`raw` tel qu'écrit, `base` en objets, `seen` par onglet). */
+const TAB = Math.random().toString(36).slice(2, 10);
+const MAX_SEEN = 40;
+let known = { key: null, raw: null, base: null, seen: {} };
+let turn = 0; // rang des écritures de cet onglet
+let written = 0; // rang de la dernière réussie
+let latest = null; // dernier état confié au journal
+let absorbed = []; // journaux d'une session interrompue, repris dans l'état chargé
+let problem = null; // 'unread' ou 'damaged' : ce que la lecture du démarrage n'a pas pu relire
+let listener = null; // l'application, prévenue de ce qu'un autre onglet a écrit
+
+const EMPTY = { folders: [], notebooks: [], trash: { notebooks: [], pages: [] } };
+const parts = (w) => ({ folders: w?.folders || [], notebooks: w?.notebooks || [], trash: w?.trash || EMPTY.trash });
+
+/* Journal : ce qui a changé depuis le dernier enregistrement complet. Petit et écrit tout de suite, il
+   survit à un plantage, et à une fermeture plus rapide qu'IndexedDB. Un par onglet. */
+const journalPrefix = () => `${scopedKey(`${BASE_KEY}.journal`)}.`;
+const journalKeys = () => {
+  try {
+    return Object.keys(localStorage).filter((k) => k.startsWith(journalPrefix()));
+  } catch {
+    return [];
+  }
+};
+const drop = (key) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignoré */
+  }
+};
+
+/** Note ce qui n'est pas encore enregistré. Faux si ce n'est pas possible : il faut alors tout enregistrer. */
+export const writeJournal = (data) => {
+  if (unread || !known.base || known.key !== storageKey()) return false;
+  latest = data;
+  const delta = diff(parts(known.base), parts(data));
+  const key = journalPrefix() + TAB;
+  if (!delta) {
+    drop(key);
+    return true;
+  }
+  return writeRaw(key, JSON.stringify({ at: Date.now(), delta }));
+};
+
+const readJournals = () =>
+  journalKeys()
+    .map((key) => {
+      try {
+        return { key, ...JSON.parse(readRaw(key)) };
+      } catch {
+        return { key };
+      }
+    })
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
+
+/** L'état `data` est enregistré : il devient la base commune, le journal ne garde que la suite. */
+const remember = (raw, data, seen) => {
+  known = { key: storageKey(), raw, base: data, seen };
+  written = seen[TAB];
+  absorbed.forEach(drop);
+  absorbed = [];
+  if (latest && latest !== data) writeJournal(latest);
+  else drop(journalPrefix() + TAB);
+};
+
+const nextSeen = (theirs) => {
+  turn += 1;
+  const { [TAB]: _mine, ...others } = { ...known.seen, ...theirs };
+  return Object.fromEntries([...Object.entries(others).slice(1 - MAX_SEEN), [TAB, turn]]);
+};
+
+/** Un autre onglet a écrit : sa version et la mienne réunies. S'il n'avait pas lu ma dernière écriture, rien n'est pris pour une suppression. */
+const reunite = (mine, theirs, seen) => {
+  const sawMe = !written || (seen?.[TAB] || 0) >= written;
+  return mergeWorkspace3(sawMe ? known.base : null, parts(mine), parts(theirs));
+};
+
+const locked = (action) =>
+  typeof navigator !== 'undefined' && navigator.locks?.request ? navigator.locks.request(storageKey(), action) : action();
+
+/** À dire une fois l'écran affiché : pendant la lecture, rien ne peut encore montrer un message. */
+export const announceLoadProblem = () => problem && notifyStorageFull({ reason: problem });
+
+const setAsideKey = () => scopedKey('senote-illisible');
 /** Vrai si les données de l'appareil n'ont pas pu être relues : aucun ménage ne doit avoir lieu. */
-export const workspaceUnread = () => unread;
+export const workspaceUnread = () => unread || Boolean(readRaw(setAsideKey()));
 
 const isPointer = (raw) => {
   try {
@@ -68,17 +155,14 @@ const readRaw = (key) => {
   }
 };
 
+// L'appelant décide s'il faut alerter : souvent, IndexedDB prend le relais et rien n'est perdu.
 const writeRaw = (key, raw) => {
   if (typeof window === 'undefined') return false;
   try {
     localStorage.setItem(key, raw);
     return true;
   } catch (err) {
-    if (isQuotaError(err)) {
-      notifyStorageFull({ reason: 'quota', key });
-    } else {
-      console.warn('Ecriture stockage impossible', err);
-    }
+    if (!isQuotaError(err)) console.warn('Ecriture stockage impossible', err);
     return false;
   }
 };
@@ -126,6 +210,7 @@ export const unwrapWorkspace = (payload) => {
       notebooks: payload.notebooks,
       trash: payload.trash ?? { notebooks: [], pages: [] },
       savedAt: payload.savedAt ?? 0,
+      ...(payload.seen ? { seen: payload.seen } : {}),
     };
   }
   return null;
@@ -133,9 +218,7 @@ export const unwrapWorkspace = (payload) => {
 
 // Lecture : primaire, sinon secours (avec reparation), sinon anciennes cles.
 // Un JSON corrompu ne donne jamais une bibliotheque vide.
-export const loadWorkspace = async () => {
-  unread = false;
-  currentSize = 0;
+const loadStored = async () => {
   if (isPointer(readRaw(storageKey()))) {
     const kept = unwrapWorkspace(await overflow.get(storageKey())) || unwrapWorkspace(await overflow.get(backupKey()));
     if (kept) {
@@ -144,7 +227,7 @@ export const loadWorkspace = async () => {
       return kept;
     }
     unread = true;
-    notifyStorageFull({ reason: 'unread' });
+    problem = 'unread';
     return null;
   }
   const primary = parseWorkspace(readRaw(storageKey()));
@@ -167,18 +250,123 @@ export const loadWorkspace = async () => {
       return legacy;
     }
   }
+  return setAside();
+};
+
+/**
+ * Les deux copies existent mais ne se lisent plus. Elles sont mises de côté (jamais effacées) et l'élève est
+ * prévenu ; sans place pour les garder, plus rien n'est écrit par-dessus.
+ */
+const setAside = async () => {
+  const damaged = [storageKey(), backupKey()].map((key) => [key, readRaw(key)]).filter(([, raw]) => raw);
+  if (!damaged.length) return null;
+  const at = Date.now();
+  let kept = hasOverflow();
+  for (const [key, raw] of damaged) kept = kept && (await overflow.set(`${key}.illisible.${at}`, raw)) === true;
+  if (kept && writeRaw(setAsideKey(), String(at))) damaged.forEach(([key]) => drop(key));
+  else unread = true;
+  problem = unread ? 'unread' : 'damaged';
   return null;
+};
+
+const seenIn = (payload) => payload?.seen || {};
+
+export const loadWorkspace = async () => {
+  unread = false;
+  problem = null;
+  currentSize = 0;
+  latest = null;
+  absorbed = [];
+  const before = readRaw(storageKey());
+  const stored = await loadStored();
+  known = { key: storageKey(), raw: isPointer(before) ? before : readRaw(storageKey()), base: stored || EMPTY, seen: stored?.seen || {} };
+  if (unread) return null;
+  // Fermeture brutale : ce qui n'était que dans le journal revient.
+  const journals = readJournals();
+  if (!journals.length) return stored;
+  absorbed = journals.map((j) => j.key);
+  const usable = journals.filter((j) => j.delta);
+  if (!usable.length) return stored;
+  try {
+    const whole = usable.reduce((w, j) => patch(w, j.delta), parts(stored));
+    if (isEmptyWorkspace(whole)) return stored;
+    bootLoadedValid = true;
+    return { ...whole, savedAt: Math.max(stored?.savedAt || 0, ...usable.map((j) => j.at || 0)) };
+  } catch (err) {
+    console.warn('Journal illisible', err);
+    return stored;
+  }
+};
+
+/** Ce que contient le stockage, écrit par un autre onglet ; null si illisible. */
+const readOther = async (raw) => (isPointer(raw) ? overflow.get(storageKey()) : JSON.parse(raw));
+
+/**
+ * Prévient l'application quand un autre onglet a enregistré. `getLive()` rend l'état courant, `apply(état)`
+ * reçoit la réunion des deux. Rend de quoi arrêter.
+ */
+export const followOtherTabs = (getLive, apply) => {
+  const check = async () => {
+    const raw = readRaw(storageKey());
+    if (unread || !raw || known.key !== storageKey() || raw === known.raw) return;
+    let theirs;
+    try {
+      theirs = await readOther(raw);
+    } catch {
+      return;
+    }
+    if (!unwrapWorkspace(theirs)) return;
+    if (readRaw(storageKey()) !== raw) {
+      check(); // écrit de nouveau pendant la lecture
+      return;
+    }
+    const live = getLive();
+    const whole = reunite(live, theirs, theirs.seen);
+    known = { key: storageKey(), raw, base: parts(theirs), seen: seenIn(theirs) };
+    if (latest) writeJournal(whole);
+    apply(whole);
+  };
+  const onStorage = (e) => {
+    if (e.key === storageKey() && e.newValue) check();
+  };
+  listener = apply;
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listener = null;
+    window.removeEventListener('storage', onStorage);
+  };
 };
 
 // Ecriture : try/catch quota + copie de secours de l'etat precedent.
 // Renvoie null si la sauvegarde a ete refusee (vide suspecte, trop gros, quota).
 export const saveWorkspace = async (data) => {
-  const payload = wrapWorkspace(data);
-  const raw = JSON.stringify(payload);
   sequence += 1;
   const mine = sequence;
-
   if (unread) return null;
+
+  const shared = known.key === storageKey();
+  if (shared) latest = data;
+  const stored = readRaw(storageKey());
+  const { base } = known;
+  if (shared && stored && stored === known.raw && base.folders === data.folders && base.notebooks === data.notebooks && base.trash === data.trash) {
+    return wrapWorkspace(data); // déjà enregistré tel quel
+  }
+
+  // Un autre onglet a écrit depuis : on réunit, on n'écrase pas.
+  let other = null;
+  if (shared && stored && stored !== known.raw) {
+    if (isPointer(stored)) return saveApart(data, mine);
+    try {
+      other = JSON.parse(stored);
+    } catch {
+      other = null;
+    }
+    if (!unwrapWorkspace(other)) other = null;
+  }
+  const whole = other ? reunite(data, other, other.seen) : data;
+  const seen = nextSeen(seenIn(other));
+  const payload = { ...wrapWorkspace(whole), seen };
+  const raw = JSON.stringify(payload);
   if (raw.length > limit()) {
     notifyStorageFull({ reason: 'too-large', size: raw.length, limit: limit() });
     return null;
@@ -195,42 +383,77 @@ export const saveWorkspace = async (data) => {
 
   // Le cas courant s'ecrit tout de suite, sans attendre (fermeture de l'application comprise).
   if (raw.length <= WORKSPACE_SIZE_LIMIT) {
-    const previousRaw = readRaw(storageKey());
     if (writeRaw(storageKey(), raw)) {
       // Copie de secours = etat precedent (celui d'avant cette ecriture).
       // S'il n'y a pas encore de secours, on y met l'etat courant.
-      const keep = previousRaw && previousRaw !== raw && !isPointer(previousRaw) ? previousRaw : null;
+      const keep = stored && stored !== raw && !isPointer(stored) ? stored : null;
       if (keep) writeRaw(backupKey(), keep);
       else if (!readRaw(backupKey())) writeRaw(backupKey(), raw);
       currentSize = 0;
       bootLoadedValid = true;
+      settle(raw, data, whole, seen);
       return payload;
     }
-    if (!hasOverflow()) return null;
-  }
-
-  // Trop gros pour localStorage : rangé dans IndexedDB, avec l'etat precedent en secours.
-  const [main, spare] = [storageKey(), backupKey()];
-  if (previousApart) await overflow.set(spare, previousApart);
-  if (!(await overflow.set(main, payload))) {
-    notifyStorageFull({ reason: 'quota' });
-    return null;
-  }
-  previousApart = payload;
-  if (mine !== sequence) return payload; // une ecriture plus recente a pris le relais
-  const pointer = JSON.stringify({ version: 3, apart: true, savedAt: payload.savedAt });
-  if (!writeRaw(main, pointer)) {
-    // Plus de place même pour le renvoi : la copie de secours de localStorage la rend.
-    try {
-      localStorage.removeItem(spare);
-    } catch {
+    if (!hasOverflow()) {
+      notifyStorageFull({ reason: 'quota', key: storageKey() });
       return null;
     }
-    if (!writeRaw(main, pointer)) return null;
   }
-  currentSize = raw.length;
-  bootLoadedValid = true;
-  return payload;
+  return saveApart(data, mine, other ? null : { payload, size: raw.length });
+};
+
+/** Après une écriture : base commune à jour, et l'application apprend ce qui venait d'un autre onglet. */
+const settle = (raw, data, whole, seen) => {
+  if (whole !== data && latest === data) latest = whole;
+  remember(raw, whole, seen);
+  if (whole !== data) listener?.(whole, data);
+};
+
+// Trop gros pour localStorage : rangé dans IndexedDB, avec l'etat precedent en secours. Le journal, lui, est
+// écrit avant toute attente : une fermeture au milieu ne perd rien.
+const saveApart = async (data, mine, ready = null) => {
+  writeJournal(data);
+  return locked(async () => {
+    if (mine !== sequence) return wrapWorkspace(data); // une ecriture plus recente a pris le relais
+    const [main, spare] = [storageKey(), backupKey()];
+    const stored = readRaw(main);
+    let other = null;
+    if (known.key === main && stored && stored !== known.raw) {
+      other = await readOther(stored).catch(() => null);
+      if (!unwrapWorkspace(other)) other = null;
+    }
+    if (mine !== sequence) return wrapWorkspace(data);
+    const whole = other ? reunite(data, other, other.seen) : data;
+    const made = !other && ready ? ready : { payload: { ...wrapWorkspace(whole), seen: nextSeen(seenIn(other)) } };
+    const { payload } = made;
+    const { seen } = payload;
+    const size = made.size || JSON.stringify(payload).length;
+    if (size > limit()) {
+      notifyStorageFull({ reason: 'too-large', size, limit: limit() });
+      return null;
+    }
+    if (previousApart) await overflow.set(spare, previousApart);
+    if (!(await overflow.set(main, payload))) {
+      notifyStorageFull({ reason: 'quota' });
+      return null;
+    }
+    previousApart = payload;
+    const pointer = JSON.stringify({ version: 3, apart: true, savedAt: payload.savedAt, by: `${TAB}.${turn}` });
+    // Un petit état écrit pendant l'attente est plus récent : il reste, sauf s'il n'existe plus.
+    if (mine !== sequence && readRaw(main) !== stored) return payload;
+    if (!writeRaw(main, pointer)) {
+      // Plus de place même pour le renvoi : la copie de secours de localStorage la rend.
+      drop(spare);
+      if (!writeRaw(main, pointer)) {
+        notifyStorageFull({ reason: 'quota' });
+        return null;
+      }
+    }
+    currentSize = size;
+    bootLoadedValid = true;
+    settle(pointer, data, whole, seen);
+    return payload;
+  });
 };
 
 /** Taille estimee du JSON workspace (octets). */

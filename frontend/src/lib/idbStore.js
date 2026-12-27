@@ -19,6 +19,11 @@ export const createStore = (dbName) => {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     })),
+    keys: () => run('readonly', (s) => new Promise((resolve, reject) => {
+      const req = s.getAllKeys();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    })),
     /** Vrai si la valeur est bien enregistrée. */
     set: (key, value) => write((s) => s.put(value, key)),
     remove: (key) => write((s) => s.delete(key)),

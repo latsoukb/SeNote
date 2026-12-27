@@ -197,7 +197,7 @@ export const SeniaProvider = ({ children }) => {
                 ...c,
                 updatedAt: Date.now(),
                 messages: exists
-                  ? c.messages.map((m) => (m.id === seniaId ? { ...m, text: textNow, ...extra } : m))
+                  ? c.messages.map((m) => (m.id === seniaId ? { ...m, text: textNow, partial: false, ...extra } : m))
                   : [...c.messages, { id: seniaId, role: 'senia', text: textNow, kind: 'answer', streaming: false, createdAt: Date.now(), ...extra }],
               };
             })
@@ -211,7 +211,7 @@ export const SeniaProvider = ({ children }) => {
             images: sent.images,
             documents: withEarlierDocuments(history, sent.documents),
             level,
-            onDelta: (t) => upsert(t),
+            onDelta: (t) => upsert(t, { partial: true }),
           });
           upsert(reply.text, reply.via ? { via: reply.via, provider: reply.provider, fallback: Boolean(reply.fallback) } : {});
           if (reply.quota) setServerQuota({ used: reply.quota.used, limit: reply.quota.limit });

@@ -66,7 +66,11 @@ export const AuthProvider = ({ children }) => {
     (async () => {
       const code = takeWebAuthCode();
       if (code) await finish(code);
-      else await supabase.auth.getSession().catch(() => {});
+      else {
+        // Jeton périmé et réseau absent ou lent : le compte mémorisé ouvre les cahiers sans attendre la réponse.
+        const session = supabase.auth.getSession().catch(() => {});
+        await (readStoredUser() ? Promise.race([session, new Promise((done) => setTimeout(done, 2000))]) : session);
+      }
       if (!cancelled) setReady(true);
     })();
 

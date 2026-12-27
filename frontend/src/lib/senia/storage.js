@@ -77,9 +77,18 @@ export const saveLevel = (value) => write(LEVEL_KEY(), value);
 
 /* ── Conversations ────────────────────────────────────────────────────── */
 
+const INTERRUPTED = 'La réponse a été interrompue.';
+/** SeNote fermé pendant une réponse : le début reste, et la coupure est dite au lieu de passer pour la fin. */
+const closeInterrupted = (c) => {
+  const messages = (c.messages || []).map(({ partial, ...m }) => (partial ? { ...m, text: `${m.text || ''}\n\n*${INTERRUPTED}*`.trim() } : m));
+  const last = messages[messages.length - 1];
+  if (last?.role === 'eleve') messages.push({ id: `${last.id}-coupee`, role: 'senia', text: INTERRUPTED, kind: 'error', createdAt: last.createdAt });
+  return { ...c, messages };
+};
+
 export const loadConversations = () => {
   const v = read(CONVERSATIONS_KEY(), null);
-  return Array.isArray(v?.conversations) ? v.conversations : [];
+  return Array.isArray(v?.conversations) ? v.conversations.map(closeInterrupted) : [];
 };
 
 /**

@@ -12,8 +12,9 @@ const need = () => {
   return supabase;
 };
 const call = async (fn, args) => {
-  const { data, error } = await need().rpc(fn, args);
-  if (error) throw error;
+  const { data, error, status } = await need().rpc(fn, args);
+  // Le code HTTP n'est pas dans l'erreur : sans lui, une panne du serveur passe pour un refus.
+  if (error) throw Object.assign(error, { status });
   return data;
 };
 const first = (data) => (Array.isArray(data) ? data[0] : data) ?? null;

@@ -570,7 +570,7 @@ const AccountSection = () => {
             </span>
           </Row>
         ) : null}
-        <Row label="Libérer cet appareil" description="Efface les cahiers d’ici (ils restent sur ton Drive) et te déconnecte.">
+        <Row label="Libérer cet appareil" description={erasing ? 'Les enregistrements audio, l’emploi du temps, les révisions, les examens et les discussions SeNia de cet appareil sont aussi effacés. Ils ne sont pas sur ton Drive.' : 'Efface les cahiers d’ici (ils restent sur ton Drive) et te déconnecte.'}>
           {erasing ? (
             <span className="flex gap-2">
               <ActionButton variant="plain" onClick={() => setErasing(false)}>Annuler</ActionButton>

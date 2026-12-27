@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { useAuth, accountInfo } from './AuthContext';
 import { useNotes } from './NotesContext';
 import { useFriends } from './FriendsContext';
+import { scopedKey } from '../lib/accountScope';
 import { isPublicEdition } from '../lib/edition';
 import * as api from '../lib/collab/api';
 import { clearLive, receiveLive, setLiveSender } from '../lib/collab/live';
@@ -35,20 +36,27 @@ const DEVICE = Math.random().toString(36).slice(2, 10);
 const PUSH_MS = 100;
 /** Filet de sécurité : le cahier ouvert est relu à ce rythme même si le temps réel se tait. */
 const OPEN_PULL_MS = 4_000;
-const LEFT_KEY = 'senote-collab-left';
+/** Partages quittés ou arrêtés ici, pas encore confirmés par le serveur (propre au compte). */
+const LEFT_KEY = () => scopedKey('senote-collab-left');
 const readLeft = () => {
   try {
-    return new Set(JSON.parse(localStorage.getItem(LEFT_KEY) || '[]'));
+    return new Set(JSON.parse(localStorage.getItem(LEFT_KEY()) || '[]'));
   } catch {
     return new Set();
   }
 };
 const writeLeft = (set) => {
   try {
-    localStorage.setItem(LEFT_KEY, JSON.stringify([...set]));
+    localStorage.setItem(LEFT_KEY(), JSON.stringify([...set]));
   } catch {
     /* ignoré */
   }
+};
+const markLeft = (id, on = true) => {
+  const set = readLeft();
+  if (on) set.add(id);
+  else set.delete(id);
+  writeLeft(set);
 };
 const mediaKeysSignature = (nb) => mediaKeys(nb).sort().join(',');
 const copyId = (id) => `${id}-copie-${Date.now().toString(36)}`;
@@ -69,6 +77,8 @@ const PublicCollabProvider = ({ children }) => {
   const { friends } = useFriends();
   const [rows, setRows] = useState([]);
   const [invites, setInvites] = useState([]);
+  const invitesRef = useRef(invites);
+  invitesRef.current = invites;
   const [members, setMembers] = useState({});
   const [presence, setPresence] = useState({});
   const [target, setTarget] = useState(null);
@@ -253,14 +263,8 @@ const PublicCollabProvider = ({ children }) => {
         } else {
           await lastRead(id).catch(() => {}); // hors ligne : je garde ce que j'ai déjà
           ended.current.add(id);
-          const left = readLeft();
-          left.add(id);
-          writeLeft(left);
-          api.leave(id).then(() => {
-            const rest = readLeft();
-            rest.delete(id);
-            writeLeft(rest);
-          }).catch(() => {}); // réessayé au prochain rafraîchissement
+          markLeft(id);
+          api.leave(id).then(() => markLeft(id, false)).catch(() => {}); // réessayé au prochain rafraîchissement
         }
       } catch (err) {
         toast.error('Partage non arrêté', { description: collabError(err, 'Vérifie ta connexion, puis réessaie.') });
@@ -291,12 +295,12 @@ const PublicCollabProvider = ({ children }) => {
     const left = readLeft();
     const serverIds = new Set(list.map((r) => r.id));
 
-    // Départs en attente (quitté hors ligne) : on réessaie.
-    for (const id of [...left]) {
-      if (!serverIds.has(id)) left.delete(id);
-      else api.leave(id).catch(() => {});
+    // Départs et fins de partage en attente (faits hors ligne) : on réessaie.
+    for (const id of left) {
+      const row = list.find((r) => r.id === id);
+      if (!row || row.deleted) markLeft(id, false);
+      else (row.role === 'owner' ? api.endSharing(id) : api.leave(id)).catch(() => {});
     }
-    writeLeft(left);
 
     for (const r of list) {
       const local = collabBridge.read(r.id);
@@ -603,8 +607,9 @@ const PublicCollabProvider = ({ children }) => {
         await api.respondInvite(inviteId, accept);
         if (accept) {
           // Invité de nouveau sur un cahier quitté : il doit revenir.
-          ended.current.clear();
-          writeLeft(new Set());
+          const back = invitesRef.current.find((i) => i.id === inviteId)?.notebook_id;
+          ended.current.delete(back);
+          markLeft(back, false);
         }
         await refresh();
       }, 'La réponse n’a pas pu être envoyée.'),
@@ -622,14 +627,10 @@ const PublicCollabProvider = ({ children }) => {
   useEffect(() => {
     collabBridge.setHooks({
       onTrash: (nb) => {
+        // Noté avant l'appel : hors ligne ou fermé trop tôt, le serveur l'apprendra au prochain rafraîchissement.
+        markLeft(nb.id);
         const done = nb.collab.role === 'owner' ? api.endSharing(nb.id) : api.leave(nb.id);
-        done.catch(() => {
-          if (nb.collab.role !== 'owner') {
-            const left = readLeft();
-            left.add(nb.id);
-            writeLeft(left);
-          }
-        });
+        done.then(() => markLeft(nb.id, false)).catch(() => {});
       },
     });
     return () => collabBridge.setHooks(null);
