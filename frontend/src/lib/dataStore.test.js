@@ -3,6 +3,7 @@ const mockDb = new Map();
 jest.mock('./idbStore', () => ({
   createStore: () => ({
     get: async (k) => (mockDb.fail ? undefined : JSON.parse(mockDb.get(k) || 'null') || undefined),
+    keys: async () => (mockDb.fail ? undefined : [...mockDb.keys()]),
     set: async (k, v) => (mockDb.freeze ? new Promise(() => {}) : (mockDb.set(k, JSON.stringify(v)), true)),
     remove: async (k) => mockDb.delete(k),
   }),
@@ -159,5 +160,52 @@ describe('fermetures brutales et deux onglets', () => {
     window.removeEventListener('senote:storage-full', heard);
     expect(heard).not.toHaveBeenCalled();
     expect(inks((await open()).state)).toEqual(['1']);
+  });
+});
+
+describe('stockage à part qui ne répond pas, ou vidé par le navigateur', () => {
+  const KEY = 'senote-data-v3';
+  const pointer = JSON.stringify({ version: 3, apart: true, savedAt: 1 });
+  const nb = (id) => ({ id, title: id, sections: [{ id: `s-${id}`, pages: [] }] });
+  const workspace = (...ids) => ({ folders: [], notebooks: ids.map(nb), trash: { notebooks: [], pages: [] } });
+  const open = async (overflow) => {
+    jest.resetModules();
+    jest.doMock('./idbStore', () => ({ createStore: () => overflow }));
+    return require('./dataStore');
+  };
+  afterEach(() => jest.dontMock('./idbStore'));
+
+  test('vidé : on repart (copie de secours comprise) et tout s’enregistre', async () => {
+    localStorage.clear();
+    localStorage.setItem(KEY, pointer);
+    localStorage.setItem(`${KEY}.bak`, JSON.stringify({ version: 3, ...workspace('ancien') }));
+    const store = await open({ get: async () => undefined, keys: async () => [], set: async () => true });
+    expect((await store.loadWorkspace()).notebooks.map((n) => n.id)).toEqual(['ancien']);
+    expect(store.storageBlocked()).toBe(false);
+    expect(store.workspaceUnread()).toBe(true); // aucun ménage d'images pour autant
+    expect(await store.saveWorkspace(workspace('ancien', 'devoir'))).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(KEY)).notebooks).toHaveLength(2);
+  });
+
+  test('en panne : le travail reste au journal d’une ouverture à l’autre, puis rejoint les cahiers', async () => {
+    localStorage.clear();
+    localStorage.setItem(KEY, pointer);
+    let up = false;
+    let kept = { version: 3, ...workspace('vieux') };
+    const overflow = { get: async () => (up ? kept : undefined), keys: async () => (up ? [KEY] : undefined), set: async (_k, v) => { kept = v; return true; } };
+    let store = await open(overflow);
+    expect(await store.loadWorkspace()).toBeNull();
+    expect(await store.saveWorkspace(workspace('devoir'))).toBeNull();
+    store = await open(overflow);
+    const back = await store.loadWorkspace();
+    expect(back.notebooks.map((n) => n.id)).toEqual(['devoir']);
+    let shown = null;
+    const stop = store.followOtherTabs(() => back, (whole) => { shown = whole; });
+    up = true;
+    expect(await store.saveWorkspace(back)).toBeTruthy();
+    stop();
+    expect(shown.notebooks.map((n) => n.id).sort()).toEqual(['devoir', 'vieux']);
+    expect(kept.notebooks.map((n) => n.id).sort()).toEqual(['devoir', 'vieux']);
+    expect(Object.keys(localStorage).filter((k) => k.includes('.journal'))).toEqual([]);
   });
 });

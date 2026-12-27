@@ -33,8 +33,11 @@ create table if not exists public.library_reports (
   reporter_id   uuid        not null references auth.users (id) on delete cascade,
   reason        text        not null check (char_length(reason) between 1 and 500),
   created_at    timestamptz not null default now(),
+  handled_at    timestamptz,             -- traité par l'administrateur (admin.sql)
   primary key (submission_id, reporter_id)
 );
+-- Quel que soit l'ordre d'exécution avec admin.sql, la colonne existe.
+alter table public.library_reports add column if not exists handled_at timestamptz;
 
 alter table public.library_submissions enable row level security;
 alter table public.library_submissions force row level security;
@@ -103,9 +106,21 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('library', 'library', false, 10485760, array['application/pdf'])
 on conflict (id) do nothing;
 
+-- Un fichier n'entre que s'il peut encore être proposé aujourd'hui (5 envois) ; 10 fichiers au plus par jour, essais
+-- ratés compris : le stockage ne se remplit pas de PDF sans fiche.
+create or replace function public.library_can_upload(p_name text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and p_name ~ '^[0-9a-f-]{36}\.pdf$'
+     and (select count(*) from library_submissions where user_id = auth.uid() and created_at > now() - interval '1 day') < 5
+     and (select count(*) from storage.objects o
+           where o.bucket_id = 'library' and o.owner_id = auth.uid()::text and o.created_at > now() - interval '1 day') < 10;
+$$;
+revoke all on function public.library_can_upload(text) from public, anon;
+grant execute on function public.library_can_upload(text) to authenticated;
+
 drop policy if exists "library_upload" on storage.objects;
 create policy "library_upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'library' and name ~ '^[0-9a-f-]{36}\.pdf$');
+  with check (bucket_id = 'library' and public.library_can_upload(name));
 
 -- Un fichier se lit s'il est publié, ou si on l'a déposé soi-même.
 drop policy if exists "library_read" on storage.objects;

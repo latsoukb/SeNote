@@ -44,7 +44,7 @@ const CommViewer = () => {
     }
     let cancelled = false;
     setLoading(true);
-    fetchCommunicationDetail(summary.classId, summary.id)
+    fetchCommunicationDetail(summary)
       .then((full) => {
         if (cancelled) return;
         upsertCommunication(full);

@@ -231,6 +231,7 @@ const ExamsView = () => {
         onConfirm={() => {
           examStore.remove(`copie:${toDelete.id}`);
           examStore.remove(`sujet:${toDelete.id}`);
+          examStore.remove(`sujet-image:${toDelete.id}`);
           removeResult(toDelete.id);
         }}
       />

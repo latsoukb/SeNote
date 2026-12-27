@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useExamSession } from '../../lib/exam/store';
 import { refreshDevoirs, setDevoirsUser, useDevoirs } from '../../lib/devoirs/store';
+import { onClassChange } from '../../lib/classLive';
 import { announcements } from '../../lib/devoirs/status';
 
 const POLL_MS = 60_000;
@@ -25,12 +26,14 @@ const DevoirsWatcher = () => {
     const check = () => document.visibilityState === 'visible' && refreshDevoirs();
     check();
     const timer = setInterval(check, POLL_MS);
+    const off = onClassChange(check);
     const onMessage = ({ data: message }) => message?.type === 'senote-refresh' && check();
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
     navigator.serviceWorker?.addEventListener('message', onMessage);
     return () => {
       clearInterval(timer);
+      off();
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('online', check);
       navigator.serviceWorker?.removeEventListener('message', onMessage);

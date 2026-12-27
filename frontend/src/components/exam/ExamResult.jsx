@@ -87,7 +87,7 @@ const ExamResult = ({ result, level, onBack }) => {
         </div>
       ) : null}
       {result.status === 'done' && result.score == null ? (
-        <p className="mt-4 type-callout text-ui-label-2">SeNia n’a pas donné de note lisible : lis sa correction ci-dessous.</p>
+        <p className="mt-4 type-callout text-ui-label-2">{result.reason || 'SeNia n’a pas donné de note lisible.'} Lis sa correction ci-dessous.</p>
       ) : null}
       {result.status === 'empty' ? <p className="mt-4 type-callout">Ta copie est vide : il n’y a rien à corriger.</p> : null}
       {result.status === 'saving' && !isStale(result) ? <p role="status" className="mt-4 type-callout">Ta copie est enregistrée pour la correction…</p> : null}
@@ -99,7 +99,7 @@ const ExamResult = ({ result, level, onBack }) => {
       {result.status === 'todo' && !sending && seniaOn ? (
         <div className="mt-4 rounded-2xl bg-ui-fill/10 px-4 py-3">
           <p className="type-footnote text-ui-label-2">
-            En touchant ce bouton, les pages écrites de ta copie et le texte du sujet sont envoyés à un service d’IA en ligne. Cela compte pour un message SeNia.
+            En touchant ce bouton, les pages écrites de ta copie et le sujet sont envoyés à un service d’IA en ligne. Cela compte pour un message SeNia.
             {result.pages > MAX_SENT_PAGES ? ` Seules les ${MAX_SENT_PAGES} premières pages écrites seront envoyées.` : ''}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">

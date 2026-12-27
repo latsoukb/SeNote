@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getAllNotebookPages } from '../lib/notebookSections';
+import { pagesReadable } from '../lib/pageImages';
 import { renderNotebookPage } from '../lib/split/notebookPages';
 import {
   clampPage,
@@ -66,12 +67,14 @@ export const SplitProvider = ({ children }) => {
   }, []);
 
   // Second cahier (lecture seule) : pages dessinées une à une, en arrière-plan, de la première à la dernière.
-  const openPageSet = useCallback((doc, source) => {
+  // `recover` : relit les pages ailleurs quand leurs images ne sont plus sur l'appareil.
+  const openPageSet = useCallback((doc, pages, recover = null) => {
     const saved = prefsRef.current.positions[doc.id];
-    setPageRaw(clampPage(saved?.page ?? 0, source.length));
+    setPageRaw(recover ? saved?.page || 0 : clampPage(saved?.page ?? 0, pages.length));
     setZoomRaw(clampZoom(saved?.zoom ?? 1));
     setRotation(saved?.rotation || 0);
-    setReference({ doc, pages: source.map(() => ''), source });
+    // Une copie : rouvrir le même document (retour dans le cahier) doit le redessiner.
+    setReference({ doc, pages: pages.map(() => ''), source: { pages: [...pages], recover } });
   }, []);
 
   const openNotebook = useCallback(
@@ -85,10 +88,11 @@ export const SplitProvider = ({ children }) => {
    * commencée avant la 2.20 l'avait dans ses `count` premières pages.
    */
   const openSubject = useCallback(
-    (notebook, count = 0) =>
+    (notebook, count = 0, recover = null) =>
       openPageSet(
         { id: `subject:${notebook.id}`, titre: notebook.sujet?.titre || 'Sujet', kind: 'subject' },
-        notebook.sujet?.pages || getAllNotebookPages(notebook).slice(0, count)
+        notebook.sujet?.pages || getAllNotebookPages(notebook).slice(0, count),
+        recover
       ),
     [openPageSet]
   );
@@ -97,11 +101,25 @@ export const SplitProvider = ({ children }) => {
   useEffect(() => {
     if (!notebookSource) return undefined;
     let cancelled = false;
+    const update = (change) => setReference((r) => (r && r.source === notebookSource ? { ...r, ...change(r) } : r));
     (async () => {
-      for (let i = 0; i < notebookSource.length && !cancelled; i++) {
-        const url = await renderNotebookPage(notebookSource[i]).catch(() => '');
+      let { pages } = notebookSource;
+      if (!pages.length || !(await pagesReadable(pages))) {
+        const found = notebookSource.recover ? await notebookSource.recover(pages).catch(() => null) : null;
         if (cancelled) return;
-        setReference((r) => (r && r.source === notebookSource ? { ...r, pages: r.pages.map((p, j) => (j === i ? url : p)) } : r));
+        if (!found?.length) {
+          // Jamais une page blanche sans explication.
+          update(() => ({ failed: true }));
+          return;
+        }
+        pages = found;
+        update(() => ({ pages: found.map(() => '') }));
+        setPageRaw((n) => clampPage(n, found.length));
+      }
+      for (let i = 0; i < pages.length && !cancelled; i++) {
+        const url = await renderNotebookPage(pages[i]).catch(() => '');
+        if (cancelled) return;
+        update((r) => ({ pages: r.pages.map((p, j) => (j === i ? url : p)) }));
       }
     })();
     return () => {
@@ -109,6 +127,10 @@ export const SplitProvider = ({ children }) => {
     };
   }, [notebookSource]);
 
+  const retryReference = useCallback(
+    () => setReference((r) => (r?.source ? { ...r, failed: false, source: { ...r.source } } : r)),
+    []
+  );
   const closeReference = useCallback(() => setReference(null), []);
 
   // Le fichier local n'est libéré que quand on ferme ou qu'on passe à autre chose.
@@ -136,6 +158,7 @@ export const SplitProvider = ({ children }) => {
       openVideo,
       openNotebook,
       openSubject,
+      retryReference,
       closeReference,
       setPage,
       setZoom,
@@ -143,7 +166,7 @@ export const SplitProvider = ({ children }) => {
       /** Place de la fenêtre (rectangle en px). */
       floatAt: (float) => patchPrefs({ float }),
     }),
-    [reference, page, zoom, rotation, rotate, tucked, prefs, openReference, openVideo, openNotebook, openSubject, closeReference, setPage, setZoom, patchPrefs]
+    [reference, page, zoom, rotation, rotate, tucked, prefs, openReference, openVideo, openNotebook, openSubject, retryReference, closeReference, setPage, setZoom, patchPrefs]
   );
 
   return <SplitContext.Provider value={value}>{children}</SplitContext.Provider>;

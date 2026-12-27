@@ -275,3 +275,62 @@ test("connaître le code ne suffit pas : l'inscription est liée à la tablette"
   assert.equal((await t.call(null, "jokko_inbox", { p_device: bon })).enrolled, true);
   assert.equal((await t.call(null, "jokko_inbox", { p_device: premier })).enrolled, false);
 });
+
+test("élèves connectés : toute la classe, un ou plusieurs ; lu, pièces jointes, retrait, classe archivée", async () => {
+  const t = await setup();
+  const AUTRE = id(5);
+  await t.db.query("insert into auth.users values ($1,'u5@test.sn',$2)", [AUTRE, { full_name: "Modou" }]);
+  await t.db.query("insert into account_roles (user_id, role) values ($1,'student')", [AUTRE]);
+  const klass = await t.call(PROF, "teacher_save_class", { p_sync_id: "MATHS", p_name: "Maths 3e", p_level: "3e", p_series: null });
+  await t.call(PROF, "jokko_class_create", { p_class: "MATHS", p_name: "Maths 3e" });
+  await t.call(PROF, "jokko_enroll", { p_class: "MATHS", p_device: "AB12CD34", p_name: "Tablette" });
+  const [{ id: uuid }] = await t.call(PROF, "teacher_classes");
+  assert.deepEqual(await t.call(ELEVE, "my_class_messages"), []);
+  for (const u of [ELEVE, AUTRE]) await t.call(u, "join_class", { p_code: klass.join_code });
+  const say = (title: string, users?: string[]) => t.call(PROF, users ? "jokko_send_to" : "jokko_send",
+    { p_class: "MATHS", p_payload: { title, body: "b", attachments: [PDF] }, ...(users ? { p_users: users } : {}) });
+  const titles = async (u: string) => (await t.call(u, "my_class_messages")).map((m: any) => m.title).sort();
+  const all = await say("Tous");
+  assert.deepEqual(await titles(ELEVE), []); // demande en attente : rien
+  await t.call(PROF, "teacher_decide_join", { p_class: uuid, p_user: ELEVE, p_accept: true });
+  await t.call(PROF, "teacher_decide_join", { p_class: uuid, p_user: AUTRE, p_accept: true });
+  assert.deepEqual(await titles(ELEVE), ["Tous"]);
+
+  const one = await say("Un", [ELEVE]);
+  await say("Deux", [ELEVE, AUTRE]);
+  await t.call(PROF, "jokko_send", { p_class: "MATHS", p_payload: { title: "Tablette", targetDeviceIds: ["AB12CD34"] } });
+  assert.deepEqual(await titles(ELEVE), ["Deux", "Tous", "Un"]);
+  assert.deepEqual(await titles(AUTRE), ["Deux", "Tous"]);
+  // Un message personnel ne part pas vers les tablettes de la classe.
+  assert.deepEqual((await t.call(null, "jokko_inbox", { p_device: TAB })).communications.map((m: any) => m.title).sort(), ["Tablette", "Tous"]);
+  await assert.rejects(t.call(null, "jokko_message", { p_device: TAB, p_class: "MATHS", p_id: one.id }), /not_found/);
+  for (const bad of [[], [PROF], [COLLEGUE], [ELEVE, ATTENTE]]) await assert.rejects(say("x", bad), /bad_students/);
+
+  const list = await t.call(ELEVE, "my_class_messages");
+  assert.doesNotMatch(JSON.stringify(list), /targetUserIds|base64/);
+  assert.equal(list.find((m: any) => m.title === "Un").personal, true);
+  assert.equal((await t.call(ELEVE, "my_class_message", { p_id: one.id })).attachments[0].dataUrl, PDF.dataUrl);
+  await assert.rejects(t.call(AUTRE, "my_class_message", { p_id: one.id }), /not_found/);
+  await t.call(ELEVE, "my_class_message_seen", { p_id: all.id });
+  await t.call(ELEVE, "my_class_message_seen", { p_id: all.id });
+  assert.equal((await t.call(ELEVE, "my_class_messages")).find((m: any) => m.id === all.id).seen, true);
+  assert.deepEqual((await t.call(PROF, "jokko_class", { p_class: "MATHS" })).communications.find((m: any) => m.id === all.id).readBy.map((r: any) => r.displayName), ["Awa"]);
+
+  await t.call(PROF, "jokko_message_delete", { p_class: "MATHS", p_id: all.id });
+  assert.deepEqual(await titles(AUTRE), ["Deux"]);
+  await t.call(PROF, "teacher_remove_member", { p_class: uuid, p_user: AUTRE });
+  assert.deepEqual(await titles(AUTRE), []);
+  await t.call(PROF, "teacher_delete_class", { p_sync_id: "MATHS" });
+  assert.deepEqual(await titles(ELEVE), []);
+});
+
+test("même code pris par un autre enseignant : ses messages n'arrivent pas à ma classe", async () => {
+  const t = await setup();
+  const klass = await t.call(PROF, "teacher_save_class", { p_sync_id: "SVT", p_name: "SVT", p_level: null, p_series: null });
+  await t.call(ELEVE, "join_class", { p_code: klass.join_code });
+  const [{ id: uuid }] = await t.call(PROF, "teacher_classes");
+  await t.call(PROF, "teacher_decide_join", { p_class: uuid, p_user: ELEVE, p_accept: true });
+  await t.call(COLLEGUE, "jokko_class_create", { p_class: "SVT", p_name: "Autre" });
+  await t.call(COLLEGUE, "jokko_send", { p_class: "SVT", p_payload: { title: "Intrus" } });
+  assert.deepEqual(await t.call(ELEVE, "my_class_messages"), []);
+});

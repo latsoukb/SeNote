@@ -160,6 +160,7 @@ const Library = () => {
   const {
     session: currentStudent,
     enrolled,
+    communications,
     newCount,
     syncing,
     syncNow,
@@ -215,10 +216,12 @@ const Library = () => {
   const { account: role } = useAccountRole();
   // L'écran n'est qu'un affichage : chaque action est refusée par la base aux autres comptes.
   const isAdmin = Boolean(authUser && role?.admin);
+  // Réception : la tablette inscrite (école), ou l'élève connecté qui est dans une classe.
+  const inClass = Boolean(authUser) && (role?.classes?.length > 0 || communications.some((c) => c.account));
   const mainView =
     viewParam === 'admin' && isAdmin
       ? 'admin'
-      : viewParam === 'reception' && school
+      : viewParam === 'reception' && (school || inClass)
       ? 'inbox'
       : viewParam === 'echeances' && school
         ? 'deadlines'
@@ -406,7 +409,7 @@ const Library = () => {
         : view === 'inbox'
           ? newCount > 0
             ? `${plural(newCount, 'envoi non lu', 'envois non lus')}`
-            : currentStudent && enrolled
+            : inClass || (currentStudent && enrolled)
               ? 'Tout est lu'
               : null
           : view === 'senia'
@@ -701,7 +704,7 @@ const Library = () => {
     showDevoirs: isSupabaseConfigured,
     devoirsBadge,
     showAdmin: isAdmin,
-    showClass: school,
+    showClass: school || inClass,
     showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || toSubmit > 0 || view === 'deadlines'),
     showSenia: seniaEnabled,
     showStudy: isPublicEdition(),
@@ -817,8 +820,8 @@ const Library = () => {
       );
     }
     if (view === 'inbox') {
-      if (!currentStudent) return <StudentLogin />;
-      if (!enrolled) return <StudentWaiting />;
+      if (!inClass && !currentStudent) return <StudentLogin />;
+      if (!inClass && !enrolled) return <StudentWaiting />;
       return (
         <StudentInbox />
       );

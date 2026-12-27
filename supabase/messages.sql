@@ -49,6 +49,14 @@ create table if not exists public.jokko_reads (
   seen_at      bigint not null,
   primary key (message_id, device_id)
 );
+-- Lecture par un élève connecté à son compte (membre accepté de la classe), sans tablette inscrite.
+create table if not exists public.jokko_account_reads (
+  message_id   text not null references public.jokko_messages (id),
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  display_name text not null,
+  seen_at      bigint not null,
+  primary key (message_id, user_id)
+);
 create table if not exists public.jokko_accounts (
   id            text primary key,
   login         text not null unique,
@@ -70,7 +78,7 @@ create table if not exists public.jokko_login_failures (
 do $$
 declare t text;
 begin
-  foreach t in array array['jokko_rooms', 'jokko_devices', 'jokko_messages', 'jokko_reads', 'jokko_accounts',
+  foreach t in array array['jokko_rooms', 'jokko_devices', 'jokko_messages', 'jokko_reads', 'jokko_account_reads', 'jokko_accounts',
                            'jokko_sessions', 'jokko_login_failures'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
@@ -131,9 +139,11 @@ begin
 end;
 $$;
 
+-- Un message pour des élèves choisis par leur compte ne va à aucune tablette.
 create or replace function public._jokko_visible(p_data jsonb, p_code text) returns boolean
 language sql immutable set search_path = '' as $$
-  select case when jsonb_typeof(p_data -> 'targetDeviceIds') is distinct from 'array'
+  select case when jsonb_typeof(p_data -> 'targetUserIds') = 'array' then false
+    when jsonb_typeof(p_data -> 'targetDeviceIds') is distinct from 'array'
                 or jsonb_array_length(p_data -> 'targetDeviceIds') = 0 then true
     else exists (select 1 from jsonb_array_elements_text(p_data -> 'targetDeviceIds') t where public._jokko_code(t) = p_code) end;
 $$;
@@ -164,7 +174,7 @@ begin
   return jsonb_build_object(
     'enrolled', cardinality(v_classes) > 0,
     'classIds', to_jsonb(v_classes),
-    'communications', (select coalesce(jsonb_agg(public._jokko_lite(m.id, m.class_id, m.created_at, m.data - 'targetDeviceIds', m.files) order by m.created_at desc), '[]'::jsonb)
+    'communications', (select coalesce(jsonb_agg(public._jokko_lite(m.id, m.class_id, m.created_at, m.data - 'targetDeviceIds' - 'targetUserIds', m.files) order by m.created_at desc), '[]'::jsonb)
                          from public.jokko_messages m
                         where m.class_id = any (v_classes) and m.deleted_at is null and public._jokko_visible(m.data, v_code)));
 end;
@@ -186,7 +196,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare v_id text := public._jokko_for_device(p_device, p_class, p_id);
 begin
   if v_id is null then raise exception 'not_found'; end if;
-  return (select (m.data - 'targetDeviceIds') || jsonb_build_object('id', m.id, 'classId', m.class_id, 'createdAt', m.created_at,
+  return (select (m.data - 'targetDeviceIds' - 'targetUserIds') || jsonb_build_object('id', m.id, 'classId', m.class_id, 'createdAt', m.created_at,
             'attachments', m.attachments, 'attachment', m.attachments -> 0)
             from public.jokko_messages m where m.id = v_id);
 end;
@@ -200,6 +210,75 @@ begin
   insert into public.jokko_reads (message_id, device_id, display_name, seen_at)
   values (v_id, public._jokko_short(p_device), left(coalesce(nullif(trim(p_name), ''), 'Élève'), 80), public._jokko_now())
   on conflict (message_id, device_id) do update set display_name = excluded.display_name, seen_at = excluded.seen_at;
+end;
+$$;
+
+/* ── Élèves connectés à leur compte ── */
+
+-- La classe des élèves (roles.sql) et celle des messages portent le même code et le même enseignant.
+create or replace function public._jokko_members(p_class text) returns table (user_id uuid, display_name text)
+language sql stable security definer set search_path = '' as $$
+  select m.user_id, m.display_name
+    from public.jokko_rooms r
+    join public.school_classes c on c.sync_id = r.class_id and r.teacher_id = 'sb-' || c.teacher_id
+    join public.school_class_members m on m.class_id = c.id
+   where r.class_id = p_class and r.archived_at is null and c.archived_at is null and m.user_id <> c.teacher_id;
+$$;
+
+-- À toute la classe, ou à ce compte choisi. Un message réservé à des tablettes ne concerne aucun compte.
+create or replace function public._jokko_for_user(p_data jsonb, p_user uuid) returns boolean
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(p_data -> 'targetUserIds') = 'array' then (p_data -> 'targetUserIds') ? p_user::text
+    else jsonb_typeof(p_data -> 'targetDeviceIds') is distinct from 'array'
+      or jsonb_array_length(p_data -> 'targetDeviceIds') = 0 end;
+$$;
+
+-- Les messages des classes où ce compte est accepté, sans le contenu des fichiers ni les autres destinataires.
+create or replace function public.my_class_messages() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not_authenticated'; end if;
+  return (
+    select coalesce(jsonb_agg(public._jokko_lite(t.id, t.class_id, t.created_at, t.data - 'targetDeviceIds' - 'targetUserIds', t.files)
+             || jsonb_build_object('className', t.name, 'account', true, 'seen', t.seen, 'personal', t.personal)
+             order by t.created_at desc), '[]'::jsonb)
+      from (select m.id, m.class_id, m.created_at, m.data, m.files, r.name,
+                   jsonb_typeof(m.data -> 'targetUserIds') = 'array' as personal,
+                   exists (select 1 from public.jokko_account_reads x where x.message_id = m.id and x.user_id = me) as seen
+              from public.jokko_messages m join public.jokko_rooms r using (class_id)
+             where m.deleted_at is null and public._jokko_for_user(m.data, me)
+               and exists (select 1 from public._jokko_members(m.class_id) k where k.user_id = me)
+             order by m.created_at desc limit 200) t);
+end;
+$$;
+
+create or replace function public._jokko_mine(p_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.jokko_messages m
+                  where m.id = p_id and m.deleted_at is null and public._jokko_for_user(m.data, auth.uid())
+                    and exists (select 1 from public._jokko_members(m.class_id) k where k.user_id = auth.uid()));
+$$;
+
+create or replace function public.my_class_message(p_id text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not public._jokko_mine(p_id) then raise exception 'not_found'; end if;
+  return (select (m.data - 'targetDeviceIds' - 'targetUserIds') || jsonb_build_object('id', m.id, 'classId', m.class_id,
+            'createdAt', m.created_at, 'account', true, 'attachments', m.attachments, 'attachment', m.attachments -> 0)
+            from public.jokko_messages m where m.id = p_id);
+end;
+$$;
+
+create or replace function public.my_class_message_seen(p_id text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not public._jokko_mine(p_id) then return; end if;
+  insert into public.jokko_account_reads (message_id, user_id, display_name, seen_at)
+  select m.id, k.user_id, k.display_name, public._jokko_now()
+    from public.jokko_messages m cross join lateral public._jokko_members(m.class_id) k
+   where m.id = p_id and k.user_id = auth.uid()
+  on conflict do nothing;
 end;
 $$;
 
@@ -245,9 +324,11 @@ begin
                      'enrolledAt', d.enrolled_at) order by d.enrolled_at), '[]'::jsonb)
                      from public.jokko_devices d where d.class_id = r.class_id),
       'communications', (select coalesce(jsonb_agg(public._jokko_lite(m.id, m.class_id, m.created_at, m.data, m.files) || jsonb_build_object('readBy',
-                           (select coalesce(jsonb_agg(jsonb_build_object('deviceId', x.device_id, 'displayName', x.display_name,
+                           (select coalesce(jsonb_agg(jsonb_build_object('deviceId', x.reader, 'displayName', x.display_name,
                               'seenAt', x.seen_at) order by x.seen_at), '[]'::jsonb)
-                              from public.jokko_reads x where x.message_id = m.id)) order by m.created_at desc), '[]'::jsonb)
+                              from (select d.device_id as reader, d.display_name, d.seen_at from public.jokko_reads d where d.message_id = m.id
+                                    union all
+                                    select a.user_id::text, a.display_name, a.seen_at from public.jokko_account_reads a where a.message_id = m.id) x)) order by m.created_at desc), '[]'::jsonb)
                            from public.jokko_messages m where m.class_id = r.class_id and m.deleted_at is null))
     from public.jokko_rooms r where r.class_id = v_id);
 end;
@@ -296,12 +377,18 @@ end;
 $$;
 
 -- L'expéditeur est celui que la base reconnaît, pas celui que l'application annonce.
-create or replace function public.jokko_send(p_class text, p_payload jsonb, p_session text default null) returns jsonb
+-- p_users : null, ou les élèves choisis par leur compte (membres de la classe).
+create or replace function public._jokko_post(p_class text, p_payload jsonb, p_users uuid[], p_session text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v_id text := public._jokko_own(p_class, p_session);
   v_teacher text := public._jokko_teacher(p_session);
-  v_files jsonb; v_targets jsonb; v_name text; v public.jokko_messages;
+  v_files jsonb; v_targets jsonb; v_name text; v public.jokko_messages; k record;
 begin
+  -- Un élève hors de la classe, ou une liste vide : refusé, jamais remplacé par « toute la classe ».
+  if p_users is not null and (cardinality(p_users) = 0 or exists (select 1 from unnest(p_users) u(id)
+       where u.id is null or not exists (select 1 from public._jokko_members(v_id) m where m.user_id = u.id))) then
+    raise exception 'bad_students';
+  end if;
   if jsonb_typeof(p_payload) is distinct from 'object' then raise exception 'invalid'; end if;
   if octet_length(p_payload::text) > 30 * 1024 * 1024 then raise exception 'too_big'; end if;
   v_files := case
@@ -332,11 +419,32 @@ begin
       'body', left(coalesce(p_payload ->> 'body', ''), 8000),
       'teacherId', v_teacher, 'teacherName', v_name,
       'deadlineAt', case when jsonb_typeof(p_payload -> 'deadlineAt') = 'number' then p_payload -> 'deadlineAt' end,
-      'targetDeviceIds', v_targets),
+      'targetDeviceIds', case when p_users is null then v_targets end)
+      || case when p_users is null then '{}'::jsonb else jsonb_build_object('targetUserIds', to_jsonb(p_users)) end,
     v_files)
   returning * into v;
+  -- Une notification ratée (ou notifications non installées) ne fait jamais échouer l'envoi.
+  begin
+    for k in select m.user_id from public._jokko_members(v_id) m where public._jokko_for_user(v.data, m.user_id) loop
+      perform public._notify(k.user_id, 'devoir', left('Message de ' || coalesce(v_name, 'ton professeur'), 80),
+        left(coalesce(nullif(trim(p_payload ->> 'title'), ''), nullif(trim(p_payload ->> 'body'), ''), 'Un fichier'), 160),
+        'annonce:' || v.id, 'view=reception');
+    end loop;
+  exception when others then
+    null;
+  end;
   return public._jokko_lite(v.id, v.class_id, v.created_at, v.data, v.files) || jsonb_build_object('readBy', '[]'::jsonb);
 end;
+$$;
+
+create or replace function public.jokko_send(p_class text, p_payload jsonb, p_session text default null) returns jsonb
+language sql security definer set search_path = '' as $$
+  select public._jokko_post(p_class, p_payload, null, p_session);
+$$;
+-- Fonction à part : une base plus ancienne la refuse, au lieu d'envoyer à toute la classe un message personnel.
+create or replace function public.jokko_send_to(p_class text, p_payload jsonb, p_users uuid[], p_session text default null) returns jsonb
+language sql security definer set search_path = '' as $$
+  select public._jokko_post(p_class, p_payload, coalesce(p_users, '{}'), p_session);
 $$;
 
 create or replace function public.jokko_message_delete(p_class text, p_id text, p_session text default null) returns void
@@ -436,6 +544,8 @@ revoke all on function
   public._jokko_now(), public._jokko_code(text), public._jokko_device(text), public._jokko_teacher(text),
   public._jokko_own(text, text, boolean), public._jokko_visible(jsonb, text), public._jokko_lite(text, text, bigint, jsonb, jsonb), public._jokko_files(jsonb), public._jokko_short(text), public._jokko_secret(text),
   public._jokko_for_device(text, text, text), public._jokko_archive_of_deleted(),
+  public._jokko_members(text), public._jokko_for_user(jsonb, uuid), public._jokko_mine(text), public._jokko_post(text, jsonb, uuid[], text),
+  public.my_class_messages(), public.my_class_message(text), public.my_class_message_seen(text), public.jokko_send_to(text, jsonb, uuid[], text),
   public.jokko_inbox(text), public.jokko_message(text, text, text), public.jokko_seen(text, text, text, text),
   public.jokko_classes_list(text), public.jokko_class_create(text, text, text), public.jokko_class(text, text),
   public.jokko_class_rename(text, text, text), public.jokko_class_archive(text, boolean, text),
@@ -452,6 +562,9 @@ grant execute on function
   public.jokko_enroll(text, text, text, text), public.jokko_unenroll(text, text, text),
   public.jokko_send(text, jsonb, text), public.jokko_message_delete(text, text, text)
 to anon, authenticated;
+grant execute on function
+  public.my_class_messages(), public.my_class_message(text), public.my_class_message_seen(text), public.jokko_send_to(text, jsonb, uuid[], text)
+to authenticated;
 
 grant execute on function
   public.jokko_account_for_login(text), public.jokko_login_failed(text), public.jokko_open_session(text, text)

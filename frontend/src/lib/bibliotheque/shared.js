@@ -77,7 +77,11 @@ export const publish = async (file, info) => {
   if (String.fromCharCode(...head) !== '%PDF-') throw new Error('Ce fichier n’est pas un PDF.');
   const path = `${crypto.randomUUID()}.pdf`; // rien qui désigne la personne
   const up = await supabase.storage.from('library').upload(path, file, { contentType: 'application/pdf' });
-  if (up.error) throw new Error('Envoi impossible. Vérifie ta connexion.');
+  if (up.error) {
+    // Refus de la base (règle `library_upload`) : la limite du jour, pas le réseau.
+    const refused = /row-level security|unauthorized/i.test(up.error.message) || Number(up.error.statusCode) === 403;
+    throw new Error(refused ? 'Cinq envois par jour au maximum. Reviens demain.' : 'Envoi impossible. Vérifie ta connexion.');
+  }
   const { data: id, error } = await supabase.rpc('library_submit', {
     p_titre: info.titre,
     p_niveau: info.niveau,

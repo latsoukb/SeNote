@@ -1,4 +1,4 @@
-import { analysePages, parseScore } from './analyse';
+import { analysePages, gradeFrom, withoutScore } from './analyse';
 import { correctCopy, examStore, gradingPrompt, groupPages, MAX_SENT_PAGES, writtenPages } from './correction';
 import { addResult, clearSession, formatClock, formatDuration, loadHistory, loadSession, remainingMs, removeResult, saveSession, updateResult } from './store';
 import { sendPublic } from '../senia/publicProvider';
@@ -47,17 +47,23 @@ test.each([
 });
 
 test.each([
-  ['Bien.\nNOTE : 14/20', 14],
-  ['**NOTE : 14,5/20**', 14.5],
-  ['NOTE : **8 / 20**', 8],
-  ['NOTE : 3/20 puis après relecture\nNote finale : 12.25/20', 12.25],
-  ['NOTE : 0/20', 0],
-  ['NOTE : 25/20', null],
-  ['NOTE : 7/10', null],
-  ['Tu as 14 sur 20', null],
+  ['Ex 1\nPoints : 6/8\nEx 2\n**Points :** 5,5/12', 11.5],
+  ['Points : 0/8\nPoints : 0/12\nNOTE : 9/20', 0],
+  ['Points : 6/8', null], // total 8, pas 20
+  ['Points : 9/8\nPoints : 5/12', null],
+  ['Points : ?\nPoints : 5/12', null],
+  ['Points : 6/8\nPoints : ?/12', null],
+  ['NOTE : 14/20', null], // annoncée sans détail
   ['', null],
-])('note lue dans « %s »', (text, score) => {
-  expect(parseScore(text, 20)).toBe(score);
+])('note calculée depuis « %s »', (text, score) => {
+  expect(gradeFrom(text, 20).score).toBe(score);
+  expect(Boolean(gradeFrom(text, 20).reason)).toBe(score === null);
+});
+
+test('un barème absent du sujet est refusé ; une note annoncée est retirée du texte', () => {
+  expect(gradeFrom('Points : 4/10\nPoints : 5/10', 20, 'Exercice 1 (8 points) Exercice 2 (12 points)').score).toBeNull();
+  expect(gradeFrom('Points : 4/8\nPoints : 5/12', 20, 'Exercice 1 (8 points) Exercice 2 (12 points)').score).toBe(9);
+  expect(withoutScore('Bien\n**NOTE : 15/20**\nNote bien la méthode : utile')).toBe('Bien\n\nNote bien la méthode : utile');
 });
 
 test('pages réparties en 3 images au plus, sans en perdre jusqu’à la limite', () => {
@@ -74,19 +80,24 @@ test('seules les pages écrites comptent', () => {
   expect(writtenPages(nb)).toHaveLength(2);
 });
 
-test('correction : images figées, sujet et corrigé joints, note lue', async () => {
-  const result = { id: 'r1', titre: 'Devoir', outOf: 20 };
+test('correction : sujet en image puis copie, note tirée des points', async () => {
+  const result = { id: 'r1', titre: 'Devoir', outOf: 20, pages: 2 };
   await expect(correctCopy(result)).rejects.toThrow('introuvable');
-  expect(sendPublic).not.toHaveBeenCalled();
   await examStore.set('copie:r1', ['data:image/jpeg;base64,AA']);
+  await examStore.set('sujet:r1', { subject: ' ' });
+  await expect(correctCopy(result)).rejects.toThrow('à l’aveugle');
+  expect(sendPublic).not.toHaveBeenCalled();
+  sendPublic.mockResolvedValue({ text: 'Bien\nPoints : 15/20\nNOTE : 18/20', via: 'byok', provider: 'openai' });
+  await examStore.set('sujet-image:r1', 'data:image/jpeg;base64,SS');
+  expect(await correctCopy(result)).toEqual({ correction: 'Bien\nPoints : 15/20', score: 15, reason: null, via: 'byok', provider: 'openai' });
+  expect(sendPublic.mock.calls[0][0].images).toEqual(['data:image/jpeg;base64,SS', 'data:image/jpeg;base64,AA']);
   await examStore.set('sujet:r1', { subject: 'S'.repeat(40000), correction: 'C' });
-  sendPublic.mockResolvedValue({ text: 'Bien\nNOTE : 15/20', via: 'byok', provider: 'openai' });
-  expect(await correctCopy(result)).toEqual({ correction: 'Bien\nNOTE : 15/20', score: 15, via: 'byok', provider: 'openai' });
-  const sent = sendPublic.mock.calls[0][0];
+  await correctCopy(result);
+  const sent = sendPublic.mock.calls[1][0];
   expect(sent.history).toEqual([]);
-  expect(sent.images).toHaveLength(1);
   expect(sent.documents.map((d) => [d.name, d.text.length])).toEqual([['Sujet', 30000], ['Corrigé', 1]]);
-  expect(gradingPrompt(result).length).toBeLessThan(4000);
+  expect(gradingPrompt(result, { subjectImage: true }).length).toBeLessThan(4000);
+  expect((await correctCopy({ ...result, pages: 30 })).score).toBeNull();
 });
 
 test('session et historique', () => {

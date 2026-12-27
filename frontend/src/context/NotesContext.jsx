@@ -16,7 +16,7 @@ import { applyChanges } from '../lib/sync/workspaceChanges';
 import { checkBackend, fetchWorkspace, saveWorkspace as saveWorkspaceApi } from '../lib/api';
 import { addTrashed, restoreNotebook, trashNotebook } from '../lib/trashOps';
 import { markPurged, wasPurged } from '../lib/sync/purged';
-import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit, workspaceUnread, writeJournal, followOtherTabs, announceLoadProblem } from '../lib/dataStore';
+import { loadWorkspace, saveWorkspace, getStorageLabel, STORAGE_FULL_EVENT, backupKey, wouldExceedWorkspaceLimit, workspaceUnread, writeJournal, followOtherTabs, announceLoadProblem, storageBlocked } from '../lib/dataStore';
 import { cleanupPageImages, collectPageImageRefs, collectPdfSourceIds, migrateInlinePageImages } from '../lib/pageImages';
 import {
   syncToGoogleDrive,
@@ -381,13 +381,15 @@ export const NotesProvider = ({ children }) => {
       const detail = e?.detail || {};
       toast.error(
         detail.reason === 'unread'
-          ? 'Tes cahiers n’ont pas pu être relus. Ferme complètement SeNote puis rouvre-le : rien n’est effacé.'
+          ? 'Tes cahiers n’ont pas pu être relus. SeNote réessaie : rien n’est effacé, et ce que tu écris est gardé.'
+          : detail.reason === 'lost'
+          ? 'Le navigateur a effacé des cahiers de cet appareil. Connecte Google Drive pour retrouver ceux qui y sont. Ce que tu écris maintenant est bien enregistré.'
           : detail.reason === 'damaged'
           ? 'Les cahiers de cet appareil sont abîmés et n’ont pas pu être relus. Une copie est mise de côté. Connecte Google Drive pour retrouver ceux qui y sont.'
           : detail.reason === 'too-large'
           ? 'Cahiers trop lourds pour le stockage local : supprimez des PDF ou des cahiers.'
           : 'Stockage local plein : vos notes ne sont plus sauvegardées. Supprimez des PDF ou des cahiers.',
-        { id: 'senote-storage-full', duration: detail.reason === 'damaged' ? 30000 : 10000 }
+        { id: 'senote-storage-full', duration: ['damaged', 'lost'].includes(detail.reason) ? 30000 : 10000 }
       );
     };
     window.addEventListener(STORAGE_FULL_EVENT, onStorageFull);
@@ -395,8 +397,14 @@ export const NotesProvider = ({ children }) => {
   }, []);
   useEffect(() => {
     if (!ready) return undefined;
-    const timer = setTimeout(announceLoadProblem, 1000);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(announceLoadProblem,
+  storageBlocked, 1000);
+    // Stockage qui ne répondait pas au démarrage : relu jusqu'à ce que les cahiers reviennent.
+    const again = setInterval(() => (storageBlocked() ? saveWorkspace(workspaceRef.current) : clearInterval(again)), 8000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(again);
+    };
   }, [ready]);
 
   useEffect(() => {

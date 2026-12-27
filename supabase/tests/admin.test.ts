@@ -20,7 +20,7 @@ async function setup() {
     grant execute on function auth.uid() to anon, authenticated;
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-    create table storage.objects (bucket_id text, name text, owner_id text, unique (bucket_id, name));
+    create table storage.objects (bucket_id text, name text, owner_id text, created_at timestamptz not null default now(), unique (bucket_id, name));
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated, anon;
     grant select, insert, update, delete on storage.objects to authenticated;
@@ -238,6 +238,22 @@ test("aide à la correction : serveur seulement, pour l'enseignant du devoir, av
   assert.ok(await one(q(PROF)));
 });
 
+test("library.sql rejoué ou installé après admin.sql : l'administration répond", async () => {
+  const { db, as, one, root } = await setup();
+  await root();
+  await db.exec("drop table library_reports, library_submissions cascade");
+  await db.exec(sql("admin.sql"));
+  await db.exec(sql("library.sql"));
+  await as(LAT);
+  assert.deepEqual((await one("select admin_overview()")).documents, []);
+  // Base déjà touchée par le défaut : la table existe sans la colonne, rejouer library.sql la répare.
+  await root();
+  await db.exec("alter table library_reports drop column handled_at");
+  await db.exec(sql("library.sql"));
+  await as(LAT);
+  assert.deepEqual((await one("select admin_overview()")).documents, []);
+});
+
 test("admin.sql s'installe et répond sans la bibliothèque (cas de la production)", async () => {
   const bare = new PGlite();
   await bare.exec(`
@@ -247,7 +263,7 @@ test("admin.sql s'installe et répond sans la bibliothèque (cas de la productio
     create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-    create table storage.objects (bucket_id text, name text, owner_id text, unique (bucket_id, name));
+    create table storage.objects (bucket_id text, name text, owner_id text, created_at timestamptz not null default now(), unique (bucket_id, name));
     create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n, '/') $$;
     create schema net;
     create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$;

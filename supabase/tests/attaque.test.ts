@@ -35,7 +35,7 @@ async function setup() {
     create publication supabase_realtime;`);
   for (const f of ["profiles.sql", "senia.sql", "payments.sql", "friends.sql", "collab.sql", "push.sql",
     "notify.sql", "roles.sql", "notebooks.sql", "messages.sql", "classes.sql", "devoirs.sql", "admin.sql",
-    "chat.sql", "library.sql"]) await db.exec(sql(f));
+    "chat.sql", "library.sql", "direct.sql", "direct.sql"]) await db.exec(sql(f));
 
   for (const [u, name] of [[PROF, "Mme Sow"], [ELEVE, "Awa"], [ELEVE2, "Bintou"], [OUTSIDER, "Modou"], [ADMIN, "Root"]])
     await db.query(`insert into auth.users values ($1, $2, $3)`, [u, `${u.slice(-2)}@test.sn`, { full_name: name }]);
@@ -167,4 +167,35 @@ test("DONNÉES D'AUTRUI — aucun accès aux cahiers, profils, quotas, copies, m
   await anon();
   await blocked(`select * from notebooks`);
   await blocked(`select * from profiles`);
+});
+
+test("DEVOIR CIBLÉ, MESSAGES et DIRECT — ni les tables, ni les outils internes, ni ce qui est pour un autre", async () => {
+  const { as, anon, one, rows, blocked, classId } = await setup();
+  await as(PROF);
+  const secret = await one(`select devoir_create(p_class => $1, p_title => 'Pour Awa', p_instructions => '', p_due => now() + interval '3 days', p_students => $2::uuid[])`, [classId, `{${ELEVE}}`]);
+  await one(`select jokko_class_create('C1', '3e B')`);
+  const prive = await one(`select jokko_send_to('C1', '{"title":"Convocation","body":"Viens me voir"}', $1::uuid[])`, [`{${ELEVE}}`]);
+  for (const who of [ELEVE2, OUTSIDER]) {
+    await as(who);
+    for (const t of ["devoir_targets", "jokko_messages", "jokko_account_reads"]) await blocked(`select * from ${t}`);
+    await blocked(`insert into devoir_targets values ('${secret}', '${who}')`);
+    await blocked(`insert into class_signals (user_id) values ('${who}')`);
+    await blocked(`update class_signals set n = 0`);
+    for (const f of [`_devoir_people('${secret}')`, `_jokko_members('C1')`, `_jokko_mine('${prive.id}')`, `_jokko_post('C1', '{}', null, null)`, `_class_signal(array['${PROF}']::uuid[])`]) await blocked(`select ${f}`);
+    await blocked(`select jokko_send('C1', '{"title":"faux"}')`);
+    await blocked(`select jokko_send_to('C1', '{"title":"faux"}', array['${ELEVE}']::uuid[])`);
+    await blocked(`select my_class_message('${prive.id}')`);
+    await one(`select my_class_message_seen('${prive.id}')`); // sans effet
+    assert.doesNotMatch(JSON.stringify(await one(`select my_class_messages()`)), /Convocation/);
+    assert.ok((await rows(`select user_id from class_signals`)).every((r) => r.user_id === who));
+  }
+  await as(ELEVE);
+  const [got] = await one(`select my_class_messages()`);
+  assert.equal(got.title, "Convocation");
+  assert.equal("targetUserIds" in got, false);
+  await as(PROF);
+  assert.deepEqual((await one(`select jokko_class('C1')`)).communications[0].readBy, []);
+  await anon();
+  for (const f of ["my_class_messages()", `my_class_message('${prive.id}')`]) await blocked(`select ${f}`);
+  await blocked(`select * from class_signals`);
 });

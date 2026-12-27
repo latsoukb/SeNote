@@ -192,6 +192,21 @@ rejouer `roles.sql`, puis `devoirs.sql`.
 le rétablit. Supprimer le compte d'un professeur archive ses classes ; les élèves gardent leurs copies et leurs notes.
 Le bureau du professeur est dans JokkoNote.
 
+Destinataires : `devoir_create(…, p_students)` donne le devoir à des élèves choisis (`devoir_targets`) ; sans ce
+paramètre, à toute la classe. Un élève non choisi ne voit ni le devoir, ni son sujet, ni sa notification.
+
+## La classe en direct (`direct.sql`)
+
+À exécuter après `collab.sql`, `roles.sql`, `devoirs.sql` et `messages.sql`. Un compteur par compte (`class_signals`) change
+quand un devoir, une copie, une note, une demande ou un message le concerne ; l'application relit alors ses listes. Aucun
+contenu scolaire n'y passe. Sans ce fichier, les applications relisent chaque minute, comme avant.
+
+## Mise à jour du 27 décembre 2026 (destinataires, messages aux comptes, direct, note vérifiée)
+
+Dans l'ordre : `messages.sql`, `devoirs.sql`, `library.sql` (si installé), `admin.sql`, `direct.sql` ; puis
+`supabase functions deploy correction-assist` ; puis SeNote et JokkoNote. Les anciennes applications continuent de marcher
+avec la nouvelle base, et les nouvelles avec l'ancienne base (devoir ou message à des élèves choisis : refusé avec une phrase).
+
 ## Administration (`admin.sql`)
 
 À exécuter après `friends.sql`, `notify.sql`, `roles.sql` et `devoirs.sql` (`library.sql` facultatif). Puis, une fois,
@@ -211,6 +226,10 @@ JokkoNote, une fois activées dans Profil.
 propriétaire du devoir ; n'écrit ni note ni remarque ; chaque aide compte comme un message SeNia (même compteur : 20 par jour, 100 en Premium ; exécuter `senia.sql` avant `devoirs.sql`). Gemini gratuit est écarté par défaut pour les
 copies ; `CORRECTION_PROVIDERS` change la liste (`groq,cloudflare,openrouter`).
 
+Le sujet est lu en image avec la copie. La note est la somme des points, calculée par le code, et seulement si chaque réponse a
+été lue et si le barème (sujet, consignes ou champ « Barème ») est complet ; sinon aucune note, et la raison est affichée. Les
+mêmes règles sont dans JokkoNote (`frontend/src/lib/correctionPrompt.js`) pour la clé Gemini : à changer ensemble.
+
 ## Messagerie : nom affiché, présence, accusés, groupes, photos, vocaux, réponses, suppression, recherche (`chat.sql`)
 
 À exécuter après `friends.sql`, `push.sql`, `notify.sql`, `roles.sql` et `devoirs.sql`, **avant** de déployer les
@@ -223,7 +242,10 @@ message. L'app de l'expéditeur efface les siens après 90 jours ou à la suppre
 
 À exécuter après `roles.sql` et `messages.sql`, avant de publier JokkoNote. Les classes existantes ne changent pas.
 
-## Messages JokkoNote → tablettes (`messages.sql`, `functions/jokko-login`)
+## Messages JokkoNote → élèves (`messages.sql`, `functions/jokko-login`)
+
+Un élève accepté dans la classe lit les messages avec son compte (`my_class_messages`), sans tablette inscrite.
+`jokko_send_to` écrit à des comptes choisis.
 
 À exécuter après `roles.sql`, **avant** de déployer les applications. Les tables `jokko_*` sont fermées : les tablettes
 (sans compte) et les enseignants passent par des fonctions qui vérifient leur identifiant ou leur compte.

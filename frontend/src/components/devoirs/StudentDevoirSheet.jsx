@@ -6,7 +6,7 @@ import CorrectedCopy from './CorrectedCopy';
 import Sheet, { field } from './Sheet';
 import { useNotes } from '../../context/NotesContext';
 import { downloadFile, submitCopy } from '../../lib/devoirs/api';
-import { blankWork, copyToPdf, findWork, notebookFromPdf, sujetFromPdf } from '../../lib/devoirs/files';
+import { blankWork, copyToPdf, findWork, loadSujet, notebookFromPdf } from '../../lib/devoirs/files';
 import { formatDate, formatMark, studentState, timeOf, TONES } from '../../lib/devoirs/status';
 import { userMessage } from '../../lib/userMessage';
 
@@ -39,7 +39,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
   const start = run('start', async () => {
     if (work) return navigate(`/notebook/${work.id}`);
     const tag = { ...meta, kind: 'travail' };
-    const sujet = devoir.file_path ? await sujetFromPdf(await downloadFile(devoir.file_path), devoir.title) : null;
+    const sujet = await loadSujet(devoir);
     const nb = blankWork(devoir.title, tag, sujet);
     addDevoirNotebook(nb);
     return navigate(`/notebook/${nb.id}`);
@@ -55,7 +55,7 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
   const openReturned = run('open', async () => {
     const found = notebooks.find((n) => n.devoir?.id === devoir.id && n.devoir.kind === 'corrigee' && n.devoir.version === copy.returned_at);
     if (found) return navigate(`/notebook/${found.id}`);
-    const sujet = devoir.file_path ? await sujetFromPdf(await downloadFile(devoir.file_path), devoir.title) : null;
+    const sujet = await loadSujet(devoir);
     const nb = await notebookFromPdf(await downloadFile(copy.corrected_path || copy.file_path), `Corrigé · ${devoir.title}`.slice(0, 120),
       { ...meta, kind: 'corrigee', version: copy.returned_at }, sujet);
     addDevoirNotebook(nb);

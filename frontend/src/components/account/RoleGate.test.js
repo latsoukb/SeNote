@@ -25,6 +25,8 @@ const load = ({ edition, user = USER, native = false, configured = true }) => {
         if (name === 'choose_role') server = { ...server, role: args.p_role, };
         return { data: account(), error: null };
       },
+      channel: () => ({ on() { return this; }, subscribe() {} }),
+      removeChannel: () => {},
     },
   }));
   jest.doMock('../../context/AuthContext', () => ({

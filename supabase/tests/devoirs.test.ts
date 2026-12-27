@@ -339,3 +339,77 @@ test("demande en attente ou refusée : aucun devoir, aucun sujet, aucune remise"
     await fails(`select devoir_submit('${d}', '${t.copyPath(d, INTRUS)}')`, /not_allowed/);
   }
 });
+
+test("destinataires : un ou plusieurs élèves choisis ; les autres ne voient rien et ne sont pas prévenus", async () => {
+  const { db, as, root, one, fails, put, sees, classA, copyPath } = await setup();
+  const give = async (students: string | null, title = "Rattrapage") => {
+    await as(PROF);
+    const path = `sujets/${PROF}/${file(7)}`;
+    if (!(await sees(path))) await put(path);
+    return one(`select devoir_create(p_class => '${classA}', p_title => '${title}', p_instructions => '', p_due => now() + interval '2 days',
+      p_path => '${path}', p_students => ${students === null ? "null" : `array[${students}]::uuid[]`})`) as Promise<string>;
+  };
+  await root();
+  for (const u of [AWA, MODOU]) await db.exec(`insert into push_subscriptions (endpoint, user_id, p256dh, auth) values ('https://fcm.googleapis.com/${u}', '${u}', '${"A".repeat(87)}', '${"A".repeat(22)}') on conflict do nothing`);
+  const d = await give(`'${AWA}', '${AWA}'`);
+  await root();
+  assert.deepEqual((await db.query<any>("select user_id from push_outbox where tag = $1", [`devoir:${d}`])).rows.map((r) => r.user_id), [AWA]);
+  assert.deepEqual((await db.query<any>("select user_id from devoir_targets")).rows, [{ user_id: AWA }]);
+
+  await as(PROF);
+  const [mine] = (await one("select devoirs_list()")).teaching;
+  assert.equal(mine.members, 1);
+  assert.deepEqual(mine.targets, ["Awa"]);
+  assert.deepEqual((await one(`select devoir_copies_of('${d}')`)).map((c: any) => c.name), ["Awa"]);
+
+  await as(MODOU);
+  assert.deepEqual((await one("select devoirs_list()")).learning, []);
+  assert.equal(await sees(`sujets/${PROF}/${file(7)}`), false);
+  await assert.rejects(put(copyPath(d, MODOU)), /row-level security/);
+  await fails(`select devoir_submit('${d}', '${copyPath(d, MODOU)}')`, /not_allowed/);
+
+  await as(AWA);
+  const [got] = (await one("select devoirs_list()")).learning;
+  assert.equal(got.id, d);
+  assert.equal("targets" in got, false); // les noms des autres ne sont pas donnés
+  assert.equal(await sees(`sujets/${PROF}/${file(7)}`), true);
+  await put(copyPath(d, AWA));
+  await one(`select devoir_submit('${d}', '${copyPath(d, AWA)}')`);
+
+  // Plusieurs, puis toute la classe.
+  const two = await give(`'${AWA}', '${MODOU}'`, "Groupe");
+  const all = await give(null, "Tous");
+  await as(MODOU);
+  assert.deepEqual((await one("select devoirs_list()")).learning.map((x: any) => x.id).sort(), [two, all].sort());
+  await as(PROF);
+  const teaching = (await one("select devoirs_list()")).teaching;
+  assert.equal(teaching.find((x: any) => x.id === two).members, 2);
+  assert.equal(teaching.find((x: any) => x.id === all).targets, null);
+
+  // Refus : liste vide, élève d'une autre classe, soi-même. Jamais « toute la classe » à la place.
+  await assert.rejects(give(""), /bad_students/);
+  await assert.rejects(give(`'${INTRUS}'`), /bad_students/);
+  await assert.rejects(give(`'${AWA}', '${INTRUS}'`), /bad_students/);
+  await assert.rejects(give(`'${PROF}'`), /bad_students/);
+});
+
+test("destinataires : le seul élève choisi supprime son compte, le devoir ne s'ouvre pas à la classe ; rappel ciblé", async () => {
+  const { db, as, root, one, classA } = await setup();
+  await as(PROF);
+  const d = await one(`select devoir_create(p_class => '${classA}', p_title => 'Seul', p_instructions => '', p_due => now() + interval '5 hours', p_students => array['${AWA}']::uuid[])`);
+  await root();
+  for (const u of [AWA, MODOU]) await db.exec(`insert into push_subscriptions (endpoint, user_id, p256dh, auth) values ('https://fcm.googleapis.com/${u}', '${u}', '${"A".repeat(87)}', '${"A".repeat(22)}') on conflict do nothing`);
+  await db.exec("delete from push_outbox; update devoirs set created_at = now() - interval '2 hours'; select _devoir_tick()");
+  assert.deepEqual((await db.query<any>("select user_id from push_outbox")).rows.map((r) => r.user_id), [AWA]);
+  await db.exec(`delete from auth.users where id = '${AWA}'`);
+  await as(MODOU);
+  assert.deepEqual((await one("select devoirs_list()")).learning, []);
+  await as(PROF);
+  assert.equal((await one("select devoirs_list()")).teaching.find((x: any) => x.id === d).members, 0);
+});
+
+test("application d'avant (sans destinataires) : l'appel à sept paramètres marche toujours", async () => {
+  const { one, as, classA } = await setup();
+  await as(PROF);
+  assert.ok(await one(`select devoir_create(p_class => '${classA}', p_title => 'Ancien', p_instructions => '', p_due => now() + interval '2 days', p_path => null, p_file_name => null, p_max => 20)`));
+});

@@ -55,6 +55,8 @@ const loadBgImage = async (src) => {
   })();
 
   imageCache.set(src, p);
+  // Un échec n'est pas gardé : l'image peut arriver plus tard (connexion, autre appareil).
+  p.then((img) => img || imageCache.delete(src));
   return p;
 };
 

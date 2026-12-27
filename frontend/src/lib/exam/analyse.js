@@ -1,4 +1,4 @@
-/** Lecture d'un sujet (texte de chaque page du PDF) et de la note rendue par SeNia. */
+/** Lecture d'un sujet (texte de chaque page du PDF) et note tirée de la correction de SeNia. */
 const CORRIGE = /^\s*(?:exemple\s+)?(?:corrig[ée]|correction|[ée]l[ée]ments?\s+de\s+(?:correction|r[ée]ponses?)|bar[èe]me\s+et\s+corrig[ée])/i;
 
 /**
@@ -21,11 +21,27 @@ export const analysePages = (texts) => {
   };
 };
 
-/** Dernière ligne « NOTE : 14,5/20 » de la correction, ou null. */
-export const parseScore = (text, outOf = 20) => {
-  const all = [...String(text || '').matchAll(/\bNOTE\s*(?:FINALE)?\s*\**\s*:\s*\**\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*\/\s*(\d{1,3})/gi)];
-  const last = all[all.length - 1];
-  if (!last) return null;
-  const score = Number(last[1].replace(',', '.'));
-  return Number(last[2]) === outOf && score <= outOf ? score : null;
+const num = (t) => Number(t.replace(',', '.'));
+const near = (a, b) => Math.abs(a - b) < 0.01;
+
+/**
+ * La note : somme des lignes « Points : 3/5 », jamais une note annoncée par l'IA. Elle n'est donnée que si chaque
+ * exercice a ses points et que leurs totaux font `outOf`. `source` : le texte du sujet, quand il a été lu sans image ;
+ * un total qui n'y est pas écrit est inventé. Renvoie { score, reason }.
+ */
+export const gradeFrom = (text, outOf = 20, source = null) => {
+  const none = (reason) => ({ score: null, reason });
+  const lines = [...String(text || '').matchAll(/\bPoints\s*\**\s*:\s*\**\s*(\?|(\d{1,3}(?:[.,]\d{1,2})?)\s*\/\s*(\d{1,3}(?:[.,]\d{1,2})?|\?))/gi)];
+  if (!lines.length) return none('SeNia n’a pas donné les points de chaque exercice.');
+  if (lines.some((l) => !l[3] || l[3] === '?')) return none('Le barème n’est pas écrit partout sur le sujet, ou une réponse n’a pas été lue.');
+  const points = lines.map((l) => [num(l[2]), num(l[3])]);
+  const written = (n) => new RegExp(`(^|[^\\d.,])${String(n).replace('.', '[.,]')}(?!\\d|[.,]\\d)`).test(source);
+  if (points.some(([got, of]) => got > of) || !near(points.reduce((n, p) => n + p[1], 0), outOf) || (source !== null && points.some((p) => !written(p[1])))) {
+    return none('Les points donnés par SeNia ne correspondent pas au barème du sujet.');
+  }
+  return { score: Math.round(points.reduce((n, p) => n + p[0], 0) * 100) / 100, reason: null };
 };
+
+/** Une note finale écrite malgré la consigne pourrait contredire celle calculée : sa ligne est retirée. */
+export const withoutScore = (text) =>
+  String(text || '').replace(/^[^\n\w]*NOTE\s*(?:FINALE|GLOBALE|TOTALE)?\s*\**\s*:[^\n]*$/gim, '').trim();

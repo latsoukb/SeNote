@@ -56,7 +56,7 @@ function App() {
 
   const routes = (
     <Router>
-      {!native && isSchoolEdition() && <StudentNotifications />}
+      {(!native || isPublicEdition()) && <StudentNotifications />}
       {isPublicEdition() && native && <AdController />}
       <ExamGuard />
       {isPublicEdition() && !native && <NotificationOpener />}
@@ -65,7 +65,7 @@ function App() {
       <DevoirsWatcher />
       <Routes>
         <Route path="/" element={<Library />} />
-        {isSchoolEdition() && <Route path="/view/:id" element={<CommViewer />} />}
+        <Route path="/view/:id" element={<CommViewer />} />
         {isPublicEdition() && <Route path="/premium" element={<PremiumPage />} />}
         <Route path="/notebook/:id" element={<NotebookEditor />} />
         <Route path="/notebook/:id/page/:pageId" element={<NotebookEditor />} />

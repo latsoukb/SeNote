@@ -33,7 +33,7 @@ const CommImportDialog = ({ comm, open, onOpenChange }) => {
     try {
       let source = comm;
       if (commNeedsDetailFetch(source)) {
-        source = await fetchCommunicationDetail(source.classId, source.id);
+        source = await fetchCommunicationDetail(source);
       }
       const backgrounds = await getCommBackgrounds(source);
       if (backgrounds?.sourceDropped) toast.warning(SOURCE_DROPPED_MESSAGE);

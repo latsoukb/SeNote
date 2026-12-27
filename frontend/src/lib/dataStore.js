@@ -33,7 +33,7 @@ let turn = 0; // rang des écritures de cet onglet
 let written = 0; // rang de la dernière réussie
 let latest = null; // dernier état confié au journal
 let absorbed = []; // journaux d'une session interrompue, repris dans l'état chargé
-let problem = null; // 'unread' ou 'damaged' : ce que la lecture du démarrage n'a pas pu relire
+let problem = null; // 'unread', 'damaged' ou 'lost' : ce que la lecture du démarrage n'a pas pu relire
 let listener = null; // l'application, prévenue de ce qu'un autre onglet a écrit
 
 const EMPTY = { folders: [], notebooks: [], trash: { notebooks: [], pages: [] } };
@@ -59,7 +59,7 @@ const drop = (key) => {
 
 /** Note ce qui n'est pas encore enregistré. Faux si ce n'est pas possible : il faut alors tout enregistrer. */
 export const writeJournal = (data) => {
-  if (unread || !known.base || known.key !== storageKey()) return false;
+  if (!known.base || known.key !== storageKey()) return false;
   latest = data;
   const delta = diff(parts(known.base), parts(data));
   const key = journalPrefix() + TAB;
@@ -67,7 +67,13 @@ export const writeJournal = (data) => {
     drop(key);
     return true;
   }
-  return writeRaw(key, JSON.stringify({ at: Date.now(), delta }));
+  const done = writeRaw(key, JSON.stringify({ at: Date.now(), delta }));
+  // Stockage illisible : le journal porte seul le travail, et contient déjà ce qui venait des précédents.
+  if (done && unread) {
+    absorbed.forEach(drop);
+    absorbed = [];
+  }
+  return done;
 };
 
 const readJournals = () =>
@@ -120,6 +126,8 @@ const isPointer = (raw) => {
     return false;
   }
 };
+/** Vrai tant que le stockage n'a pas répondu : l'enregistrement complet attend. */
+export const storageBlocked = () => unread;
 export const STORAGE_FULL_EVENT = 'senote:storage-full';
 
 let lastStorageFullNotifiedAt = 0;
@@ -226,6 +234,16 @@ const loadStored = async () => {
       currentSize = JSON.stringify(kept).length;
       return kept;
     }
+    const keys = await overflow.keys();
+    if (keys && ![storageKey(), backupKey()].some((k) => keys.includes(k))) {
+      // Le magasin se lit, mais les cahiers n'y sont plus (effacés par le navigateur) : attendre ne les fera
+      // pas revenir, et refuser d'enregistrer perdrait tout ce qui est écrit ensuite.
+      problem = 'lost';
+      writeRaw(setAsideKey(), String(Date.now()));
+      const older = parseWorkspace(readRaw(backupKey()));
+      bootLoadedValid = true;
+      return older;
+    }
     unread = true;
     problem = 'unread';
     return null;
@@ -280,17 +298,16 @@ export const loadWorkspace = async () => {
   const before = readRaw(storageKey());
   const stored = await loadStored();
   known = { key: storageKey(), raw: isPointer(before) ? before : readRaw(storageKey()), base: stored || EMPTY, seen: stored?.seen || {} };
-  if (unread) return null;
-  // Fermeture brutale : ce qui n'était que dans le journal revient.
+  // Fermeture brutale, ou stockage illisible la dernière fois : ce qui n'était que dans le journal revient.
   const journals = readJournals();
   if (!journals.length) return stored;
-  absorbed = journals.map((j) => j.key);
   const usable = journals.filter((j) => j.delta);
+  absorbed = (unread ? usable : journals).map((j) => j.key);
   if (!usable.length) return stored;
   try {
     const whole = usable.reduce((w, j) => patch(w, j.delta), parts(stored));
     if (isEmptyWorkspace(whole)) return stored;
-    bootLoadedValid = true;
+    bootLoadedValid = bootLoadedValid || !unread;
     return { ...whole, savedAt: Math.max(stored?.savedAt || 0, ...usable.map((j) => j.at || 0)) };
   } catch (err) {
     console.warn('Journal illisible', err);
@@ -342,7 +359,19 @@ export const followOtherTabs = (getLive, apply) => {
 export const saveWorkspace = async (data) => {
   sequence += 1;
   const mine = sequence;
-  if (unread) return null;
+  if (unread) {
+    // Une panne passagère ne doit pas bloquer toute la séance : le travail va au journal, et dès que le
+    // stockage répond, il est réuni avec les cahiers retrouvés.
+    writeJournal(data);
+    if (!isPointer(readRaw(storageKey())) || !unwrapWorkspace(await overflow.get(storageKey()))) return null;
+    if (unread) {
+      unread = false;
+      problem = null;
+      bootLoadedValid = true;
+      known = { ...known, raw: null };
+    }
+    if (mine !== sequence) return wrapWorkspace(data);
+  }
 
   const shared = known.key === storageKey();
   if (shared) latest = data;

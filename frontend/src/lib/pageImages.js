@@ -193,7 +193,11 @@ export const collectPdfSourceIds = (data) => {
 const mapPages = (data, fn) => {
   const mapNotebook = (nb) =>
     nb?.sections
-      ? { ...nb, sections: nb.sections.map((s) => ({ ...s, pages: (s.pages || []).map(fn) })) }
+      ? {
+          ...nb,
+          sections: nb.sections.map((s) => ({ ...s, pages: (s.pages || []).map(fn) })),
+          ...(nb.sujet?.pages ? { sujet: { ...nb.sujet, pages: nb.sujet.pages.map(fn) } } : {}),
+        }
       : nb;
   const trash = data.trash || {};
   return {
@@ -292,6 +296,15 @@ export const putPageImageBlob = async (id, blob) => {
   const key = idOfRef(id);
   await tx('readwrite', (store) => store.put(blob, key));
   window.dispatchEvent(new CustomEvent(PAGE_IMAGE_READY_EVENT, { detail: key }));
+};
+
+/** Remet en place une image (`data:`) dont la référence ne mène plus à rien. */
+export const restorePageImage = async (ref, dataUrl) => putPageImageBlob(ref, await dataUrlToBlob(dataUrl));
+
+/** Vrai si toutes les images de fond de ces pages se lisent sur l'appareil. */
+export const pagesReadable = async (pages) => {
+  const found = await Promise.all(pages.map((p) => !isPageImageRef(p?.pdfBackground) || resolvePageImage(p.pdfBackground).catch(() => null)));
+  return found.every(Boolean);
 };
 
 /** Identifiants des images présentes sur l'appareil. */

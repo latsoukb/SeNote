@@ -17,7 +17,7 @@ async function setup() {
     create function auth.uid() returns uuid language sql as
       $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-    create table storage.objects (bucket_id text, name text, owner_id text default nullif(current_setting('test.uid', true), ''));
+    create table storage.objects (bucket_id text, name text, owner_id text default nullif(current_setting('test.uid', true), ''), created_at timestamptz not null default now());
     alter table storage.objects enable row level security;
     create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n, '/') $$;
     grant usage on schema auth, public, storage to anon, authenticated;
@@ -117,7 +117,7 @@ test("trois signalements de trois personnes retirent le document en attendant un
 });
 
 test("l'auteur retire son document, pas un autre ; cinq envois par jour", async () => {
-  const { db, as, submit, visible, publish } = await setup();
+  const { db, as, send, submit, visible, publish } = await setup();
   await as(ME);
   const doc = await submit(pdf("a"));
   await publish(doc);
@@ -128,5 +128,17 @@ test("l'auteur retire son document, pas un autre ; cinq envois par jour", async 
   await db.query("select library_withdraw($1)", [doc]);
   assert.equal((await visible())[0].status, "removed");
   for (const f of ["b", "c", "d", "e"]) await submit(pdf(f));
-  await assert.rejects(submit(pdf("f")), /daily_limit/);
+  // Au-delà : le fichier lui-même est refusé, aucun PDF ne reste sans fiche.
+  await assert.rejects(submit(pdf("f")), /row-level security/);
+  assert.equal((await db.query("select 1 from storage.objects")).rows.length, 5);
+  await assert.rejects(send(pdf("e")), /daily_limit|unique/);
+  await as(OTHER);
+  await submit(pdf("f"));
+});
+
+test("essais ratés : dix fichiers par jour au plus, même sans fiche", async () => {
+  const { as, upload } = await setup();
+  await as(ME);
+  for (let i = 0; i < 10; i += 1) await upload(`0000000${i}-0000-4000-8000-000000000000.pdf`);
+  await assert.rejects(upload(pdf("a")), /row-level security/);
 });

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from './AuthContext';
+import { onClassChange, watchClass } from '../lib/classLive';
 import { changeRole, chooseRole, fetchAccount, joinClass, readCachedAccount } from '../lib/roles';
 
 const AccountRoleContext = createContext({ account: null, status: 'none' });
@@ -45,6 +46,8 @@ export const AccountRoleProvider = ({ children }) => {
   useEffect(() => {
     if (!userId) return undefined;
     refresh();
+    const unwatch = watchClass(userId);
+    const off = onClassChange(refresh);
     // Un changement de niveau se voit en revenant sur l'app.
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
@@ -55,6 +58,8 @@ export const AccountRoleProvider = ({ children }) => {
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', refresh);
     return () => {
+      off();
+      unwatch();
       navigator.serviceWorker?.removeEventListener('message', onPush);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', refresh);

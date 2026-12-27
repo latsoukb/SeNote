@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCw, Rows3, Square, X, PanelRightClose } from 'lucide-react';
+import ActionButton from '../ui/action-button';
 import SourceLink from '../bibliotheque/SourceLink';
 import { dragToScroll } from '../../lib/penScroll';
 import { cn } from '@/lib/utils';
@@ -211,7 +212,7 @@ const VideoBody = ({ video, title }) => (
  * `headerProps` : la poignée de déplacement.
  */
 const SplitReader = ({ headerProps }) => {
-  const { reference, page, setPage, zoom, setZoom, mode, setMode, rotate, closeReference, setTucked } = useSplit();
+  const { retryReference, reference, page, setPage, zoom, setZoom, mode, setMode, rotate, closeReference, setTucked } = useSplit();
   if (!reference) return null;
   const video = reference.video;
   const total = reference.pages.length;
@@ -266,7 +267,16 @@ const SplitReader = ({ headerProps }) => {
       </div>
       )}
 
-      {video ? <VideoBody video={video} title={reference.doc.titre} /> : <ReaderBody />}
+      {video ? (
+        <VideoBody video={video} title={reference.doc.titre} />
+      ) : reference.failed ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="alert">
+          <p className="type-body">Ce document n’est plus sur cet appareil. Vérifie ta connexion, puis réessaie.</p>
+          <ActionButton variant="primary" onClick={retryReference}>Réessayer</ActionButton>
+        </div>
+      ) : (
+        <ReaderBody />
+      )}
       <SourceLink doc={reference.doc} className="shrink-0 self-start px-3 pr-12 type-caption">Source d’origine</SourceLink>
     </section>
   );

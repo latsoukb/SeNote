@@ -34,6 +34,15 @@ alter table public.devoirs drop constraint if exists devoirs_teacher_id_fkey;
 alter table public.devoirs add constraint devoirs_teacher_id_fkey
   foreign key (teacher_id) references auth.users (id) on delete set null;
 
+-- Destinataires : toute la classe (`targeted` faux), ou seulement les élèves de `devoir_targets`. Le choix est une
+-- colonne à part : si le seul élève choisi supprime son compte, le devoir ne s'ouvre pas à toute la classe.
+alter table public.devoirs add column if not exists targeted boolean not null default false;
+create table if not exists public.devoir_targets (
+  devoir_id uuid not null references public.devoirs (id) on delete cascade,
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  primary key (devoir_id, user_id)
+);
+
 create table if not exists public.devoir_copies (
   devoir_id      uuid not null references public.devoirs (id) on delete cascade,
   student_id     uuid not null references auth.users (id) on delete cascade,
@@ -53,7 +62,8 @@ alter table public.devoir_copies drop constraint if exists devoir_copies_student
 
 alter table public.devoirs enable row level security;
 alter table public.devoir_copies enable row level security;
-revoke all on public.devoirs, public.devoir_copies from anon, authenticated;
+alter table public.devoir_targets enable row level security;
+revoke all on public.devoirs, public.devoir_copies, public.devoir_targets from anon, authenticated;
 
 -- Outils internes ----------------------------------------------------------------------------------
 
@@ -63,10 +73,18 @@ returns boolean language sql stable security definer set search_path = '' as $$
      and exists (select 1 from public.devoirs d where d.id = p_devoir and d.teacher_id = p_user);
 $$;
 
+-- Les élèves à qui ce devoir est donné (encore dans la classe).
+create or replace function public._devoir_people(p_devoir uuid)
+returns table (user_id uuid, display_name text) language sql stable security definer set search_path = '' as $$
+  select m.user_id, m.display_name
+    from public.devoirs d join public.school_class_members m on m.class_id = d.class_id
+   where d.id = p_devoir and m.user_id is distinct from d.teacher_id
+     and (not d.targeted or exists (select 1 from public.devoir_targets t where t.devoir_id = d.id and t.user_id = m.user_id));
+$$;
+
 create or replace function public._devoir_member(p_devoir uuid, p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.devoirs d join public.school_class_members m on m.class_id = d.class_id
-                  where d.id = p_devoir and m.user_id = p_user);
+  select exists (select 1 from public._devoir_people(p_devoir) p where p.user_id = p_user);
 $$;
 
 create or replace function public._devoir_archived(p_devoir uuid)
@@ -163,9 +181,11 @@ $$;
 
 -- Enseignant ---------------------------------------------------------------------------------------
 
+-- p_students : null pour toute la classe, sinon les élèves choisis (un ou plusieurs, tous membres de la classe).
+drop function if exists public.devoir_create(uuid, text, text, timestamptz, text, text, numeric);
 create or replace function public.devoir_create(
   p_class uuid, p_title text, p_instructions text, p_due timestamptz,
-  p_path text default null, p_file_name text default null, p_max numeric default 20)
+  p_path text default null, p_file_name text default null, p_max numeric default 20, p_students uuid[] default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := auth.uid();
@@ -183,11 +203,19 @@ begin
       and exists (select 1 from storage.objects o where o.bucket_id = 'devoirs' and o.name = p_path)) then
     raise exception 'bad_path';
   end if;
-  insert into public.devoirs (class_id, teacher_id, title, instructions, due_at, file_path, file_name, max_mark)
+  -- Un élève hors de la classe, ou une liste vide : refusé, jamais remplacé par « toute la classe ».
+  if p_students is not null and (cardinality(p_students) = 0 or exists (
+       select 1 from unnest(p_students) s(id) where s.id is null or s.id = me or not exists (
+         select 1 from public.school_class_members k where k.class_id = p_class and k.user_id = s.id))) then
+    raise exception 'bad_students';
+  end if;
+  insert into public.devoirs (class_id, teacher_id, title, instructions, due_at, file_path, file_name, max_mark, targeted)
   values (p_class, me, left(trim(p_title), 120), left(coalesce(p_instructions, ''), 4000), p_due,
-          p_path, case when p_path is not null then left(p_file_name, 120) end, coalesce(p_max, 20))
+          p_path, case when p_path is not null then left(p_file_name, 120) end, coalesce(p_max, 20), p_students is not null)
   returning id into v_id;
-  for m in select user_id from public.school_class_members where class_id = p_class and user_id <> me loop
+  insert into public.devoir_targets (devoir_id, user_id)
+  select distinct v_id, s from unnest(p_students) s;
+  for m in select user_id from public._devoir_people(v_id) loop
     perform public._devoir_notify(m.user_id, 'Nouveau devoir · ' || v_class,
       left(trim(p_title), 80) || ' · à rendre le ' || public._devoir_date(p_due), 'devoir:' || v_id);
   end loop;
@@ -213,7 +241,7 @@ begin
          reminded_at = case when p_due = old.due_at then reminded_at end
    where id = p_id;
   if p_due <> old.due_at then
-    for m in select user_id from public.school_class_members where class_id = old.class_id and user_id <> me loop
+    for m in select user_id from public._devoir_people(p_id) loop
       perform public._devoir_notify(m.user_id, 'Date limite changée', left(trim(p_title), 80) || ' · ' || public._devoir_date(p_due), 'devoir:' || p_id);
     end loop;
   end if;
@@ -246,7 +274,7 @@ begin
 end;
 $$;
 
--- Toute la classe, avec la copie de chacun (ou rien). Une copie reste visible si l'élève a quitté la classe.
+-- Tous les destinataires, avec la copie de chacun (ou rien). Une copie reste visible si l'élève a quitté la classe.
 create or replace function public.devoir_copies_of(p_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare me uuid := auth.uid();
@@ -254,14 +282,10 @@ begin
   if me is null or not public._devoir_owner(p_id, me) then raise exception 'not_allowed'; end if;
   return (
     with people as (
-      select m.user_id as id, m.display_name as name
-        from public.devoirs d join public.school_class_members m on m.class_id = d.class_id
-       where d.id = p_id and m.user_id <> me
+      select p.user_id as id, p.display_name as name from public._devoir_people(p_id) p
       union
       select c.student_id, c.student_name from public.devoir_copies c
-       where c.devoir_id = p_id
-         and not exists (select 1 from public.devoirs d join public.school_class_members m on m.class_id = d.class_id
-                          where d.id = p_id and m.user_id = c.student_id)
+       where c.devoir_id = p_id and not public._devoir_member(p_id, c.student_id)
     )
     select coalesce(jsonb_agg(jsonb_build_object(
              'student_id', p.id, 'name', p.name,
@@ -378,7 +402,9 @@ begin
                'archived', k.archived_at is not null or d.archived_at is not null, 'title', d.title, 'instructions', d.instructions,
                'file_path', d.file_path, 'file_name', d.file_name, 'due_at', d.due_at, 'max_mark', d.max_mark,
                'created_at', d.created_at,
-               'members', (select count(*) from public.school_class_members m where m.class_id = d.class_id and m.user_id <> me),
+               'members', (select count(*) from public._devoir_people(d.id)),
+               'targets', case when d.targeted then (select coalesce(jsonb_agg(p.display_name order by p.display_name), '[]'::jsonb)
+                                                       from public._devoir_people(d.id) p) end,
                'submitted', (select count(*) from public.devoir_copies c where c.devoir_id = d.id),
                'late', (select count(*) from public.devoir_copies c where c.devoir_id = d.id and c.submitted_at > d.due_at),
                'graded', (select count(*) from public.devoir_copies c where c.devoir_id = d.id and c.graded_at is not null),
@@ -406,7 +432,8 @@ begin
         left join public.school_class_members m on m.class_id = d.class_id and m.user_id = me
        -- Un devoir retiré (ou une classe quittée) reste visible pour qui a remis une copie.
        where d.teacher_id is distinct from me
-         and (public._devoir_has_copy(d.id, me) or (m.user_id is not null and d.archived_at is null))));
+         and (public._devoir_has_copy(d.id, me)
+              or (m.user_id is not null and d.archived_at is null and public._devoir_member(d.id, me)))));
 end;
 $$;
 
@@ -456,9 +483,8 @@ begin
               and created_at < now() - interval '1 hour' and archived_at is null and not public._devoir_archived(id)
             for update skip locked loop
     update public.devoirs set reminded_at = now() where id = d.id;
-    for m in select s.user_id from public.school_class_members s
-              where s.class_id = d.class_id and s.user_id <> d.teacher_id
-                and not exists (select 1 from public.devoir_copies c where c.devoir_id = d.id and c.student_id = s.user_id) loop
+    for m in select s.user_id from public._devoir_people(d.id) s
+              where not exists (select 1 from public.devoir_copies c where c.devoir_id = d.id and c.student_id = s.user_id) loop
       perform public._devoir_notify(m.user_id, 'Devoir à rendre bientôt',
         d.title || ' · ' || public._devoir_date(d.due_at), 'devoir:' || d.id);
     end loop;
@@ -466,19 +492,19 @@ begin
 end;
 $$;
 
-revoke all on function public._devoir_owner(uuid, uuid), public._devoir_member(uuid, uuid), public._devoir_archived(uuid),
+revoke all on function public._devoir_people(uuid), public._devoir_owner(uuid, uuid), public._devoir_member(uuid, uuid), public._devoir_archived(uuid),
   public._devoir_has_copy(uuid, uuid), public._devoir_notify(uuid, text, text, text), public._devoir_date(timestamptz), public._uuid(text), public._devoir_tick()
   from public, anon, authenticated;
 
 revoke all on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_restore(uuid),
-  public.devoir_create(uuid, text, text, timestamptz, text, text, numeric), public.devoir_update(uuid, text, text, timestamptz),
+  public.devoir_create(uuid, text, text, timestamptz, text, text, numeric, uuid[]), public.devoir_update(uuid, text, text, timestamptz),
   public.devoir_files(uuid), public.devoir_delete(uuid), public.devoir_copies_of(uuid),
   public.devoir_grade(uuid, uuid, text, numeric, text, text), public.devoir_return(uuid, uuid),
   public.devoir_submit(uuid, text), public.devoirs_list()
   from public, anon;
 -- Les politiques de stockage s'exécutent avec les droits du compte : sans « execute », tout serait refusé.
 grant execute on function public.devoir_file_read(text), public.devoir_file_write(text), public.devoir_restore(uuid),
-  public.devoir_create(uuid, text, text, timestamptz, text, text, numeric), public.devoir_update(uuid, text, text, timestamptz),
+  public.devoir_create(uuid, text, text, timestamptz, text, text, numeric, uuid[]), public.devoir_update(uuid, text, text, timestamptz),
   public.devoir_files(uuid), public.devoir_delete(uuid), public.devoir_copies_of(uuid),
   public.devoir_grade(uuid, uuid, text, numeric, text, text), public.devoir_return(uuid, uuid),
   public.devoir_submit(uuid, text), public.devoirs_list()

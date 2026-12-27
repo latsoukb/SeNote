@@ -37,6 +37,9 @@ import FloatingPills from '../components/editor/FloatingPills';
 import PomodoroPill from '../components/pomodoro/PomodoroPill';
 import { CalculatorLauncher } from '../components/calc/Calculator';
 import DevoirBar from '../components/devoirs/DevoirBar';
+import { listDevoirs } from '../lib/devoirs/api';
+import { onlineSujet } from '../lib/devoirs/files';
+import { pathNames } from '../lib/folderTree';
 import PageTemplateSheet from '../components/editor/PageTemplateSheet';
 import PagesPanel from '../components/editor/PagesPanel';
 import SplitLayout from '../components/split/SplitLayout';
@@ -83,6 +86,7 @@ const NotebookEditor = () => {
   const { id } = useParams();
   const { settings } = useSettings();
   const {
+    folders,
     movedIds,
     getNotebook,
     updateNotebook,
@@ -405,18 +409,28 @@ const NotebookEditor = () => {
     const mine = isSubject && splitReference.doc.id === `subject:${id}` && (exam || sujetId === id);
     if (exam ? !mine : isSubject && !mine) closeReference();
   }, [exam, id, sujetId, splitReference, closeReference]);
+  // Images du sujet absentes d'ici : le sujet du devoir est relu en ligne.
+  const devoirId = notebook?.devoir?.id;
+  const sujetFile = notebook?.sujet?.fichier;
+  const showSubject = useCallback(
+    (nb, count) => openSubject(nb, count, devoirId ? async (kept) => {
+      const path = sujetFile || (await listDevoirs()).learning.find((d) => d.id === devoirId)?.file_path;
+      return path ? onlineSujet(path, kept) : null;
+    } : null),
+    [openSubject, devoirId, sujetFile]
+  );
   // Le cahier s'ouvre avec son sujet à côté (une fois par ouverture : on reste libre de le fermer).
   const subjectShownFor = useRef(null);
   useEffect(() => {
     const key = exam?.id || sujetId;
     if (!key || !notebook || subjectShownFor.current === key || (!notebook.sujet && !subjectPages)) return;
     subjectShownFor.current = key;
-    openSubject(notebook, subjectPages);
-  }, [exam, sujetId, notebook, subjectPages, openSubject]);
+    showSubject(notebook, subjectPages);
+  }, [exam, sujetId, notebook, subjectPages, showSubject]);
   const toggleSubject = () => {
     if (subjectOpen && splitTucked) setSplitTucked(false);
     else if (subjectOpen) closeReference();
-    else openSubject(notebook, subjectPages);
+    else showSubject(notebook, subjectPages);
   };
 
   if (!notebook && movedIds?.[id]) return <Navigate replace to={`/notebook/${movedIds[id]}`} />;
@@ -767,7 +781,7 @@ const NotebookEditor = () => {
     try {
       toast.loading('Export .senote…', { id: 'export' });
       const { exportNotebookToSenote } = await import('../lib/senoteTransfer');
-      const { missing } = await exportNotebookToSenote(notebook);
+      const { missing } = await exportNotebookToSenote(notebook, { folderPath: pathNames(folders, notebook.folderId ?? null) });
       toast.success('Fichier .senote exporté', { id: 'export' });
       if (missing) toast.warning(`${missing} image(s) absente(s) de cet appareil, non incluses.`);
     } catch {

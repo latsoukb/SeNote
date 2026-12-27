@@ -63,7 +63,7 @@ export const captureAccountData = () => {
   return async () => {
     const damaged = (await overflow.keys()) || [];
     await Promise.all([...apart, ...damaged.filter((k) => apart.some((a) => String(k).startsWith(`${a}.illisible.`)))].map((k) => overflow.remove(k)));
-    await Promise.all(exams.flatMap((id) => [`copie:${id}`, `sujet:${id}`]).map((k) => examFiles.remove(k)));
+    await Promise.all(exams.flatMap((id) => [`copie:${id}`, `sujet:${id}`, `sujet-image:${id}`]).map((k) => examFiles.remove(k)));
     await Promise.all(bases.map(deleteLocal));
     const left = Object.keys(localStorage).filter((k) => k.startsWith(journals));
     [...keys, ...left].forEach((k) => {

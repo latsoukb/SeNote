@@ -1,7 +1,9 @@
 /**
  * Messages prof → tablette (JokkoNote → SeNote), dans Supabase (`supabase/messages.sql`).
- * Une tablette n'a pas de compte : elle présente son identifiant.
+ * Une tablette sans compte présente son identifiant ; un élève connecté lit les messages de ses classes.
  */
+
+import { supabase } from './supabase';
 
 export const COMM_TYPES = {
   MESSAGE: 'message',
@@ -84,13 +86,29 @@ export const fetchStudentInbox = async (deviceId) => {
   return rpc('jokko_inbox', { p_device: deviceId });
 };
 
-/** Le message avec ses fichiers, pour cette tablette seulement. */
-export const fetchCommunicationDetail = async (classId, commId) => {
+/* Élève connecté, accepté dans la classe : ses messages suivent son compte, sans tablette inscrite. */
+const accountRpc = async (name, args) => {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw Object.assign(new Error('Messages indisponibles'), { missing: error.code === 'PGRST202' });
+  return data;
+};
+/** Serveur plus ancien que l'application : aucun message, sans alerte. */
+export const fetchAccountMessages = () =>
+  accountRpc('my_class_messages').catch((e) => {
+    if (e.missing) return [];
+    throw e;
+  });
+
+/** Le message avec ses fichiers, pour ce compte ou cette tablette seulement. */
+export const fetchCommunicationDetail = async (comm) => {
   if (!isSyncConfigured()) throw new Error('Sync non configuré');
-  return rpc('jokko_message', { p_device: getOrCreateDeviceId(), p_class: classId, p_id: commId });
+  return comm.account
+    ? accountRpc('my_class_message', { p_id: comm.id })
+    : rpc('jokko_message', { p_device: getOrCreateDeviceId(), p_class: comm.classId, p_id: comm.id });
 };
 
-export const markCommunicationSeen = async (classId, commId, { deviceId, displayName }) => {
+export const markCommunicationSeen = async (comm, { deviceId, displayName }) => {
   if (!isSyncConfigured()) return;
-  await rpc('jokko_seen', { p_device: deviceId, p_class: classId, p_id: commId, p_name: displayName || '' });
+  if (comm.account) await accountRpc('my_class_message_seen', { p_id: comm.id });
+  else await rpc('jokko_seen', { p_device: deviceId, p_class: comm.classId, p_id: comm.id, p_name: displayName || '' });
 };
