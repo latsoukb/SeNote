@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from './AuthContext';
 import { changeRole, chooseRole, fetchAccount, joinClass, readCachedAccount } from '../lib/roles';
 
@@ -14,7 +15,19 @@ export const AccountRoleProvider = ({ children }) => {
   const [account, setAccount] = useState(() => readCachedAccount(userId));
   const [status, setStatus] = useState(() => (!userId ? 'none' : readCachedAccount(userId) ? 'ready' : 'loading'));
 
+  const last = useRef(account);
   const apply = useCallback((next) => {
+    // Décision de l'enseignant arrivée depuis la dernière lecture : annoncée ici aussi (l'école n'a pas de push).
+    if (last.current?.user_id === next?.user_id) {
+      for (const { name, status: was } of last.current?.join_requests || []) {
+        if (was !== 'pending') continue;
+        if (next.classes?.includes(name)) toast.success('Demande acceptée', { description: name });
+        else if (next.join_requests?.some((r) => r.name === name && r.status === 'rejected')) {
+          toast.error('Demande refusée', { description: name });
+        }
+      }
+    }
+    last.current = next;
     setAccount(next);
     setStatus('ready');
     return next;
@@ -47,6 +60,14 @@ export const AccountRoleProvider = ({ children }) => {
       window.removeEventListener('online', refresh);
     };
   }, [userId, refresh]);
+
+  // Tant qu'une demande attend, la réponse est relue chaque minute.
+  const waiting = account?.join_requests?.some((r) => r.status === 'pending');
+  useEffect(() => {
+    if (!userId || !waiting) return undefined;
+    const timer = setInterval(() => document.visibilityState === 'visible' && refresh(), 60_000);
+    return () => clearInterval(timer);
+  }, [userId, waiting, refresh]);
 
   const value = useMemo(
     () => ({

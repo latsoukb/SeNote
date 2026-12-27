@@ -28,6 +28,10 @@ revoke all on public.push_subscriptions from anon, authenticated;
 
 alter table public.messages add column if not exists pushed_at timestamptz;
 
+-- 'jokko' : un abonnement pris dans JokkoNote (bureau du professeur). Il ne reçoit que ce qui concerne la classe,
+-- jamais les messages entre amis ni les rappels personnels.
+alter table public.push_subscriptions add column if not exists app text not null default 'senote';
+
 -- Enregistre l'abonnement de CET appareil pour MON compte (un appareil passé à un autre compte change de propriétaire).
 create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -36,13 +40,24 @@ begin
   if me is null then raise exception 'not_authenticated'; end if;
   insert into public.push_subscriptions (endpoint, user_id, p256dh, auth)
     values (p_endpoint, me, p_p256dh, p_auth)
-  on conflict (endpoint) do update set user_id = me, p256dh = excluded.p256dh, auth = excluded.auth, updated_at = now();
+  on conflict (endpoint) do update set user_id = me, p256dh = excluded.p256dh, auth = excluded.auth, updated_at = now(),
+    app = 'senote';
   -- Dix appareils au plus par compte : les plus anciens sont oubliés.
   delete from public.push_subscriptions where endpoint in (
     select endpoint from public.push_subscriptions where user_id = me order by updated_at desc offset 10
   );
 end;
 $$;
+
+create or replace function public.save_jokko_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.save_push_subscription(p_endpoint, p_p256dh, p_auth);
+  update public.push_subscriptions set app = 'jokko' where endpoint = p_endpoint and user_id = auth.uid();
+end;
+$$;
+revoke all on function public.save_jokko_push_subscription(text, text, text) from public, anon;
+grant execute on function public.save_jokko_push_subscription(text, text, text) to authenticated;
 
 create or replace function public.remove_push_subscription(p_endpoint text) returns void
 language sql security definer set search_path = public as $$
@@ -65,7 +80,7 @@ begin
   end if;
   select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
                                       'fresh', s.created_at > now() - interval '10 minutes')) into subs
-    from public.push_subscriptions s where s.user_id = m.recipient_id;
+    from public.push_subscriptions s where s.user_id = m.recipient_id and s.app = 'senote';
   if subs is null then return null; end if;
   return jsonb_build_object(
     'sender', m.sender_id,

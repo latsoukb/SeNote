@@ -3,26 +3,25 @@ import { useSearchParams } from 'react-router-dom';
 import { ClipboardList } from 'lucide-react';
 import ActionButton from '../ui/action-button';
 import EmptyState from '../ui/empty-state';
-import CountdownBadge from './CountdownBadge';
+import ClassList from '../account/ClassList';
 import StudentDevoirSheet from './StudentDevoirSheet';
 import TeacherNotice from '../account/TeacherNotice';
 import { useAuth } from '../../context/AuthContext';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { useSettingsLauncher } from '../TabletShell';
 import { refreshDevoirs, useDevoirs, useNow } from '../../lib/devoirs/store';
-import { devoirYear, formatDate, formatMark, schoolYear, schoolYearLabel, studentState, timeOf } from '../../lib/devoirs/status';
+import { devoirYear, formatDate, formatMark, schoolYear, schoolYearLabel, studentState, timeOf, TONES } from '../../lib/devoirs/status';
 
 const Card = ({ title, line, detail, state, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    className="flex min-h-24 w-full flex-col gap-1 rounded-2xl bg-ui-surface p-4 text-left shadow-[0_0_0_0.5px_hsl(var(--ui-separator))] outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-brand-500"
+    data-tone={state.tone}
+    className={`flex min-h-24 w-full flex-col gap-1 rounded-2xl p-4 text-left outline-none active:brightness-95 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${TONES[state.tone]}`}
   >
-    <span className="flex w-full items-start gap-2">
-      <span className="min-w-0 flex-1 break-words type-headline">{title}</span>
-      <CountdownBadge state={state} />
-    </span>
-    <span className="type-footnote text-ui-label-2">{line}</span>
+    <span className="break-words type-headline">{title}</span>
+    <span className="type-footnote">{line}</span>
+    <span className="mt-auto pt-1 type-callout font-semibold tabular-nums">{state.label}</span>
     {detail ? <span className="type-footnote font-semibold tabular-nums">{detail}</span> : null}
   </button>
 );
@@ -48,6 +47,7 @@ const DevoirsView = () => {
   const shown = year ?? thisYear;
   const teacher = account?.role === 'teacher';
   const classCount = account?.classes?.length || 0;
+  const waiting = account?.join_requests?.some((r) => r.status === 'pending');
   const { openSettings, settingsDialog } = useSettingsLauncher();
   const join = <ActionButton variant="primary" onClick={() => openSettings('classe')}>Rejoindre ma classe</ActionButton>;
 
@@ -103,6 +103,7 @@ const DevoirsView = () => {
         ) : data ? <p className="type-footnote text-ui-label-2">Année scolaire {schoolYearLabel(thisYear)}</p> : <span />}
       </div>
       {teacher ? <TeacherNotice className="mb-5" /> : null}
+      <ClassList accepted={false} className="mb-5" />
       {shown < thisYear ? (
         <p className="mb-4 rounded-2xl bg-ui-fill/10 px-4 py-3 type-footnote">Archive {schoolYearLabel(shown)} : devoirs, copies et notes sont conservés.</p>
       ) : null}
@@ -112,7 +113,11 @@ const DevoirsView = () => {
       <Section title="Non remis, classe fermée">{learner(learning.filter((d) => !d.copy && d.archived))}</Section>
       {data && !learning.length && !teacher ? (
         <EmptyState icon={ClipboardList} title="Aucun devoir" action={join}>
-          {classCount ? 'Ta classe n’a pas encore de devoir.' : 'Rejoins ta classe avec le code de ton professeur.'}
+          {classCount
+            ? 'Ta classe n’a pas encore de devoir.'
+            : waiting
+              ? 'Les devoirs s’afficheront quand ton professeur aura accepté ta demande.'
+              : 'Rejoins ta classe avec le code de ton professeur.'}
         </EmptyState>
       ) : !data && status === 'loading' ? (
         <p className="type-body text-ui-label-2">Chargement…</p>

@@ -92,6 +92,7 @@ test("nom choisi à l'école : classe et copies suivent, sans créer de profil t
   await q(`select choose_role('student')`);
   await q(`select join_class('${code}')`);
   await as(PROF);
+  for (const k of await one(`select teacher_classes()`)) for (const r of k.requests) await one(`select teacher_decide_join('${k.id}', '${r.user_id}', true)`);
   assert.equal((await one(`select teacher_classes()`))[0].members[0].name, "Awa D.");
   await as(AWA);
   await q(`select set_display_name('Awa Diop 3e A')`);

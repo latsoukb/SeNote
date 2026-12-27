@@ -22,7 +22,7 @@ const StudentDeviceCode = ({ variant = 'bar', className = '' }) => {
       <button
         type="button"
         onClick={copy}
-        className={`inline-flex items-center gap-1.5 rounded-full border border-brand-200 dark:border-chrome-800 bg-brand-50 dark:bg-chrome-900/50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-chrome-900/50 transition-colors ${className}`}
+        className={`inline-flex items-center gap-1.5 rounded-lg border border-ui-separator px-2.5 py-1 text-xs font-medium text-ui-label hover:bg-ui-fill/10 transition-colors ${className}`}
         title="Copier le code pour un autre professeur"
       >
         <span className="text-slate-500 font-normal">Code</span>

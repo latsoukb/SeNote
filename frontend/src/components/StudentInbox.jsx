@@ -136,12 +136,6 @@ const StudentInbox = () => {
                 >
                   <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ui-fill/15 text-ui-label-2">
                     <Icon icon={meta.icon} size="bar" />
-                    {unread ? (
-                      <span
-                        className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-ui-destructive ring-2 ring-[hsl(var(--ui-surface))]"
-                        aria-label="Non lu"
-                      />
-                    ) : null}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
@@ -149,13 +143,14 @@ const StudentInbox = () => {
                         {comm.title || meta.label}
                       </span>
                       {fileCount > 1 ? (
-                        <span className="rounded-full bg-ui-fill/15 px-2 type-caption leading-6 text-ui-label-2">
+                        <span className="type-caption text-ui-label-2">
                           {fileCount} fichiers
                         </span>
                       ) : null}
                       <DeadlineBadge deadlineAt={comm.deadlineAt} done={done} />
                     </span>
                     <span className="block type-footnote text-ui-label-2">
+                      {unread ? <strong className="font-bold text-ui-label">Non lu · </strong> : null}
                       {comm.teacherName} · {formatWhen(comm.createdAt)}
                     </span>
                     {comm.body ? (

@@ -25,25 +25,27 @@ export const duration = (ms) => {
 };
 
 /**
- * État d'un devoir reçu. `tone` : white (du temps), yellow (3 jours ou moins), red (24 h ou moins, ou
- * dépassé), green (remis).
+ * État d'un devoir reçu. `tone` colore toute la carte : white (du temps), yellow (3 jours ou moins), red (24 h ou
+ * moins), green (remis), grey (date passée ou classe fermée).
  */
 export const studentState = (devoir, now) => {
   const copy = devoir.copy;
   if (copy?.returned_at) return { id: 'returned', tone: 'green', label: 'Corrigé' };
   if (copy) return { id: 'done', tone: 'green', label: copy.late ? 'Remis en retard' : 'Remis' };
-  if (devoir.archived) return { id: 'archived', tone: 'white', label: devoir.removed ? 'Retiré' : devoir.left ? 'Classe quittée' : 'Classe archivée' };
+  if (devoir.archived) return { id: 'archived', tone: 'grey', label: devoir.removed ? 'Retiré' : devoir.left ? 'Classe quittée' : 'Classe archivée' };
   const left = timeOf(devoir.due_at) - now;
-  if (left <= 0) return { id: 'overdue', tone: 'red', label: `En retard de ${duration(left)}` };
+  if (left <= 0) return { id: 'overdue', tone: 'grey', label: `En retard de ${duration(left)}` };
   const tone = left <= DAY ? 'red' : left <= SOON_MS ? 'yellow' : 'white';
   return { id: 'todo', tone, label: `Reste ${duration(left)}` };
 };
 
+/** Carte entière : fond plein et texte d'encre assortie, lisibles en clair comme en sombre. */
 export const TONES = {
-  white: 'bg-white text-slate-900 ring-1 ring-slate-300 dark:ring-white/40',
-  yellow: 'bg-amber-300 text-amber-950',
-  red: 'bg-red-600 text-white',
-  green: 'bg-emerald-700 text-white',
+  white: 'bg-ui-surface text-ui-label shadow-[0_0_0_1px_hsl(var(--ui-separator))]',
+  yellow: 'bg-amber-200 text-amber-950 dark:bg-amber-300',
+  red: 'bg-red-700 text-white dark:bg-red-800',
+  green: 'bg-emerald-700 text-white dark:bg-emerald-800',
+  grey: 'bg-slate-300 text-slate-900 dark:bg-slate-700 dark:text-slate-100',
 };
 
 export const formatDate = (iso) =>

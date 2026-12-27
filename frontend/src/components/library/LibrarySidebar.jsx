@@ -55,7 +55,7 @@ const SidebarRow = React.forwardRef(
           <Icon icon={icon} size="bar" style={iconStyle} className={active ? '' : 'text-ui-label-2'} />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {badge ? (
-            <span className="min-w-6 rounded-full bg-ui-destructive px-1.5 text-center type-caption font-bold leading-5 text-white">
+            <span className="type-footnote font-bold tabular-nums text-ui-label">
               {badge}
             </span>
           ) : count ? (

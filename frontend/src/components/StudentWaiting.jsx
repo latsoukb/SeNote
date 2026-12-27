@@ -20,7 +20,7 @@ const StudentWaiting = () => {
       <Icon icon={Clock} size="empty" className="mb-4 text-ui-label-3" />
       <h2 className="type-title">Demande envoyée</h2>
       <p className="mb-6 mt-2 max-w-sm type-callout text-ui-label-2">
-        Bonjour {session?.displayName}. Montre ce code à ton professeur pour qu’il t’inscrive dans sa classe.
+        {session?.displayName ? `Bonjour ${session.displayName}. ` : ''}Montre ce code à ton professeur pour qu’il t’inscrive dans sa classe.
       </p>
       <div className="mb-6 rounded-3xl bg-ui-surface px-10 py-5 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]">
         <p className="type-footnote text-ui-label-2">Code de cette tablette</p>

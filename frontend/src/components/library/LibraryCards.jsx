@@ -369,7 +369,7 @@ export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, onImportSenot
           <NewCover />
         </motion.button>
       </MenuTrigger>
-      <MenuContent align="start" side="bottom" className="w-[15rem]">
+      <MenuContent align="start" side="bottom" className="w-[17rem]">
         <MenuItem icon={BookOpen} onSelect={onNewNotebook}>
           Cahier
         </MenuItem>
@@ -383,7 +383,7 @@ export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, onImportSenot
         </MenuItem>
         {onImportSenote ? (
           <MenuItem icon={FileUp} disabled={importing} onSelect={onImportSenote}>
-            Importer un fichier .senote
+            Importer un .senote
           </MenuItem>
         ) : null}
       </MenuContent>

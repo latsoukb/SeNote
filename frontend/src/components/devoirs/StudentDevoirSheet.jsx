@@ -3,11 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import ActionButton from '../ui/action-button';
 import Sheet, { field } from './Sheet';
-import CountdownBadge from './CountdownBadge';
 import { useNotes } from '../../context/NotesContext';
 import { downloadFile, submitCopy } from '../../lib/devoirs/api';
 import { blankWork, copyToPdf, findWork, notebookFromPdf, sujetFromPdf } from '../../lib/devoirs/files';
-import { formatDate, formatMark, studentState, timeOf } from '../../lib/devoirs/status';
+import { formatDate, formatMark, studentState, timeOf, TONES } from '../../lib/devoirs/status';
 import { userMessage } from '../../lib/userMessage';
 
 const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
@@ -63,9 +62,9 @@ const StudentDevoirSheet = ({ devoir, userId, now, onClose, onChanged }) => {
 
   return (
     <Sheet title={devoir.title} onClose={onClose}>
-      <div className="flex flex-wrap items-center gap-2">
-        <CountdownBadge state={studentState(devoir, now)} />
-        <span className="type-footnote text-ui-label-2">{devoir.class_name} · à rendre le {formatDate(devoir.due_at)}</span>
+      <div data-tone={studentState(devoir, now).tone} className={`rounded-2xl px-4 py-3 ${TONES[studentState(devoir, now).tone]}`}>
+        <p className="type-headline tabular-nums">{studentState(devoir, now).label}</p>
+        <p className="type-footnote">{devoir.class_name} · à rendre le {formatDate(devoir.due_at)}</p>
       </div>
       {devoir.instructions ? <p className="mt-3 whitespace-pre-wrap type-body">{devoir.instructions}</p> : null}
       {devoir.file_name ? <p className="mt-2 type-footnote text-ui-label-2">Document : {devoir.file_name}</p> : null}

@@ -4,6 +4,7 @@ import ActionButton from '../ui/action-button';
 import ConfirmDialog from '../ui/confirm-dialog';
 import { useAccountRole } from '../../context/AccountRoleContext';
 import { accountInfo, useAuth } from '../../context/AuthContext';
+import ClassList from './ClassList';
 import DisplayNameField from './DisplayNameField';
 import TeacherNotice from './TeacherNotice';
 import { ROLES, roleLabel } from '../../lib/roles';
@@ -39,9 +40,13 @@ const JoinClass = ({ focus = false }) => {
     if (!code.trim()) return;
     setBusy(true);
     try {
-      await join(code);
+      const next = await join(code);
       setCode('');
-      toast.success('Tu as rejoint la classe');
+      if (next.join_requests?.some((r) => r.status === 'pending')) {
+        toast.success('Demande envoyée', { description: 'Ton enseignant doit l’accepter avant que tu voies les devoirs.' });
+      } else {
+        toast.success('Tu es dans cette classe');
+      }
     } catch (err) {
       toast.error(userMessage(err, 'Impossible pour le moment. Réessaie.'));
     } finally {
@@ -51,7 +56,7 @@ const JoinClass = ({ focus = false }) => {
   return (
     <div className="rounded-2xl bg-ui-fill/10 p-4">
       <p className="type-headline">Ma classe</p>
-      {account.classes?.length ? <p className="mt-1 type-body">{account.classes.join(', ')}</p> : null}
+      <ClassList className="mt-2" />
       {account.class ? (
         <p className="mt-1 type-footnote text-ui-label-2">
           Niveau fixé par ton enseignant : {classLevelText(account.class)}.
@@ -68,9 +73,11 @@ const JoinClass = ({ focus = false }) => {
           autoComplete="off"
           className="min-h-11 min-w-0 flex-1 rounded-xl bg-ui-fill/15 px-3 font-mono uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         />
-        <ActionButton type="submit" variant="primary" disabled={busy || !code.trim()}>Rejoindre</ActionButton>
+        <ActionButton type="submit" variant="primary" disabled={busy || !code.trim()}>Demander</ActionButton>
       </form>
-      <p className="mt-2 type-footnote text-ui-label-2">Seul ton enseignant peut te retirer d’une classe.</p>
+      <p className="mt-2 type-footnote text-ui-label-2">
+        Ton enseignant voit ton nom affiché et ton adresse e-mail, puis accepte ou refuse. Seul lui peut te retirer d’une classe.
+      </p>
     </div>
   );
 };

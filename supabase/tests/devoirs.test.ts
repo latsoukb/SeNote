@@ -58,6 +58,10 @@ async function setup() {
     await one(`select choose_role('student')`);
     await one(`select join_class('${code}')`);
   }
+  for (const u of [PROF, PROF2]) {
+    await as(u);
+    for (const k of await one(`select teacher_classes()`)) for (const r of k.requests) await one(`select teacher_decide_join('${k.id}', '${r.user_id}', true)`);
+  }
   await as(PROF);
   const classA = (await one("select teacher_classes()"))[0].id;
 
@@ -312,4 +316,26 @@ test("restaurer la classe d’un autre enseignant ne fait rien ; élève refusé
   assert.deepEqual(await t.one("select teacher_classes()"), []);
   await t.as(AWA);
   await t.fails(`select teacher_restore_class('CLS-A')`, /not_a_teacher/);
+});
+
+test("demande en attente ou refusée : aucun devoir, aucun sujet, aucune remise", async () => {
+  const t = await setup();
+  const { as, one, fails } = t;
+  const d = await t.assign();
+  await as(PROF);
+  const code = (await one("select teacher_classes()"))[0].join_code;
+  const sujet = `sujets/${PROF}/${file(1)}`;
+  await as(INTRUS);
+  await one(`select join_class('${code}')`);
+  for (const decision of [null, false]) {
+    if (decision === false) {
+      await as(PROF);
+      await one(`select teacher_decide_join('${t.classA}', '${INTRUS}', false)`);
+      await as(INTRUS);
+    }
+    assert.deepEqual((await one("select devoirs_list()")).learning, []);
+    assert.equal(await t.sees(sujet), false);
+    await assert.rejects(t.put(t.copyPath(d, INTRUS)), /row-level security/);
+    await fails(`select devoir_submit('${d}', '${t.copyPath(d, INTRUS)}')`, /not_allowed/);
+  }
 });

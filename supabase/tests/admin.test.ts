@@ -65,6 +65,7 @@ async function school() {
     await one(`select join_class('${klass.join_code}')`);
   }
   await as(PROF);
+  for (const k of await one(`select teacher_classes()`)) for (const r of k.requests) await one(`select teacher_decide_join('${k.id}', '${r.user_id}', true)`);
   const classId = (await one("select teacher_classes()"))[0].id;
   const sujet = `sujets/${PROF}/${file(1)}`;
   await put(sujet);

@@ -141,7 +141,9 @@ begin
   if not found then return null; end if;
   select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
                                       'fresh', s.created_at > now() - interval '10 minutes')) into subs
-    from public.push_subscriptions s where s.user_id = n.user_id and (n.endpoint is null or s.endpoint = n.endpoint);
+    from public.push_subscriptions s where s.user_id = n.user_id and (n.endpoint is null or s.endpoint = n.endpoint)
+     -- JokkoNote : les demandes d'adhésion et les copies remises seulement.
+     and (s.app = 'senote' or n.type = 'class' or n.tag like 'copie:%');
   if subs is null then return null; end if;
   return jsonb_build_object('type', n.type, 'title', n.title, 'body', n.body, 'tag', n.tag, 'url', n.url, 'subscriptions', subs);
 end;

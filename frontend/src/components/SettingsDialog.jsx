@@ -29,6 +29,7 @@ import {
   Tablet,
   UserRound,
   X,
+  IdCard,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -610,7 +611,7 @@ const AiSection = () => (
 const SECTIONS = [
   { id: 'apparence', label: 'Apparence', icon: Palette, render: () => <AppearanceSection /> },
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
-  { id: 'role', label: 'Mon rôle', icon: UserRound, accountOnly: true, render: (p) => <RoleSettings focusCode={p.focus === 'classe'} /> },
+  { id: 'role', label: 'Mon rôle', icon: IdCard, accountOnly: true, render: (p) => <RoleSettings focusCode={p.focus === 'classe'} /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, schoolOnly: true, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },

@@ -1,4 +1,4 @@
-/** Urgence échéance : rouge < 24h, jaune < 3j, vert au-delà */
+/** Urgence échéance : rouge < 24h, jaune < 3j, vert au-delà (l'ordre des listes s'appuie dessus). */
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -16,39 +16,19 @@ export const getDeadlineDisplayUrgency = (deadlineAt, done) => {
   return getDeadlineUrgency(deadlineAt);
 };
 
+/** La même couleur de carte que les devoirs (`TONES`) : blanc, jaune, rouge, vert (fait), gris (passée). */
+export const deadlineTone = (deadlineAt, done) => {
+  if (done) return 'green';
+  if (Number(deadlineAt) <= Date.now()) return 'grey';
+  const urgency = getDeadlineUrgency(deadlineAt);
+  return urgency === 'green' ? 'white' : urgency;
+};
+
 export const DEADLINE_STYLES = {
-  red: {
-    label: 'Urgent',
-    bg: 'bg-red-600',
-    border: 'border-red-500',
-    text: 'text-red-700 dark:text-red-300',
-    badge: 'bg-red-600 text-white',
-    banner: 'bg-red-600 text-white',
-  },
-  yellow: {
-    label: 'Bientôt',
-    bg: 'bg-amber-400',
-    border: 'border-amber-400',
-    text: 'text-amber-800 dark:text-amber-300',
-    badge: 'bg-amber-500 text-white',
-    banner: 'bg-amber-500 text-white',
-  },
-  green: {
-    label: 'À faire',
-    bg: 'bg-emerald-500',
-    border: 'border-emerald-500',
-    text: 'text-emerald-700 dark:text-emerald-300',
-    badge: 'bg-emerald-600 text-white',
-    banner: 'bg-emerald-600 text-white',
-  },
-  done: {
-    label: 'Terminé',
-    bg: 'bg-emerald-600',
-    border: 'border-emerald-500',
-    text: 'text-emerald-700 dark:text-emerald-300',
-    badge: 'bg-emerald-600 text-white',
-    banner: 'bg-emerald-600 text-white',
-  },
+  red: { label: 'Urgent' },
+  yellow: { label: 'Bientôt' },
+  green: { label: 'À faire' },
+  done: { label: 'Terminé' },
 };
 
 export const formatDeadline = (deadlineAt) => {

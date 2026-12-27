@@ -817,7 +817,7 @@ const Library = () => {
         <StudentInbox />
       );
     }
-    if (view === 'deadlines') return enrolled || toSubmit ? <DeadlineView /> : <StudentWaiting />;
+    if (view === 'deadlines') return enrolled || toSubmit || !currentStudent ? <DeadlineView /> : <StudentWaiting />;
     if (view === 'devoirs') return <DevoirsView />;
     if (view === 'admin') return <AdminView />;
     if (view === 'senia') return <SeniaLibraryView />;

@@ -70,6 +70,21 @@ create table if not exists public.school_class_members (
   primary key (class_id, user_id)
 );
 
+-- Demandes d'adhésion : rejoindre une classe se demande, l'enseignant accepte ou refuse. Tant que la demande
+-- n'est pas acceptée, le compte n'est PAS membre : ni devoirs, ni niveau, ni liste d'élèves.
+create table if not exists public.school_join_requests (
+  class_id     uuid not null references public.school_classes (id) on delete cascade,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  display_name text not null,
+  status       text not null default 'pending' check (status in ('pending', 'rejected')),
+  requested_at timestamptz not null default now(),
+  decided_at   timestamptz,
+  primary key (class_id, user_id)
+);
+create index if not exists school_join_requests_user_idx on public.school_join_requests (user_id);
+alter table public.school_join_requests enable row level security;
+revoke all on public.school_join_requests from anon, authenticated;
+
 alter table public.account_roles enable row level security;
 alter table public.teacher_approvals enable row level security;
 alter table public.school_classes enable row level security;
@@ -130,7 +145,11 @@ begin
     'class', (select to_jsonb(k) from public._imposed_class(v_uid) k),
     'classes', (select coalesce(jsonb_agg(c.name order by c.name), '[]'::jsonb)
                   from public.school_class_members m join public.school_classes c on c.id = m.class_id
-                 where m.user_id = v_uid and c.archived_at is null));
+                 where m.user_id = v_uid and c.archived_at is null),
+    'join_requests', (select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'status', q.status)
+                                                order by q.requested_at desc), '[]'::jsonb)
+                        from public.school_join_requests q join public.school_classes c on c.id = q.class_id
+                       where q.user_id = v_uid and c.archived_at is null));
 end;
 $$;
 
@@ -161,26 +180,88 @@ begin
 end;
 $$;
 
--- Élève (ou autre) : rejoindre une classe avec le code donné par l'enseignant. On n'en sort pas seul :
+-- Une notification ratée (ou notifications non installées) ne fait jamais échouer l'action.
+create or replace function public._class_notify(p_user uuid, p_type text, p_title text, p_body text, p_tag text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public._notify(p_user, p_type, left(p_title, 80), left(p_body, 160), p_tag, 'view=devoirs');
+exception when others then
+  return;
+end;
+$$;
+
+-- Élève (ou autre) : DEMANDER à rejoindre une classe avec le code donné par l'enseignant. On n'en sort pas seul :
 -- sinon le niveau imposé ne le serait pas. L'enseignant retire les membres.
+-- Même nom qu'avant : les versions déjà ouvertes envoient elles aussi une demande, jamais une inscription directe.
 create or replace function public.join_class(p_code text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := auth.uid();
-  v_class uuid;
+  v_class public.school_classes;
   v_name text;
+  v_old public.school_join_requests;
 begin
   if v_uid is null then raise exception 'not_authenticated'; end if;
   if not exists (select 1 from public.account_roles r where r.user_id = v_uid) then raise exception 'role_missing'; end if;
-  select c.id into v_class from public.school_classes c
+  select * into v_class from public.school_classes c
    where c.join_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) and c.archived_at is null;
-  if v_class is null then raise exception 'class_not_found'; end if;
-  select coalesce(nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', ''), u.email, 'Élève')
-    into v_name from auth.users u where u.id = v_uid;
-  insert into public.school_class_members (class_id, user_id, display_name)
-  values (v_class, v_uid, left(v_name, 80))
-  on conflict (class_id, user_id) do nothing;
+  if v_class.id is null then raise exception 'class_not_found'; end if;
+  if v_class.teacher_id = v_uid then raise exception 'own_class'; end if;
+  if exists (select 1 from public.school_class_members m where m.class_id = v_class.id and m.user_id = v_uid) then
+    return public.my_account();
+  end if;
+  select * into v_old from public.school_join_requests q where q.class_id = v_class.id and q.user_id = v_uid;
+  if v_old.status = 'pending' then return public.my_account(); end if;
+  if (select count(*) from public.school_join_requests q where q.user_id = v_uid and q.status = 'pending') >= 10 then
+    raise exception 'too_many_requests';
+  end if;
+  -- Le nom affiché choisi (chat.sql), sinon le nom Google ; jamais une adresse e-mail.
+  if to_regclass('public.display_names') is not null then
+    execute 'select name from public.display_names where user_id = $1' into v_name using v_uid;
+  end if;
+  if v_name is null then
+    select nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', '') into v_name from auth.users u where u.id = v_uid;
+  end if;
+  if v_name is null or position('@' in v_name) > 0 then v_name := 'Élève'; end if;
+  insert into public.school_join_requests (class_id, user_id, display_name)
+  values (v_class.id, v_uid, left(v_name, 80))
+  on conflict (class_id, user_id) do update
+    set status = 'pending', requested_at = now(), decided_at = null, display_name = excluded.display_name;
+  -- Redemander aussitôt après un refus ne fait pas sonner le professeur à répétition.
+  if v_old.decided_at is null or v_old.decided_at < now() - interval '1 hour' then
+    perform public._class_notify(v_class.teacher_id, 'class', 'Demande d’adhésion · ' || v_class.name,
+      left(v_name, 80) || ' veut rejoindre ta classe', 'join:' || v_class.id);
+  end if;
   return public.my_account();
+end;
+$$;
+
+-- L'enseignant accepte ou refuse, après avoir lu le nom affiché et l'adresse e-mail (teacher_classes).
+create or replace function public.teacher_decide_join(p_class uuid, p_user uuid, p_accept boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := auth.uid();
+  v_class text;
+  v_name text;
+begin
+  if v_uid is null or not public._is_teacher(v_uid) then raise exception 'not_a_teacher'; end if;
+  if p_accept is null then raise exception 'invalid'; end if;
+  select c.name into v_class from public.school_classes c
+   where c.id = p_class and c.teacher_id = v_uid and c.archived_at is null;
+  if v_class is null then raise exception 'class_not_found'; end if;
+  select q.display_name into v_name from public.school_join_requests q
+   where q.class_id = p_class and q.user_id = p_user and q.status = 'pending' for update;
+  if not found then raise exception 'request_not_found'; end if;
+  if p_accept then
+    insert into public.school_class_members (class_id, user_id, display_name)
+    values (p_class, p_user, v_name) on conflict (class_id, user_id) do nothing;
+    delete from public.school_join_requests where class_id = p_class and user_id = p_user;
+    perform public._class_notify(p_user, 'devoir', 'Demande acceptée', 'Tu es dans la classe ' || v_class, 'join:' || p_class);
+  else
+    update public.school_join_requests set status = 'rejected', decided_at = now()
+     where class_id = p_class and user_id = p_user;
+    perform public._class_notify(p_user, 'devoir', 'Demande refusée', 'Classe ' || v_class, 'join:' || p_class);
+  end if;
 end;
 $$;
 
@@ -227,7 +308,12 @@ begin
             'join_code', c.join_code,
             'members', (select coalesce(jsonb_agg(jsonb_build_object('user_id', m.user_id, 'name', m.display_name)
                                                   order by m.display_name), '[]'::jsonb)
-                          from public.school_class_members m where m.class_id = c.id))
+                          from public.school_class_members m where m.class_id = c.id),
+            'requests', (select coalesce(jsonb_agg(jsonb_build_object(
+                             'user_id', q.user_id, 'name', q.display_name, 'email', u.email, 'requested_at', q.requested_at)
+                             order by q.requested_at), '[]'::jsonb)
+                           from public.school_join_requests q join auth.users u on u.id = q.user_id
+                          where q.class_id = c.id and q.status = 'pending'))
             order by c.name), '[]'::jsonb)
             from public.school_classes c where c.teacher_id = v_uid and c.archived_at is null);
 end;
@@ -249,6 +335,9 @@ begin
   if auth.uid() is null or not public._is_teacher(auth.uid()) then raise exception 'not_a_teacher'; end if;
   delete from public.school_class_members m using public.school_classes c
    where m.class_id = p_class and m.user_id = p_user and c.id = p_class and c.teacher_id = auth.uid();
+  -- Retiré : pour revenir, il faut redemander.
+  delete from public.school_join_requests q using public.school_classes c
+   where q.class_id = p_class and q.user_id = p_user and c.id = p_class and c.teacher_id = auth.uid();
 end;
 $$;
 
@@ -323,8 +412,11 @@ revoke all on function public.is_admin(), public.teacher_archived_classes() from
 grant execute on function public.is_admin(), public.teacher_archived_classes() to authenticated;
 
 revoke all on function public._is_teacher(uuid), public._imposed_class(uuid), public.senia_context(uuid),
-  public.teacher_requests(), public.approve_teacher(text), public.revoke_teacher(text)
+  public.teacher_requests(), public.approve_teacher(text), public.revoke_teacher(text),
+  public._class_notify(uuid, text, text, text, text)
   from public, anon, authenticated;
+revoke all on function public.teacher_decide_join(uuid, uuid, boolean) from public, anon;
+grant execute on function public.teacher_decide_join(uuid, uuid, boolean) to authenticated;
 grant execute on function public.senia_context(uuid), public.teacher_requests(),
   public.approve_teacher(text), public.revoke_teacher(text) to service_role;
 

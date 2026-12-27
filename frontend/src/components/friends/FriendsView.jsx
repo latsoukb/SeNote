@@ -46,7 +46,7 @@ const Row = ({ onClick, children, label, selected }) => (
 
 const Badge = ({ n }) =>
   n > 0 ? (
-    <span className="ml-1.5 min-w-5 rounded-full bg-ui-destructive px-1.5 text-center type-caption font-bold leading-5 text-white">{n}</span>
+    <span className="ml-1.5 font-bold tabular-nums text-ui-label">{n}</span>
   ) : null;
 
 const Segments = ({ value, onChange, items }) => (
@@ -155,8 +155,8 @@ const Conversations = ({ onOpen, selected, goFriends }) => {
                     {r.body == null ? 'Groupe créé' : `${r.fromMe ? 'Toi : ' : r.isGroup && r.sender ? `${r.sender} : ` : ''}${r.body}`}
                   </span>
                   {r.unread ? (
-                    <span aria-hidden="true" className="min-w-5 shrink-0 rounded-full bg-brand-600 px-1.5 text-center type-caption font-bold leading-5 text-white">
-                      {r.unread > 99 ? '99+' : r.unread}
+                    <span aria-hidden="true" className="shrink-0 type-caption font-bold tabular-nums text-brand-700 dark:text-brand-300">
+                      {r.unread > 99 ? '99+' : r.unread} non lu{r.unread > 1 ? 's' : ''}
                     </span>
                   ) : null}
                 </span>

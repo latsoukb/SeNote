@@ -9,6 +9,10 @@ Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablet
 **Rôle** :
 Enseignant, élève ou autre : choisi à l'inscription, lié au compte Google, changé seulement dans les Réglages avec confirmation.
 
+**Demande d'adhésion** :
+Ce que crée un code de classe saisi par un élève : en attente, puis acceptée ou refusée par l'enseignant, qui lit le nom affiché et l'adresse e-mail. Avant l'acceptation, le compte n'est pas membre et ne voit aucun devoir.
+_À éviter_ : invitation, inscription directe
+
 **Enseignant validé** :
 Un compte au rôle enseignant que l'administrateur a approuvé. Lui seul entre dans JokkoNote avec son compte Google et crée des classes. Choisir « enseignant » ne suffit pas.
 _À éviter_ : professeur vérifié, admin

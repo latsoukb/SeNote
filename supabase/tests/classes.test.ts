@@ -61,7 +61,11 @@ test("code lisible donné par le serveur, le même pour les élèves (avec ou sa
   await as(ELEVE);
   await one(`select choose_role('student')`);
   const me = await one(`select join_class('${c.code.toLowerCase().replace(/-/g, " ")}')`);
-  assert.deepEqual(me.classes, ["Mathématiques 3e A"]);
+  assert.deepEqual(me.join_requests, [{ name: "Mathématiques 3e A", status: "pending" }]);
+  await as(PROF);
+  for (const k of await one(`select teacher_classes()`)) for (const r of k.requests) await one(`select teacher_decide_join('${k.id}', '${r.user_id}', true)`);
+  await as(ELEVE);
+  assert.deepEqual((await one(`select my_account()`)).classes, ["Mathématiques 3e A"]);
   await as(PROF);
   const d = await one(`select teacher_class_details()`);
   assert.deepEqual(d, [{ sync_id: c.code, school: "Lycée Lamine Guèye", subject: "Mathématiques", class_label: "3e A" }]);

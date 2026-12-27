@@ -12,6 +12,10 @@ select * from public.teacher_requests();
 select public.approve_teacher('prof@exemple.sn');   -- retirer : select public.revoke_teacher('…');
 ```
 
+**Demandes d'adhésion (2.25)** : le code de classe crée une demande ; seul `teacher_decide_join` fait un membre.
+Mise à jour d'une base existante : rejouer `roles.sql`, `push.sql`, puis `notify.sql`, **avant** de déployer les
+applications. Les membres déjà inscrits le restent.
+
 Authentication → URL Configuration → Redirect URLs doit aussi contenir
 `https://latsoukb.github.io/SeNote/` (édition école web) et `https://latsoukb.github.io/JokkoNote/`.
 

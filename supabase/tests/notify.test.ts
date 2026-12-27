@@ -149,3 +149,34 @@ test("rappel hebdomadaire, « à l'heure » seul, retard, suppression, déconnex
   await db.exec("reset role");
   assert.equal((await rows(`select * from planning_reminders`)).length, 0);
 });
+
+test("demande d'adhésion : le professeur est prévenu dans SeNote et JokkoNote ; JokkoNote ne reçoit rien de personnel", async () => {
+  const { db, as, root, rows } = await setup();
+  await root();
+  await db.exec(`alter table auth.users add column raw_user_meta_data jsonb`);
+  await db.exec(sql("roles.sql"));
+  const JOKKO = "https://fcm.googleapis.com/fcm/send/bureau";
+  await as(ME);
+  await rows(`select choose_role('teacher')`);
+  await rows(`select save_jokko_push_subscription($1,$2,$3)`, [JOKKO, KEY, AUTH]);
+  await root();
+  await db.exec(`select approve_teacher((select email from auth.users where id = '${ME}'))`);
+  await as(ME);
+  const code = (await rows(`select teacher_save_class('CLS', '3e A', '3e', null) c`))[0].c.join_code;
+  await as(FRIEND);
+  await rows(`select choose_role('student')`);
+  await rows(`select join_class($1)`, [code]);
+  await rows(`select join_class($1)`, [code]);
+  await root();
+  const sent = await rows<{ id: string; type: string; body: string }>(`select id, type, body from push_outbox where user_id = '${ME}'`);
+  assert.deepEqual(sent.map((n) => n.type), ["class"]);
+  const claim = async (n: string) => (await rows<{ c: NoticeClaim }>(`select claim_notice_push($1) c`, [n]))[0].c;
+  assert.deepEqual((await claim(sent[0].id)).subscriptions.map((s) => s.endpoint).sort(), [JOKKO, EP].sort());
+  // Une demande d'ami ne part que vers SeNote.
+  await as(ME);
+  await rows(`select save_push_subscription($1,$2,$3)`, [EP, KEY, AUTH]);
+  await root();
+  const other = (await rows<{ id: string }>(
+    `insert into push_outbox (user_id, type, title, body, tag, url) values ('${ME}', 'friend', 'x', 'y', 'friend:1', 'view=friends') returning id`))[0].id;
+  assert.deepEqual((await claim(other)).subscriptions.map((s) => s.endpoint), [EP]);
+});

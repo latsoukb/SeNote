@@ -107,6 +107,57 @@ test("un élève ou un enseignant non validé n'obtient aucun droit d'enseignant
   assert.equal(await one(`select count(*)::int from school_classes where teacher_id = '${PROF}' and name = '3e A'`), 1);
 });
 
+test("adhésion : en attente jusqu'à la décision ; l'enseignant lit le nom et l'adresse, puis accepte ou refuse", async () => {
+  const { db, as, admin, one, fails, approve } = await setup();
+  await as(PROF);
+  await one(`select choose_role('teacher')`);
+  await approve(PROF);
+  await as(PROF2);
+  await one(`select choose_role('teacher')`);
+  await approve(PROF2);
+  await as(PROF);
+  const cls = await one(`select teacher_save_class('CLS-J', '3e J', '3e', null)`);
+  await fails(`select join_class('${cls.join_code}')`, /own_class/);
+  await as(ELEVE);
+  await one(`select choose_role('student')`);
+  await one(`select join_class('${cls.join_code}')`);
+  await one(`select join_class('${cls.join_code}')`); // deux fois : une seule demande
+  await fails(`select * from school_join_requests`, /permission denied/);
+  await fails(`select teacher_classes()`, /not_a_teacher/);
+
+  await as(PROF);
+  const [klass] = await one(`select teacher_classes()`);
+  assert.deepEqual(klass.members, []);
+  assert.deepEqual([klass.requests.length, klass.requests[0].name, klass.requests[0].email], [1, "Awa", "2@test.sn"]);
+  // Ni l'élève ni un collègue ne décident.
+  await as(ELEVE);
+  await fails(`select teacher_decide_join('${klass.id}', '${ELEVE}', true)`, /not_a_teacher/);
+  await as(PROF2);
+  await fails(`select teacher_decide_join('${klass.id}', '${ELEVE}', true)`, /class_not_found/);
+
+  await as(PROF);
+  await one(`select teacher_decide_join('${klass.id}', '${ELEVE}', false)`);
+  await fails(`select teacher_decide_join('${klass.id}', '${ELEVE}', true)`, /request_not_found/);
+  await as(ELEVE);
+  let me = await one("select my_account()");
+  assert.deepEqual([me.classes, me.join_requests], [[], [{ name: "3e J", status: "rejected" }]]);
+  me = await one(`select join_class('${cls.join_code}')`); // on peut redemander
+  assert.equal(me.join_requests[0].status, "pending");
+  await as(PROF);
+  await one(`select teacher_decide_join('${klass.id}', '${ELEVE}', true)`);
+  await as(ELEVE);
+  me = await one("select my_account()");
+  assert.deepEqual([me.classes, me.join_requests], [["3e J"], []]);
+  // Retiré : il faut redemander.
+  await as(PROF);
+  await one(`select teacher_remove_member('${klass.id}', '${ELEVE}')`);
+  await as(ELEVE);
+  me = await one(`select join_class('${cls.join_code}')`);
+  assert.deepEqual([me.classes, me.join_requests[0].status], [[], "pending"]);
+  await admin();
+  await db.close();
+});
+
 test("classe : le niveau de l'enseignant s'impose à l'élève, seul l'enseignant le retire", async () => {
   const { db, as, admin, one, fails, approve } = await setup();
   await as(PROF);
@@ -119,7 +170,14 @@ test("classe : le niveau de l'enseignant s'impose à l'élève, seul l'enseignan
   await fails(`select join_class('${cls.join_code}')`, /role_missing/);
   await one(`select choose_role('student')`);
   await fails(`select join_class('AAAAAAAA')`, /class_not_found/);
-  const joined = await one(`select join_class(' ${cls.join_code.toLowerCase()} ')`);
+  const asked = await one(`select join_class(' ${cls.join_code.toLowerCase()} ')`);
+  // Demander n'est pas entrer : ni classe, ni niveau.
+  assert.deepEqual([asked.class, asked.classes, asked.join_requests], [null, [], [{ name: "Terminale S", status: "pending" }]]);
+  await as(PROF);
+  for (const k of await one(`select teacher_classes()`)) for (const r of k.requests) await one(`select teacher_decide_join('${k.id}', '${r.user_id}', true)`);
+  await as(ELEVE);
+  const joined = await one("select my_account()");
+  assert.deepEqual(joined.join_requests, []);
   assert.deepEqual(joined.class, { name: "Terminale S", level: "tle", series: "S2" });
   // Changer de rôle ne libère pas le niveau.
   assert.equal((await one(`select change_role('student', 'other')`)).class.level, "tle");

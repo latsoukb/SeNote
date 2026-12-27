@@ -38,6 +38,8 @@ const MESSAGES = {
   role_changed_elsewhere: 'Ton rôle a changé sur un autre appareil. Vérifie-le, puis recommence.',
   class_not_found: 'Aucune classe avec ce code. Vérifie-le avec ton enseignant.',
   role_missing: 'Choisis d’abord ton rôle.',
+  own_class: 'C’est ta propre classe.',
+  too_many_requests: 'Tu as déjà dix demandes en attente.',
 };
 
 const call = async (name, args) => {

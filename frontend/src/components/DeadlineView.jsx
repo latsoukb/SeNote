@@ -6,19 +6,10 @@ import { useStudentClass } from '../context/StudentClassContext';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import DeadlineDoneButton from './DeadlineDoneButton';
 import EmptyState from './ui/empty-state';
-import CountdownBadge from './devoirs/CountdownBadge';
 import { useDevoirs, useNow } from '../lib/devoirs/store';
-import { formatDate, pending, studentState } from '../lib/devoirs/status';
+import { formatDate, pending, studentState, TONES } from '../lib/devoirs/status';
 import Icon from './ui/icon';
-import { DEADLINE_STYLES, formatDeadline, formatDeadlineStatus } from '../lib/deadline';
-
-/** Couleur d'urgence (sémantique, indépendante de l'accent) : liseré et étiquette. */
-const URGENCY_ACCENT = {
-  red: { stripe: 'bg-red-500', text: 'text-red-600 dark:text-red-400' },
-  yellow: { stripe: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
-  green: { stripe: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
-  done: { stripe: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
-};
+import { DEADLINE_STYLES, deadlineTone, formatDeadline, formatDeadlineStatus } from '../lib/deadline';
 
 /**
  * Échéances (spec section 7) : les communications à rendre, de la plus urgente
@@ -41,43 +32,42 @@ const DeadlineView = () => {
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {devoirs.map((d) => (
-        <Link key={d.id} to={`/?view=devoirs&devoir=${d.id}`} className="rounded-2xl bg-ui-surface p-4 shadow-[0_0_0_0.5px_hsl(var(--ui-separator))] outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-brand-500">
-          <CountdownBadge state={studentState(d, now)} />
-          <span className="mt-2 block type-headline text-ui-label">{d.title}</span>
-          <span className="block type-footnote text-ui-label-2">{d.class_name} · pour le {formatDate(d.due_at)}</span>
-        </Link>
-      ))}
+      {devoirs.map((d) => {
+        const state = studentState(d, now);
+        return (
+          <Link key={d.id} to={`/?view=devoirs&devoir=${d.id}`} data-tone={state.tone} className={cn('rounded-2xl p-4 outline-none active:brightness-95 focus-visible:ring-2 focus-visible:ring-brand-500', TONES[state.tone])}>
+            <span className="block type-headline">{d.title}</span>
+            <span className="block type-footnote">{d.class_name} · pour le {formatDate(d.due_at)}</span>
+            <span className="mt-2 block type-callout font-semibold tabular-nums">{state.label}</span>
+          </Link>
+        );
+      })}
       {items.map(({ comm, urgency, done }) => {
         const style = DEADLINE_STYLES[urgency];
-        const accent = URGENCY_ACCENT[urgency] || URGENCY_ACCENT.green;
+        const tone = deadlineTone(comm.deadlineAt, done);
         return (
-          <div
-            key={comm.id}
-            className="relative flex overflow-hidden rounded-2xl bg-ui-surface shadow-[0_0_0_0.5px_hsl(var(--ui-separator))]"
-          >
-            <span className={cn('w-1.5 shrink-0', accent.stripe)} aria-hidden="true" />
-            <div className="min-w-0 flex-1">
+          <div key={comm.id} data-tone={tone} className={cn('overflow-hidden rounded-2xl', TONES[tone])}>
+            <div>
               <Link
                 to={`/view/${comm.id}`}
                 onClick={() => markCommunicationSeen(comm)}
                 className="flex items-start gap-2 px-4 pb-2 pt-3 outline-none active:bg-ui-fill/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
               >
                 <span className="min-w-0 flex-1">
-                  <span className={cn('block type-caption font-semibold uppercase tracking-wide', accent.text)}>
+                  <span className="block type-caption font-semibold uppercase tracking-wide">
                     {style.label}
                   </span>
-                  <span className="mt-0.5 block truncate type-headline text-ui-label">{comm.title || 'Travail'}</span>
-                  <span className="block truncate type-footnote text-ui-label-2">{comm.teacherName}</span>
-                  <span className="mt-2 block type-title tabular-nums text-ui-label">
+                  <span className="mt-0.5 block truncate type-headline">{comm.title || 'Travail'}</span>
+                  <span className="block truncate type-footnote">{comm.teacherName}</span>
+                  <span className="mt-2 block type-title tabular-nums">
                     {formatDeadlineStatus(comm.deadlineAt, done)}
                   </span>
-                  <span className="block type-footnote text-ui-label-2">Pour le {formatDeadline(comm.deadlineAt)}</span>
+                  <span className="block type-footnote">Pour le {formatDeadline(comm.deadlineAt)}</span>
                 </span>
-                <Icon icon={ChevronRight} size="menu" className="mt-1 text-ui-label-3" />
+                <Icon icon={ChevronRight} size="menu" className="mt-1" />
               </Link>
               <div className="flex justify-end px-3 pb-3">
-                <DeadlineDoneButton commId={comm.id} />
+                <DeadlineDoneButton commId={comm.id} className="bg-ui-surface text-ui-label active:bg-ui-surface" />
               </div>
             </div>
           </div>

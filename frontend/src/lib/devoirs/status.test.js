@@ -4,9 +4,9 @@ import { eventError } from '../planning/events';
 const NOW = Date.parse('2026-03-10T10:00:00Z');
 const due = (hours) => new Date(NOW + hours * 3600_000).toISOString();
 
-test('couleurs : blanc, jaune, rouge, vert', () => {
+test('couleurs : blanc, jaune, rouge, vert, gris', () => {
   const tone = (h, copy = null) => studentState({ due_at: due(h), copy }, NOW).tone;
-  expect([tone(100), tone(72), tone(25), tone(24), tone(1), tone(-1)]).toEqual(['white', 'yellow', 'yellow', 'red', 'red', 'red']);
+  expect([tone(100), tone(72), tone(25), tone(24), tone(1), tone(-1)]).toEqual(['white', 'yellow', 'yellow', 'red', 'red', 'grey']);
   expect(tone(-5, { late: false })).toBe('green');
   expect(studentState({ due_at: due(1), copy: { late: true } }, NOW).label).toBe('Remis en retard');
   expect(studentState({ due_at: due(-25), copy: null }, NOW).label).toBe('En retard de 1 j 1 h');
