@@ -4,5 +4,5 @@
   "latestApkVersion": "1.37",
   "latestApkVersionCode": 38,
   "apkDownloadUrl": "https://latsoukb.github.io/SeNote/SeNote-tablet.apk",
-  "releaseNotes": "Fix MAJ in-app (install silencieux Device Owner), mode maintenance IT (7x logo, mdp technicien)."
+  "releaseNotes": "Connexion Google, emploi du temps de l’école, tablette sur SeNote seulement pendant les cours."
 }
