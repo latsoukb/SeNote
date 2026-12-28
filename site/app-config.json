@@ -4,10 +4,10 @@
   "latestApkVersion": "2.28",
   "latestApkVersionCode": 129,
   "apkDownloadUrl": "https://github.com/latsoukb/SeNote/releases/download/v2.28/SeNote-tablet.apk",
-  "releaseNotes": "La Bibliothèque s’ouvre sur ta classe, avec un rangement par cycle, classe, matière et chapitre.",
+  "releaseNotes": "Bibliothèque : toutes les classes du CI à la Terminale, et des nombres justes à chaque filtre.",
   "apk": {
-    "version": "2.31",
-    "versionCode": 132,
+    "version": "2.32",
+    "versionCode": 133,
     "url": "https://latsoukb.github.io/SeNote/SeNote-tablet.apk"
   }
 }
