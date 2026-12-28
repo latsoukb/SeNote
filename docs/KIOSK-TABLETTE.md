@@ -42,14 +42,15 @@ utilisateur, installer hors du Play Store, débogage USB.
 | Casse, garantie | La tablette → **Remplacer** : un QR neuf, l'ancienne perd son Premium |
 | Vol | La tablette → **Arrêter son Premium** ; « Rétablir » si elle est retrouvée |
 | Elle change d'élève, revente | Rien à faire pour le Premium : il reste sur la tablette |
-| Android demande un compte après une remise à zéro | Se connecter avec le compte Google de l'administrateur de SeNote, puis scanner le QR d'origine |
+| Android demande un compte après une remise à zéro | Se connecter avec le compte de secours dédié à SeNote (jamais un compte personnel), puis scanner le QR d'origine |
 | Vraiment bloquée | Remise à zéro par les boutons de la tablette. Les cahiers envoyés sur Drive reviennent à la connexion |
 
 ## Limites connues
 
 - La remise à zéro par les boutons ne peut pas être empêchée par une application. Sur Android 11 et plus, avec les services Google, la
-  tablette remise à zéro ainsi demande ensuite le compte Google de l'administrateur de SeNote. À essayer sur le vrai modèle.
-- Perdre ce compte Google rendrait inutilisables les tablettes remises à zéro par les boutons : garder ses codes de secours.
+  tablette remise à zéro ainsi demande ensuite le compte Google de secours, un seul, désigné par `set_rescue_admin`. À essayer sur le vrai modèle.
+- Perdre ce compte rendrait inutilisables les tablettes remises à zéro par les boutons : codes de secours imprimés, gardés hors ligne.
+  Changer de compte de secours n'atteint une tablette qu'à sa prochaine connexion : garder l'ancien compte jusque-là.
 - Sans Internet, le Premium reste actif 60 jours. Une libération en urgence arrive à la première connexion.
 - Une heure douteuse bloque 24 heures au plus, tablette allumée.
 - Au démarrage pendant les cours, quelques secondes passent avant le blocage.

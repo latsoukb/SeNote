@@ -43,12 +43,20 @@ export const NotebookCover = ({ color, favorite = false, className }) => (
   </div>
 );
 
+/** Encre de l'icône : foncée sur une chemise claire, blanche sinon. */
+const symbolInk = (color) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || '');
+  if (!m) return 'rgb(255 255 255 / 0.92)';
+  const [r, g, b] = m.slice(1).map((c) => parseInt(c, 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 168 ? 'rgb(0 0 0 / 0.62)' : 'rgb(255 255 255 / 0.92)';
+};
+
 /**
  * Dossier : une chemise à onglet de la même taille qu'une couverture de
  * cahier, mate, dans la couleur du dossier. Les feuilles qui dépassent
  * n'apparaissent que si le dossier contient au moins un cahier (`filled`).
  */
-export const FolderCover = ({ color, filled = false, className }) => (
+export const FolderCover = ({ color, symbol: Symbol = null, filled = false, className }) => (
   <div
     className={cn('relative aspect-[3/4] w-full', className)}
     // Les couleurs de dossier enregistrées sont vives : on les rend mates.
@@ -77,9 +85,11 @@ export const FolderCover = ({ color, filled = false, className }) => (
     ) : null}
     {/* Rabat avant */}
     <div
-      className="absolute inset-x-0 bottom-0 top-[32%] rounded-[8px]"
+      className="absolute inset-x-0 bottom-0 top-[32%] flex items-center justify-center rounded-[8px]"
       style={{ background: color, boxShadow: '0 -1px 0 rgb(255 255 255 / 0.18) inset' }}
-    />
+    >
+      {Symbol ? <Symbol className="h-auto w-[36%]" style={{ color: symbolInk(color) }} focusable="false" /> : null}
+    </div>
   </div>
 );
 

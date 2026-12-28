@@ -5,6 +5,7 @@
 import { createStore } from '../idbStore';
 import { drawPageToCanvas, preloadTemplateImages, seyesLoad } from '../drawPage';
 import { PAGE_H, PAGE_W } from '../pageDimensions';
+import { inkOn, isDarkPaper } from '../paper';
 import { flattenPages, getNotebookSections } from '../notebookSections';
 import { sendPublic } from '../senia/publicProvider';
 import { gradeFrom, withoutScore } from './analyse';
@@ -56,9 +57,10 @@ const drawGroup = async (pages) => {
     ctx.fillRect(0, 0, PAGE_PX, height);
     await drawPageToCanvas(ctx, pages[i], PAGE_PX, height);
     const scale = PAGE_PX / PAGE_W;
+    const dark = isDarkPaper(pages[i]);
     (pages[i].textBoxes || []).forEach((t) => {
       const size = (t.size || 16) * scale;
-      ctx.fillStyle = t.color || '#0F172A';
+      ctx.fillStyle = inkOn(t.color || '#0F172A', dark);
       ctx.font = `${size}px system-ui, sans-serif`;
       (t.text || '').split('\n').forEach((line, j) => ctx.fillText(line, t.x * scale, t.y * scale + (j + 1) * size * 1.1));
     });

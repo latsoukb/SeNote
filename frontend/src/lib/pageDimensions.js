@@ -11,11 +11,9 @@ export const pxToCm = (px) => (px / PAGE_W) * PAGE_CM_W;
 
 const base = process.env.PUBLIC_URL || '';
 
-/** Modèles rendus depuis PDF / PNG (comme Seyès). */
+/** Modèles rendus depuis PDF / PNG (comme Seyès). Les autres sont vectoriels : voir paper.js. */
 export const TEMPLATE_IMAGE_FILES = {
   seyes: 'seyes',
-  grid: 'grid',
-  'grid-margin': 'grid-margin',
   millimeter: 'millimeter',
   music: 'music',
 };

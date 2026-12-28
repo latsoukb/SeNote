@@ -156,12 +156,28 @@ language sql stable security definer set search_path = '' as $$
   select coalesce((select floor(extract(epoch from r.free_until) * 1000)::bigint from public.tablet_rights r where r.key_id = p_key_id and r.free_until > now()), 0);
 $$;
 
--- Comptes Google de secours : après une remise à zéro par les boutons, Android n'accepte qu'eux.
+-- Compte Google de secours : après une remise à zéro par les boutons, Android n'accepte que lui. C'est le compte
+-- administrateur DÉDIÉ à SeNote, désigné par set_rescue_admin ; jamais tous les administrateurs, dont l'adresse peut être personnelle.
+alter table public.app_admins add column if not exists rescue boolean not null default false;
+create unique index if not exists app_admins_one_rescue on public.app_admins (rescue) where rescue;
+create or replace function public.set_rescue_admin(p_email text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v_user uuid;
+begin
+  select a.user_id into v_user from public.app_admins a join auth.users u on u.id = a.user_id
+    join auth.identities i on i.user_id = a.user_id and i.provider = 'google' and i.provider_id ~ '^[0-9]{15,25}$'
+   where lower(u.email) = lower(trim(p_email)) limit 1;
+  if v_user is null then raise exception 'Ce compte n''est pas un administrateur connecté avec Google'; end if;
+  update public.app_admins set rescue = false where rescue and user_id <> v_user;
+  update public.app_admins set rescue = true where user_id = v_user;
+  return 'Compte de secours des tablettes enregistré';
+end;
+$$;
 create or replace function public.tablet_rescue() returns text[]
 language sql stable security definer set search_path = '' as $$
   select coalesce(array_agg(i.provider_id order by i.provider_id), '{}')
     from public.app_admins a join auth.identities i on i.user_id = a.user_id
-   where i.provider = 'google' and i.provider_id ~ '^[0-9]{15,25}$';
+   where a.rescue and i.provider = 'google' and i.provider_id ~ '^[0-9]{15,25}$';
 $$;
 
 /* ── Administrateur de SeNote ─────────────────────────────────────────────── */
@@ -288,9 +304,9 @@ end;
 $$;
 
 revoke all on function public._tablet_token(), public.tablet_register(text, text, text, text, text, text), public.tablet_key(text),
-  public.tablet_seen(text, bigint), public.tablet_free(text), public.tablet_rescue() from public, anon, authenticated;
+  public.tablet_seen(text, bigint), public.tablet_free(text), public.tablet_rescue(), public.set_rescue_admin(text) from public, anon, authenticated;
 grant execute on function public.tablet_register(text, text, text, text, text, text), public.tablet_key(text),
-  public.tablet_seen(text, bigint), public.tablet_free(text), public.tablet_rescue() to service_role;
+  public.tablet_seen(text, bigint), public.tablet_free(text), public.tablet_rescue(), public.set_rescue_admin(text) to service_role;
 
 revoke all on function public.admin_tablets(), public.admin_tablet_batch(uuid), public.admin_new_tablets(text, integer, text, text[]),
   public.admin_revoke_batch(uuid), public.admin_revoke_tablet(uuid), public.admin_replace_tablet(uuid), public.admin_restore_tablet(uuid), public.admin_free_tablet(uuid, integer, text) from public, anon;

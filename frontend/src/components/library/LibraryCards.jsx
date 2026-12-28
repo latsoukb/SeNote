@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
-import { COVER_TEMPLATES, FOLDER_COLORS } from '../../mock/mock';
+import { COVER_TEMPLATES } from '../../mock/mock';
+import { folderSymbol } from '../../lib/folderSymbols';
 import { useCardGesture } from '../../hooks/useCardGesture';
 import IconButton from '../ui/icon-button';
 import {
@@ -45,7 +46,6 @@ import { countNotebookPages } from '../../lib/notebookSections';
 import { licenceLabel } from '../../lib/bibliotheque/catalogue';
 
 const COVER_SWATCHES = COVER_TEMPLATES.map(({ id, color, name }) => ({ id, color, name }));
-const FOLDER_SWATCHES = FOLDER_COLORS.map((c, i) => ({ id: c, color: c, name: `Couleur ${i + 1}` }));
 
 export const formatRelativeDate = (ts) => {
   if (!ts) return '';
@@ -277,7 +277,7 @@ export const FolderCard = ({
   moveTargets = [],
   onOpen,
   onRename,
-  onSetColor,
+  onCustomize,
   onShare,
   onDelete,
   onMoveFolder,
@@ -307,7 +307,7 @@ export const FolderCard = ({
         className="block w-full select-none rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         {...gesture}
       >
-        <FolderCover color={folder.color} filled={notebookCount > 0 || subfolderCount > 0} />
+        <FolderCover color={folder.color} symbol={folderSymbol(folder)} filled={notebookCount > 0 || subfolderCount > 0} />
       </motion.button>
       <CardCaption
         title={folder.name}
@@ -321,17 +321,9 @@ export const FolderCard = ({
               <MenuItem icon={Pencil} onSelect={() => onRename(folder)}>
                 Renommer
               </MenuItem>
-              <MenuSub>
-                <MenuSubTrigger icon={Palette}>Couleur</MenuSubTrigger>
-                <MenuSubContent className="min-w-0">
-                  <MenuSwatchGrid
-                    label="Couleur du dossier"
-                    colors={FOLDER_SWATCHES}
-                    value={folder.color}
-                    onSelect={(color) => onSetColor(folder.id, color)}
-                  />
-                </MenuSubContent>
-              </MenuSub>
+              <MenuItem icon={Palette} onSelect={() => onCustomize(folder)}>
+                Couleur et icône
+              </MenuItem>
               {onShare && notebookCount > 0 ? (
                 <MenuItem icon={Send} onSelect={() => onShare(folder)}>
                   Partager à un ami
@@ -394,4 +386,4 @@ export const NewCard = ({ onNewNotebook, onNewFolder, onImportPdf, onImportSenot
   </div>
 );
 
-export { FOLDER_SWATCHES, COVER_SWATCHES };
+export { COVER_SWATCHES };

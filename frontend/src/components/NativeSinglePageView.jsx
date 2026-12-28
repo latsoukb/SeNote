@@ -3,6 +3,7 @@ import { useReducedMotion } from 'framer-motion';
 import { PAGE_TURN, project, rubberband } from '@/lib/motion';
 import { drawPageToCanvas, seyesLoad } from '../lib/drawPage';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
+import { paperColor } from '../lib/paper';
 import { shouldIgnoreDrawPointer } from '../lib/pointerInput';
 import {
   constrainCurl,
@@ -97,8 +98,8 @@ const PageSnapshot = ({ page, width, height, verso = false, className = '' }) =>
       ref={ref}
       width={Math.round(width * res)}
       height={Math.round(height * res)}
-      className={`block bg-white ${className}`}
-      style={{ width, height }}
+      className={`block ${className}`}
+      style={{ width, height, backgroundColor: paperColor(page) }}
     />
   );
 };

@@ -51,7 +51,7 @@ if [ -z "$APK" ]; then
   APK="/tmp/SeNote-tablet-setup.apk"
   echo "→ Téléchargement dernière release GitHub…"
   curl -fsSL -o "$APK" \
-    "https://github.com/latsoukb/SeNote/releases/latest/download/SeNote-tablet.apk"
+    "https://latsoukb.github.io/SeNote/SeNote-tablet.apk"
 fi
 
 if [ ! -f "$APK" ]; then

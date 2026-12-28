@@ -17,7 +17,7 @@ $$;
 
 create or replace function public._account_name(p_user uuid)
 returns text language sql stable security definer set search_path = '' as $$
-  select coalesce(nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', ''), u.email, 'Compte supprimé')
+  select coalesce(public._shown_name(u.id), u.email, 'Compte supprimé')
     from auth.users u where u.id = p_user;
 $$;
 

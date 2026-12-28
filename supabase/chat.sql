@@ -38,6 +38,30 @@ language sql stable security definer set search_path = public as $$
   select name from public.display_names where user_id = auth.uid();
 $$;
 
+-- Le nom choisi remplace l'ancien partout où il était recopié : profil, classes, demandes, copies, messages, accusés.
+create or replace function public._spread_name(p_user uuid, p_name text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.public_profiles set display_name = p_name where id = p_user and display_name <> p_name;
+  if to_regclass('public.school_class_members') is not null then
+    update public.school_class_members set display_name = p_name where user_id = p_user and display_name <> p_name;
+  end if;
+  if to_regclass('public.school_join_requests') is not null then
+    update public.school_join_requests set display_name = p_name where user_id = p_user and display_name <> p_name;
+  end if;
+  if to_regclass('public.devoir_copies') is not null then
+    update public.devoir_copies set student_name = p_name where student_id = p_user and student_name <> p_name;
+  end if;
+  if to_regclass('public.jokko_account_reads') is not null then
+    update public.jokko_account_reads set display_name = p_name where user_id = p_user and display_name <> p_name;
+    update public.jokko_messages m set data = m.data || jsonb_build_object('teacherName', p_name)
+      from public.jokko_rooms r
+     where r.class_id = m.class_id and r.teacher_id = 'sb-' || p_user and m.data ->> 'teacherId' = r.teacher_id
+       and m.deleted_at is null and m.data ->> 'teacherName' is distinct from p_name;
+  end if;
+end;
+$$;
+
 create or replace function public.set_display_name(p_name text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
@@ -57,13 +81,7 @@ begin
     name = excluded.name,
     changes = case when d.changed_at > now() - interval '1 day' then d.changes + 1 else 1 end,
     changed_at = case when d.changed_at > now() - interval '1 day' then d.changed_at else now() end;
-  update public.public_profiles set display_name = clean where id = me;
-  if to_regclass('public.school_class_members') is not null then
-    update public.school_class_members set display_name = clean where user_id = me;
-  end if;
-  if to_regclass('public.devoir_copies') is not null then
-    update public.devoir_copies set student_name = clean where student_id = me;
-  end if;
+  perform public._spread_name(me, clean);
   return clean;
 end;
 $$;
@@ -111,6 +129,9 @@ begin
       for each row execute function public._apply_copy_name();
   end if;
 end $$;
+
+-- Rattrapage : les noms choisis avant que tout les suive.
+select public._spread_name(user_id, name) from public.display_names;
 
 /* ───────────────────────── Présence ───────────────────────── */
 
@@ -610,7 +631,7 @@ create trigger chat_group_messages_push after insert on public.chat_group_messag
 /* ───────────────────────── Droits d'exécution et temps réel ───────────────────────── */
 
 revoke all on function
-  public._clean_name(text), public._apply_profile_name(), public._apply_member_name(), public._apply_copy_name(),
+  public._clean_name(text), public._spread_name(uuid, text), public._apply_profile_name(), public._apply_member_name(), public._apply_copy_name(),
   public._read_means_delivered(), public._group_after_leave(), public._add_members(uuid, uuid[]),
   public._require_owner(uuid), public._push_group_message(), public._chat_media(jsonb), public._chat_body(text, text)
   from public, anon, authenticated;

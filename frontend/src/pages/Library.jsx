@@ -24,7 +24,6 @@ import { useDisplayName } from '../lib/displayName';
 import { useEntitlement } from '../context/EntitlementContext';
 import SeniaName from '../components/SeniaName';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
-import { FOLDER_COLORS } from '../mock/mock';
 import { isPublicEdition, isSchoolEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
 import { useCollab } from '../context/CollabContext';
@@ -63,7 +62,8 @@ import ReplayConsent from '../components/ReplayConsent';
 import SelectionBar from '../components/library/SelectionBar';
 import NewNotebookSheet from '../components/library/NewNotebookSheet';
 import TrashView from '../components/library/TrashView';
-import { FOLDER_SWATCHES, FolderCard, NewCard, NotebookCard } from '../components/library/LibraryCards';
+import FolderSheet from '../components/library/FolderSheet';
+import { FolderCard, NewCard, NotebookCard } from '../components/library/LibraryCards';
 import FolderBreadcrumb from '../components/library/FolderBreadcrumb';
 import { useDragMove } from '../components/library/useDragMove';
 import {
@@ -240,7 +240,7 @@ const Library = () => {
   const [selected, setSelected] = useState(() => new Set());
   const [newNotebookOpen, setNewNotebookOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
-  const [newFolderColor, setNewFolderColor] = useState(FOLDER_COLORS[0]);
+  const [folderToEdit, setFolderToEdit] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null); // { kind, id, name }
   const [pdfImporting, setPdfImporting] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -436,8 +436,8 @@ const Library = () => {
     if (created) toast.success('Cahier créé', { description: title });
   };
 
-  const handleCreateFolder = (name) => {
-    addFolder(name, newFolderColor, 'folder', currentFolder?.id ?? null);
+  const handleCreateFolder = ({ name, color, symbol }) => {
+    addFolder(name, color, symbol, currentFolder?.id ?? null);
     toast.success('Dossier créé', { description: name });
   };
 
@@ -714,10 +714,7 @@ const Library = () => {
               allowFolder
               importing={pdfImporting}
               onNewNotebook={() => (canCreateNotebook ? setNewNotebookOpen(true) : openPremium('limit'))}
-              onNewFolder={() => {
-                setNewFolderColor(FOLDER_COLORS[0]);
-                setNewFolderOpen(true);
-              }}
+              onNewFolder={() => setNewFolderOpen(true)}
               onImportPdf={() => pdfInputRef.current?.click()}
               onImportSenote={() => senoteInputRef.current?.click()}
             />
@@ -736,7 +733,7 @@ const Library = () => {
                 navigateTo(id);
               }}
               onRename={(folder) => setRenameTarget({ kind: 'folder', id: folder.id, name: folder.name })}
-              onSetColor={(id, color) => updateFolder(id, { color })}
+              onCustomize={(folder) => setFolderToEdit(storedFolders.find((x) => x.id === folder.id) || folder)}
               onShare={friendsEnabled ? (folder) => openShare({ type: 'folder', name: folder.name, notebooks: notebooks.filter((n) => n.folderId === folder.id) }) : undefined}
               onDelete={handleDeleteFolder}
               onMoveFolder={handleMoveFolder}
@@ -983,42 +980,14 @@ const Library = () => {
         folderName={currentFolder?.name}
       />
 
-      <TextPromptDialog
-        open={newFolderOpen}
-        onOpenChange={setNewFolderOpen}
-        title="Nouveau dossier"
-        label="Nom"
-        placeholder="Nouveau dossier"
-        fallback="Nouveau dossier"
-        confirmLabel="Créer"
-        onConfirm={handleCreateFolder}
-      >
-        <fieldset className="mt-4">
-          <legend className="mb-1.5 type-footnote text-ui-label-2">Couleur</legend>
-          <div className="grid grid-cols-4 gap-0.5" role="radiogroup" aria-label="Couleur du dossier">
-            {FOLDER_SWATCHES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={newFolderColor === c.color}
-                aria-label={c.name}
-                onClick={() => setNewFolderColor(c.color)}
-                className="flex h-11 w-full items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              >
-                <span
-                  className={cn(
-                    'h-7 w-7 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
-                    newFolderColor === c.color &&
-                      'ring-2 ring-brand-500 ring-offset-2 ring-offset-[hsl(var(--ui-panel))]'
-                  )}
-                  style={{ background: c.color }}
-                />
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      </TextPromptDialog>
+      <FolderSheet open={newFolderOpen} onOpenChange={setNewFolderOpen} onSave={handleCreateFolder} />
+      <FolderSheet
+        open={Boolean(folderToEdit)}
+        onOpenChange={(open) => !open && setFolderToEdit(null)}
+        folder={folderToEdit}
+        filled={Boolean(folderToEdit && (notebookCountIn(folderToEdit.id) || subfolderCountIn(folderToEdit.id)))}
+        onSave={(patch) => updateFolder(folderToEdit.id, patch)}
+      />
 
       <TextPromptDialog
         open={Boolean(renameTarget)}

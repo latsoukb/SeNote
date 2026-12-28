@@ -2,6 +2,7 @@ import React, { useRef, useLayoutEffect, useState, useCallback, useEffect, useCo
 import { makeId } from '../lib/id';
 import { PAGE_W, PAGE_H } from '../lib/pageDimensions';
 import { getPageBackground, getPaperZoomStyle } from '../lib/pageTemplates';
+import { isDarkPaper, paperColor } from '../lib/paper';
 import { usePageImageSrc } from '../lib/pageImages';
 import {
   snapToInstruments,
@@ -108,6 +109,7 @@ const PageSheet = ({
 }) => {
   const pointerLayerRef = useRef(null);
   const livePathRef = useRef(null);
+  const dark = isDarkPaper(page);
   // Plume, Pinceau : réglages du stylo et signal (pression ou vitesse) du trait en cours.
   const penStyle = usePenStyle();
   // Tirets ou pointillés (édition publique, stylo et compas) : `dash` enregistré dans le trait.
@@ -577,8 +579,8 @@ const PageSheet = ({
     const stroke = currentStrokeRef.current;
     liveStroke(pageIdRef.current, stroke, writtenAtRef.current); // vu en direct par les autres (cahier partagé)
     writtenAtRef.current = null;
-    if (el) paintStroke(el, stroke);
-  }, []);
+    if (el) paintStroke(el, stroke, dark);
+  }, [dark]);
 
   const scheduleRender = useCallback(() => {
     if (rafRef.current) return;
@@ -1430,6 +1432,7 @@ const PageSheet = ({
         pageId={page.id}
           livePathRef={livePathRef}
         eraserPreview={eraserRing}
+        dark={dark}
       />
       <div
         ref={pointerLayerRef}
@@ -1545,6 +1548,7 @@ const PageSheet = ({
           <TextBox
             key={t.id}
             box={{ ...t, scale: visualScale, zoom: 1 }}
+            dark={dark}
             tool={tool}
             editing={editingTextId === t.id}
             selected={selectedTextId === t.id}
@@ -1598,7 +1602,7 @@ const PageSheet = ({
       ref={viewportRef}
       data-page-viewport
       className={`relative bg-white overflow-hidden shadow-lg ${isActive ? 'ring-2 ring-brand-500/40' : ''}`}
-      style={{ width: '100%', height: baseH, touchAction: pageTouchAction }}
+      style={{ width: '100%', height: baseH, touchAction: pageTouchAction, backgroundColor: paperColor(page) }}
       onPointerMove={isPanning ? moveDraw : undefined}
       onPointerUp={isPanning ? endDraw : undefined}
       onPointerCancel={isPanning ? endDraw : undefined}

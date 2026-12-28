@@ -2,6 +2,15 @@
 const DAY = 86_400_000;
 export const LATE_MS = 3 * DAY;
 
+/**
+ * Depuis quand des modifications attendent (0 : rien n'attend). Remis à zéro seulement par une synchronisation
+ * réussie : à l'ouverture, l'état n'est pas encore connu, et le compte repartait de zéro à chaque lancement.
+ */
+export const waitingSince = ({ status, pending, lastSyncAt }, since = 0, now = Date.now()) => {
+  if (pending) return since || now;
+  return status === 'idle' && lastSyncAt ? 0 : since;
+};
+
 /** { id, title, description } à montrer maintenant, ou null. `since` : première fois où des modifications attendaient. */
 export const syncAlert = ({ status, error, pending, connected, quotaLevel }, { since = 0, told = {} } = {}, now = Date.now()) => {
   const fresh = (id) => now - (told[id] || 0) >= DAY;

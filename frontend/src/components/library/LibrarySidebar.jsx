@@ -12,6 +12,7 @@ import {
   Users,
   Trash2,
 } from 'lucide-react';
+import { folderSymbol } from '../../lib/folderSymbols';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import Logo from '../Logo';
@@ -225,8 +226,8 @@ const LibrarySidebar = ({
       {folders.map((f) => (
         <SidebarRow
           key={f.id}
-          icon={Folder}
-          iconStyle={{ color: f.color, fill: `${f.color}33` }}
+          icon={folderSymbol(f) || Folder}
+          iconStyle={{ color: f.color, fill: folderSymbol(f) ? 'none' : `${f.color}33` }}
           label={f.name}
           active={view === f.id}
           onClick={() => onNavigate(f.id)}

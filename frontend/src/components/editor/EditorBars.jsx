@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Columns2,
+  Eraser,
   Download,
   FileDown,
   Send,
@@ -101,6 +102,8 @@ const EditorBars = ({
   onInvite,
   presence,
   onNotebookStyle,
+  onClearPage,
+  canClearPage = false,
   onGoToPage,
   onOpenSettings,
   seniaOpen,
@@ -214,7 +217,7 @@ const EditorBars = ({
           ) : null}
           <MenuSeparator />
           <MenuItem icon={FileStack} onSelect={onNotebookStyle}>
-            Style de page du cahier
+            Papier du cahier
           </MenuItem>
           <MenuItem icon={Hash} onSelect={onGoToPage}>
             Aller à la page…
@@ -223,6 +226,14 @@ const EditorBars = ({
           <MenuItem icon={Settings} onSelect={onOpenSettings}>
             Réglages
           </MenuItem>
+          {onClearPage ? (
+            <>
+              <MenuSeparator />
+              <MenuItem icon={Eraser} destructive disabled={!canClearPage} onSelect={onClearPage}>
+                Effacer la page…
+              </MenuItem>
+            </>
+          ) : null}
         </MenuContent>
       </Menu>
       </>

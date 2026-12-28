@@ -8,6 +8,7 @@ import {
   rgb,
   setLineJoin, scale, translate } from 'pdf-lib';
 import { PAGE_W } from './pageDimensions';
+import { highlighterOn, inkOn, isDarkPaper } from './paper';
 import { marginBand } from './pageObjects';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
 import { strokeToSvgPath } from './strokeSvg';
@@ -104,35 +105,35 @@ export const expandSmoothQuadratics = (d) => {
   return out.join(' ');
 };
 
-const drawStroke = (pdfPage, s) => {
+const drawStroke = (pdfPage, s, dark) => {
   if (isVariableStroke(s)) {
     const d = expandSmoothQuadratics(variableStrokePath(s));
     if (!d) return;
-    const { color, alpha } = parseCssColor(s.color);
+    const { color, alpha } = parseCssColor(inkOn(s.color, dark));
     pdfPage.drawSvgPath(d, { ...svgOpts, color, opacity: alpha });
     return;
   }
   const d = strokeToSvgPath(s);
   if (!d) return;
   const isHi = s.type === 'highlighter';
-  const { color, alpha } = parseCssColor(s.color);
+  const { color, alpha } = parseCssColor(inkOn(s.color, dark));
   pdfPage.drawSvgPath(d, {
     ...svgOpts,
     borderColor: color,
     borderWidth: lineWidthOf(s),
     borderLineCap: isHi ? LineCapStyle.Butt : LineCapStyle.Round,
-    borderOpacity: isHi ? 0.5 * alpha : alpha,
+    borderOpacity: isHi ? highlighterOn(dark).opacity * alpha : alpha,
     borderDashArray: dashPattern(s) || undefined,
-    blendMode: isHi ? BlendMode.Multiply : undefined,
+    blendMode: isHi && !dark ? BlendMode.Multiply : undefined,
   });
 };
 
 /** Traits : surligneur d'abord, encre ensuite (comme à l'écran). */
-export const drawStrokes = (pdfPage, strokes = []) => {
+export const drawStrokes = (pdfPage, strokes = [], dark = false) => {
   // drawSvgPath n'a pas d'option de jointure : jointures rondes pour toute la page.
   pdfPage.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
-  strokes.filter((s) => s.type === 'highlighter').forEach((s) => drawStroke(pdfPage, s));
-  strokes.filter((s) => s.type !== 'highlighter').forEach((s) => drawStroke(pdfPage, s));
+  strokes.filter((s) => s.type === 'highlighter').forEach((s) => drawStroke(pdfPage, s, dark));
+  strokes.filter((s) => s.type !== 'highlighter').forEach((s) => drawStroke(pdfPage, s, dark));
   pdfPage.pushOperators(popGraphicsState());
 };
 
@@ -169,13 +170,13 @@ export const textBoxWidth = (t) => {
 };
 
 /** Zones de texte : vrai texte PDF en Inter, sélectionnable. */
-export const drawTextBoxes = (pdfPage, textBoxes = [], font) => {
+export const drawTextBoxes = (pdfPage, textBoxes = [], font, dark = false) => {
   textBoxes.forEach((t) => {
     if (!t?.text || !String(t.text).trim()) return;
     if (t.words) {
       // Zone transcrite : chaque mot à sa place, resserré à la largeur de l'écriture.
       t.words.forEach((w) => {
-        const { color, alpha } = parseCssColor(w.color);
+        const { color, alpha } = parseCssColor(inkOn(w.color, dark));
         const natural = font.widthOfTextAtSize(w.t, w.size);
         pdfPage.pushOperators(
           pushGraphicsState(),
@@ -192,7 +193,7 @@ export const drawTextBoxes = (pdfPage, textBoxes = [], font) => {
     const lines = t.nowrap ? String(t.text).split('\n') : wrapTextLines(t.text, textBoxWidth(t), (s) => font.widthOfTextAtSize(s, size));
     // Ligne CSS : la zone ascendante + descendante est centrée dans la hauteur de ligne.
     const firstBaseline = t.y + (lineH - (INTER_ASCENT + INTER_DESCENT) * size) / 2 + INTER_ASCENT * size;
-    const { color, alpha } = parseCssColor(t.color);
+    const { color, alpha } = parseCssColor(inkOn(t.color, dark));
     lines.forEach((line, i) => {
       if (!line) return;
       pdfPage.drawText(line, {
@@ -262,8 +263,9 @@ export const writePage = (pdfPage, page, { background, font, images = [] }) => {
   images.forEach(({ object, image }) => {
     if (image) pdfPage.drawImage(image, objectRect(object));
   });
-  drawStrokes(pdfPage, page?.strokes || []);
-  drawTextBoxes(pdfPage, page?.textBoxes || [], font);
+  const dark = isDarkPaper(page);
+  drawStrokes(pdfPage, page?.strokes || [], dark);
+  drawTextBoxes(pdfPage, page?.textBoxes || [], font, dark);
   drawMasks(pdfPage, page?.masks || []);
   freezePage(pdfPage);
 };

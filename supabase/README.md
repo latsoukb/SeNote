@@ -224,6 +224,16 @@ sans compte. `trust.ts` contient les racines de Google et l'empreinte de signatu
 `frontend/android/signature-sha256.txt`) : si la clé change, redéployer. Seule la fonction peut enregistrer une tablette ; seul
 l'administrateur peut créer, remplacer, arrêter, rétablir ou libérer.
 
+Puis désigner UNE fois le compte Google dédié qui déverrouille une tablette remise à zéro (déjà administrateur ; l'adresse n'est
+jamais écrite dans le dépôt). Sans lui, aucune protection n'est posée ; les autres administrateurs n'ouvrent rien :
+
+```sql
+select public.set_rescue_admin('adresse-du-compte-dedie');
+```
+
+**Mise à jour 2.30** (nom choisi partout, compte de secours unique) : rejouer dans l'ordre `roles.sql`, `messages.sql`, `admin.sql`,
+`chat.sql`, `tablettes.sql`, puis `set_rescue_admin`, **avant** de publier le web. Rien n'est effacé.
+
 ## Administration (`admin.sql`)
 
 À exécuter après `friends.sql`, `notify.sql`, `roles.sql` et `devoirs.sql` (`library.sql` facultatif). Puis, une fois,

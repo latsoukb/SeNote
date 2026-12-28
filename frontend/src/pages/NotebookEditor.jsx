@@ -3,7 +3,9 @@ import { useParams, useLocation, Link, Navigate } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { useNotes } from '../context/NotesContext';
 import { useSettings } from '../context/SettingsContext';
-import { PAGE_TEMPLATES } from '../mock/mock';
+import { paperName } from '../lib/paper';
+import { clearablePart, withPart, withoutPart } from '../lib/clearPage';
+import ConfirmDialog from '../components/ui/confirm-dialog';
 import { isPdfPage } from '../lib/pageTemplates';
 import Toolbar from '../components/Toolbar';
 import PdfDocumentView from '../components/PdfDocumentView';
@@ -154,6 +156,7 @@ const NotebookEditor = () => {
   const [notebookTemplateOpen, setNotebookTemplateOpen] = useState(false);
   const [goToPageOpen, setGoToPageOpen] = useState(false);
   const [pageStyleTarget, setPageStyleTarget] = useState(null);
+  const [clearTarget, setClearTarget] = useState(null); // page à effacer, en attente de confirmation
   const [seniaOpen, setSeniaOpen] = useState(false);
   const [sheet, setSheet] = useState(null); // 'search' | 'revision' | 'audio' | 'versions'
   const askedQuery = useLocation().state?.search || '';
@@ -653,15 +656,49 @@ const NotebookEditor = () => {
     setFocusText({ pageId: page.id, id: box.id });
   };
 
+  /* ── Effacer la page ── */
+  // Cahier partagé : le propriétaire peut tout effacer, un invité seulement ce qui est de lui.
+  const ownsPage = !notebook?.collab || notebook.collab.role === 'owner';
+  const clearable = (page, idx = pages.findIndex((p) => p.id === page?.id)) => {
+    if (!page || locked || finishing || (exam && isSubjectPage(idx, subjectPages))) return null;
+    return clearablePart(page, ownsPage ? undefined : (kind, id) => isMineElement(notebook, kind, id));
+  };
+  const clearIndex = clearTarget ? pages.findIndex((p) => p.id === clearTarget) : -1;
+  const clearPage = () => {
+    const page = pages[clearIndex];
+    if (!page || deny()) return;
+    const removed = clearable(page, clearIndex);
+    if (!removed) return;
+    // L'état d'avant rejoint aussi « Versions précédentes ».
+    if (versionedRef.current?.id === notebook.id) keepVersion(notebook).catch(() => {});
+    pushUndo(page.id, { ...clonePageSnapshot(page), removed });
+    handlePageUpdate(page.id, withoutPart(page, removed));
+    setPageSyncRevision((r) => r + 1);
+    const { id: notebookId } = notebook;
+    const stacks = undoStackRef.current; // ceux de ce cahier, même si un autre est ouvert entre-temps
+    const section = sectionOfPage(page.id);
+    notifyUndo(`Page ${clearIndex + 1} effacée`, {
+      onUndo: () => {
+        // Le même « Annuler » que celui de la barre : une seule des deux annulations agit.
+        const stack = stacks[page.id] || [];
+        const at = stack.findIndex((s) => s.removed === removed);
+        if (at < 0) return;
+        stack.splice(at, 1);
+        updatePage(notebookId, section.id, page.id, (live) => withPart(live, removed));
+        setPageSyncRevision((r) => r + 1);
+      },
+    });
+  };
+
   const handleUndo = () => {
     if (deny()) return;
     const stack = undoStackRef.current[currentPage.id] || [];
     if (stack.length === 0) return;
     const prev = stack.pop();
     const redo = redoStackRef.current[currentPage.id] || [];
-    redo.push(clonePageSnapshot(currentPage));
+    redo.push({ ...clonePageSnapshot(currentPage), removed: prev.removed });
     redoStackRef.current[currentPage.id] = redo;
-    handlePageUpdate(currentPage.id, snapshotPatch(prev));
+    handlePageUpdate(currentPage.id, prev.removed ? withPart(currentPage, prev.removed) : snapshotPatch(prev));
     setPageSyncRevision((r) => r + 1);
   };
 
@@ -671,9 +708,9 @@ const NotebookEditor = () => {
     if (redo.length === 0) return;
     const next = redo.pop();
     const stack = undoStackRef.current[currentPage.id] || [];
-    stack.push(clonePageSnapshot(currentPage));
+    stack.push({ ...clonePageSnapshot(currentPage), removed: next.removed });
     undoStackRef.current[currentPage.id] = stack;
-    handlePageUpdate(currentPage.id, snapshotPatch(next));
+    handlePageUpdate(currentPage.id, next.removed ? withoutPart(currentPage, next.removed) : snapshotPatch(next));
     setPageSyncRevision((r) => r + 1);
   };
 
@@ -867,6 +904,8 @@ const NotebookEditor = () => {
             }
             presence={peopleHere.length ? <PresenceFaces people={peopleHere.map((p) => ({ ...p, hint: `page ${Math.max(1, pages.findIndex((x) => x.id === p.page) + 1)}` }))} size={28} className="ml-1 shrink-0" /> : null}
             onNotebookStyle={() => setNotebookTemplateOpen(true)}
+            onClearPage={locked ? undefined : () => setClearTarget(currentPage?.id)}
+            canClearPage={Boolean(clearable(currentPage))}
             onGoToPage={() => setGoToPageOpen(true)}
             onOpenSettings={openSettings}
             focus={Boolean(exam)}
@@ -902,6 +941,8 @@ const NotebookEditor = () => {
           onGo={handleSidebarPage}
           onInsert={handleInsertFromPanel}
           onStyle={(page) => setPageStyleTarget(page)}
+          onClear={locked ? undefined : (page) => setClearTarget(page.id)}
+          canClear={(page, idx) => Boolean(clearable(page, idx))}
           onDelete={handleDeletePage}
         />
 
@@ -1031,21 +1072,22 @@ const NotebookEditor = () => {
         }
         position={addPageMode}
         onPositionChange={setAddPageMode}
+        selected={isPdfPage(currentPage) ? 'blank' : currentPage?.template || notebook.pageTemplate}
+        confirmLabel="Ajouter"
         onSelect={(tpl) => handleAddPage(tpl)}
       />
 
       <PageTemplateSheet
         open={notebookTemplateOpen}
         onOpenChange={setNotebookTemplateOpen}
-        title="Style de page du cahier"
-        description="Le modèle choisi s’applique à toutes les pages, sauf les pages PDF."
+        title="Papier du cahier"
+        description="Toutes les pages changent de papier, sauf les PDF. Ce que tu as écrit ne bouge pas."
         selected={notebook.pageTemplate}
         onSelect={(tpl) => {
           setNotebookTemplateOpen(false);
           if (deny()) return;
-          setNotebookTemplate(notebook.id, tpl);
-          const name = PAGE_TEMPLATES.find((t) => t.id === tpl)?.name || tpl;
-          toast.success(`Style « ${name} » appliqué à tout le cahier`);
+          const undo = setNotebookTemplate(notebook.id, tpl);
+          notifyUndo(`Papier « ${paperName(tpl)} » appliqué à tout le cahier`, { onUndo: undo });
         }}
       />
 
@@ -1054,9 +1096,10 @@ const NotebookEditor = () => {
         onOpenChange={(open) => !open && setPageStyleTarget(null)}
         title={
           pageStyleTarget
-            ? `Style de la page ${pages.findIndex((p) => p.id === pageStyleTarget.id) + 1}`
-            : 'Style de la page'
+            ? `Papier de la page ${pages.findIndex((p) => p.id === pageStyleTarget.id) + 1}`
+            : 'Papier de la page'
         }
+        description="Ce que tu as écrit ne bouge pas."
         selected={pageStyleTarget?.template}
         onSelect={(tpl) => {
           const styleSection = pageStyleTarget ? sectionOfPage(pageStyleTarget.id) : null;
@@ -1065,6 +1108,21 @@ const NotebookEditor = () => {
           }
           setPageStyleTarget(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={clearIndex >= 0}
+        onOpenChange={(open) => !open && setClearTarget(null)}
+        title={`Effacer la page ${clearIndex + 1} ?`}
+        description={[
+          ownsPage
+            ? `Tout ce qui est posé dessus sera effacé${notebook.collab ? ', pour tous les membres' : ''} : écriture, textes, images, caches et instruments.`
+            : 'Seulement ce que tu as écrit ou posé sera effacé. Ce que les autres ont fait reste.',
+          isPdfPage(pages[clearIndex]) ? 'La page et son document restent.' : 'La page et son papier restent.',
+          'Tu pourras annuler.',
+        ].join(' ')}
+        confirmLabel="Effacer la page"
+        onConfirm={clearPage}
       />
 
       <TextPromptDialog

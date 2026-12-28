@@ -228,6 +228,24 @@ exception when others then
 end;
 $$;
 
+-- Le nom qu'une personne montre : celui qu'elle a choisi (chat.sql), sinon celui de Google ; jamais une adresse e-mail.
+-- Une seule règle pour les classes, les messages, l'école et l'administration. null si elle n'en a aucun.
+create or replace function public._shown_name(p_user uuid) returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare v_name text;
+begin
+  if to_regclass('public.display_names') is not null then
+    execute 'select name from public.display_names where user_id = $1' into v_name using p_user;
+  end if;
+  if v_name is null then
+    select nullif(btrim(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name'), '') into v_name from auth.users u where u.id = p_user;
+    if position('@' in v_name) > 0 then v_name := null; end if;
+  end if;
+  return v_name;
+end;
+$$;
+revoke all on function public._shown_name(uuid) from public, anon, authenticated;
+
 -- Élève (ou autre) : DEMANDER à rejoindre une classe avec le code donné par l'enseignant. On n'en sort pas seul :
 -- sinon le niveau imposé ne le serait pas. L'enseignant retire les membres.
 -- Même nom qu'avant : les versions déjà ouvertes envoient elles aussi une demande, jamais une inscription directe.
@@ -253,14 +271,7 @@ begin
   if (select count(*) from public.school_join_requests q where q.user_id = v_uid and q.status = 'pending') >= 10 then
     raise exception 'too_many_requests';
   end if;
-  -- Le nom affiché choisi (chat.sql), sinon le nom Google ; jamais une adresse e-mail.
-  if to_regclass('public.display_names') is not null then
-    execute 'select name from public.display_names where user_id = $1' into v_name using v_uid;
-  end if;
-  if v_name is null then
-    select nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', '') into v_name from auth.users u where u.id = v_uid;
-  end if;
-  if v_name is null or position('@' in v_name) > 0 then v_name := 'Élève'; end if;
+  v_name := coalesce(public._shown_name(v_uid), 'Élève');
   insert into public.school_join_requests (class_id, user_id, display_name)
   values (v_class.id, v_uid, left(v_name, 80))
   on conflict (class_id, user_id) do update

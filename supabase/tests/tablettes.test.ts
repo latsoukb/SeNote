@@ -156,9 +156,10 @@ async function setup() {
     create table public.tablet_batches (id uuid primary key, token text); create table public.tablets (device_hash text primary key);`);
   await db.exec(sql("tablettes.sql"));
   await db.query(`insert into auth.users values ($1, 'lat@test.sn', '{}'), ($2, 'awa@test.sn', '{}')`, [LAT, AWA]);
-  await db.query(`insert into public.app_admins values ($1)`, [LAT]);
+  await db.query(`insert into public.app_admins (user_id) values ($1)`, [LAT]);
   await db.query(`insert into auth.identities values ($1, 'google', '123456789012345678901'), ($2, 'google', '999999999999999999999')`, [LAT, AWA]);
   await db.query(`insert into profiles (id) values ($1)`, [AWA]);
+  await db.query(`select set_rescue_admin(' LAT@test.sn ')`);
   const as = (u: string) => db.exec(`reset role; set test.uid = '${u}'; set role authenticated`);
   const one = async (q: string, p: any[] = []) => Object.values((await db.query<any>(q, p)).rows[0] ?? {})[0] as any;
   const lat = async (q: string, p: any[] = []) => { await as(LAT); return one(q, p); };
@@ -366,10 +367,29 @@ test("revente : le Premium suit la tablette, le vendeur ne garde rien, l'acheteu
   assert.equal(await one(`select count(*)::int from profiles where plan <> 'free'`), 0);
 });
 
+test("compte de secours : un seul, dédié ; un autre administrateur n'ouvre aucune tablette, sans désignation rien n'est posé", async () => {
+  const { db, call, batch, register } = await setup();
+  const PERSO = id(3);
+  await db.exec("reset role; set test.uid = ''");
+  await db.query(`insert into auth.users values ($1, 'perso@test.sn', '{}')`, [PERSO]);
+  await db.query(`insert into auth.identities values ($1, 'google', '555555555555555555555')`, [PERSO]);
+  await assert.rejects(db.query(`select set_rescue_admin('perso@test.sn')`), /pas un administrateur/);
+  await db.query(`insert into public.app_admins (user_id) values ($1)`, [PERSO]);
+  const rescue = async () => (await db.query<any>(`select tablet_rescue() r`)).rows[0].r;
+  assert.deepEqual(await rescue(), ["123456789012345678901"]);
+  await db.query(`select set_rescue_admin('perso@test.sn')`);
+  assert.deepEqual(await rescue(), ["555555555555555555555"], "changer de compte retire l'ancien");
+  await db.query(`update app_admins set rescue = false`);
+  assert.deepEqual(await rescue(), []);
+  const [r] = await (await batch(1)).rights();
+  assert.deepEqual((await register(tablet("SN-9"), r.token)).rescue, []);
+  assert.equal((await call({}, "OPTIONS")).status, 204);
+});
+
 test("élève, école, inconnu : aucune table, aucune fonction de tablette", async () => {
   const { as, db, batch } = await setup();
   const [r] = await (await batch(1)).rights();
-  const inner = [`tablet_register('${r.token}','${"a".repeat(64)}','k',null,'','')`, `tablet_seen('${"a".repeat(64)}', 5)`, `tablet_key('${"a".repeat(64)}')`, `tablet_free('${"a".repeat(64)}')`, `tablet_rescue()`, `_tablet_token()`];
+  const inner = [`tablet_register('${r.token}','${"a".repeat(64)}','k',null,'','')`, `tablet_seen('${"a".repeat(64)}', 5)`, `tablet_key('${"a".repeat(64)}')`, `tablet_free('${"a".repeat(64)}')`, `tablet_rescue()`, `set_rescue_admin('awa@test.sn')`, `_tablet_token()`];
   const admin = [`admin_tablets()`, `admin_tablet_batch('${id(1)}')`, `admin_new_tablets('Lot', 1, '', '{}')`, `admin_revoke_batch('${id(1)}')`, `admin_revoke_tablet('${r.id}')`, `admin_replace_tablet('${r.id}')`, `admin_restore_tablet('${r.id}')`, `admin_free_tablet('${r.id}', 5, 'motif')`];
   for (const role of [AWA, LAT, "anon"]) {
     if (role === "anon") await db.exec("reset role; set test.uid = ''; set role anon"); else await as(role);

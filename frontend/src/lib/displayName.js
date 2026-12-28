@@ -28,6 +28,9 @@ const rpc = async (fn, args) => {
   return data;
 };
 
+/** Le nom choisi, tel que cet appareil le connaît ; '' si aucun. */
+export const chosenName = read;
+
 /** { name: '' tant qu'aucun nom n'est choisi, save(nom) } */
 export const useDisplayName = (userId) => {
   const [name, setName] = useState(() => read(userId));

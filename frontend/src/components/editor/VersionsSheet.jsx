@@ -4,8 +4,9 @@ import { toast } from 'sonner';
 import ActionButton from '../ui/action-button';
 import BottomSheet from '../ui/bottom-sheet';
 import Icon from '../ui/icon';
+import { paperColor } from '../../lib/paper';
 import { render } from '../../lib/senia/pageSnapshot';
-import { keepVersion, listVersions, readVersion } from '../../lib/versions';
+import { contentSignature, keepVersion, listVersions, readVersion } from '../../lib/versions';
 
 const PREVIEW_PAGES = 12;
 const dayOf = (at) => {
@@ -29,7 +30,7 @@ const Preview = ({ page, number }) => {
   }, [page]);
   return (
     <figure>
-      <div className="aspect-[1/1.414] overflow-hidden rounded-lg border border-ui-separator bg-white">
+      <div className="aspect-[1/1.414] overflow-hidden rounded-lg border border-ui-separator" style={{ backgroundColor: paperColor(page) }}>
         {src ? <img src={src} alt={`Page ${number}`} className="h-full w-full object-contain" /> : null}
       </div>
       <figcaption className="pt-1 text-center type-caption text-ui-label-2">{number}</figcaption>
@@ -48,11 +49,12 @@ const VersionsSheet = ({ open, onOpenChange, notebook, onRestore }) => {
     setChosen(null);
     setVersions(null);
     let alive = true;
-    // L'état présent d'abord : la première ligne est toujours « maintenant ».
+    // L'état présent d'abord.
     keepVersion(notebook)
       .catch(() => {})
       .then(() => listVersions(notebook.id))
-      .then((list) => alive && setVersions(list))
+      // La ligne « maintenant » n'est pas montrée. Un cahier tout juste vidé n'en a pas : sa dernière version reste visible.
+      .then((list) => alive && setVersions(list[0]?.sig === contentSignature(notebook) ? list.slice(1) : list))
       .catch(() => alive && setVersions([]));
     return () => {
       alive = false;
@@ -82,7 +84,7 @@ const VersionsSheet = ({ open, onOpenChange, notebook, onRestore }) => {
 
   const pages = chosen ? chosen.sections.flatMap((s) => s.pages || []) : [];
   const groups = [];
-  (versions || []).slice(1).forEach((v) => {
+  (versions || []).forEach((v) => {
     const day = dayOf(v.at);
     if (groups[groups.length - 1]?.day !== day) groups.push({ day, items: [] });
     groups[groups.length - 1].items.push(v);

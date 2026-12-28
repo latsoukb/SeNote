@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { PAGE_H, PAGE_W } from '../lib/pageDimensions';
 import { MAX_SIZE, MIN_SIZE, editWordBox, scaleWordBox } from '../lib/handwritingLayout';
 import { isPalmTouch, isPenSessionActive } from '../lib/pointerInput';
+import { inkOn } from '../lib/paper';
 import { TEXT_FONTS } from './TextBoxToolbar';
 
 const DRAG_SLOP = 4;
@@ -43,6 +44,7 @@ const TextBox = ({
   onSelect,
   onDragStart,
   onPointerActive,
+  dark = false,
 }) => {
   const busy = useRef(false);
   const interactionScale = (box.scale || 1) * (box.zoom || 1);
@@ -146,7 +148,7 @@ const TextBox = ({
           onKeyDown={(e) => e.key === 'Escape' && onBlur()}
           className={`bg-transparent outline-none resize-none w-full border-b border-brand-500/60 ${box.nowrap ? 'whitespace-pre' : ''}`}
           style={{
-            color: box.color,
+            color: inkOn(box.color, dark),
             fontSize: box.size,
             fontFamily: font.family,
             lineHeight: 1.35,
@@ -160,7 +162,7 @@ const TextBox = ({
             showChrome ? 'outline outline-1 outline-brand-400/70 outline-offset-2' : ''
           }`}
           style={{
-            color: box.color,
+            color: inkOn(box.color, dark),
             fontSize: box.size,
             fontFamily: font.family,
             cursor: showChrome ? 'grab' : 'default',
@@ -176,7 +178,7 @@ const TextBox = ({
                   key={i}
                   x={w.dx}
                   y={w.by}
-                  fill={w.color}
+                  fill={inkOn(w.color, dark)}
                   fontSize={w.size}
                   textLength={w.fit ? w.w : undefined}
                   lengthAdjust={w.fit ? 'spacingAndGlyphs' : undefined}

@@ -1,8 +1,8 @@
 import { getTemplateImageUrl, PAGE_W, PAGE_H } from './pageDimensions';
+import { drawPaper, paperUrl } from './paper';
 
 export const normalizeTemplateId = (templateId) => {
   if (templateId === 'calligraphy' || templateId === 'music-large') return 'music';
-  // Ancien quadrillé CSS → image PDF
   if (templateId === 'grid-css') return 'grid';
   return templateId;
 };
@@ -46,9 +46,8 @@ export const getTemplateBackground = (templateId) => {
       fit: 'fill',
     };
   }
-  if (id === 'blank') {
-    return { type: 'css', className: 'bg-white' };
-  }
+  const paper = paperUrl(id);
+  if (paper) return { type: 'image', src: paper, fit: 'fill' };
   return { type: 'css', className: getPaperClass(id) };
 };
 
@@ -64,6 +63,7 @@ export const getPageBackground = (page) => {
 export const drawTemplateBackground = (ctx, templateId, destW, destH) => {
   const id = normalizeTemplateId(templateId);
   if (isImageTemplate(id)) return 'image';
+  if (drawPaper(ctx, id, destW, destH)) return 'vector';
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, destW, destH);
@@ -103,38 +103,7 @@ export const drawTemplateOnCanvas = (ctx, templateId, destW, destH) => {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, destW, destH);
 
-  const drawGrid = (marginRed = false) => {
-    const step = 32;
-    ctx.strokeStyle = 'rgba(148,163,184,0.35)';
-    ctx.lineWidth = Math.max(1, sx);
-    for (let x = 0; x <= PAGE_W; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x * sx, 0);
-      ctx.lineTo(x * sx, destH);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= PAGE_H; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y * sy);
-      ctx.lineTo(destW, y * sy);
-      ctx.stroke();
-    }
-    if (marginRed) {
-      const marginX = 72 * sx;
-      ctx.strokeStyle = 'rgba(239,68,68,0.6)';
-      ctx.lineWidth = Math.max(2, 2 * sx);
-      ctx.beginPath();
-      ctx.moveTo(marginX, 0);
-      ctx.lineTo(marginX, destH);
-      ctx.stroke();
-    }
-  };
-
-  if (id === 'grid' || id === 'grid-margin') {
-    drawGrid(id === 'grid-margin');
-    return;
-  }
-  if (id === 'blank') return;
+  if (drawPaper(ctx, id, destW, destH)) return;
 
   if (id === 'lined' || id === 'dotted') {
     drawTemplateBackground(ctx, id, destW, destH);

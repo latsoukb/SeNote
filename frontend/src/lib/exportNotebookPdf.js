@@ -3,9 +3,10 @@ import fontkit from '@pdf-lib/fontkit';
 import { PAGE_W, PAGE_H, TEMPLATE_IMAGE_FILES } from './pageDimensions';
 import { getAllNotebookPages } from './notebookSections';
 import { normalizeTemplateId } from './pageTemplates';
+import { LINE_WIDTH, MARGIN_WIDTH, vectorPaper } from './paper';
 import { getPdfSource, isPageImageRef, resolvePageImage } from './pageImages';
 import { isNativeApp } from './platform';
-import { PDF_H, PDF_SCALE, PDF_W, writePage } from './pdfPageWriter';
+import { PDF_H, PDF_SCALE, PDF_W, parseCssColor, writePage } from './pdfPageWriter';
 
 /**
  * Export PDF vectoriel (spec .scratch/export-pdf, section 1) : une page de
@@ -67,10 +68,25 @@ const toPngBytes = async (bytes) => {
   return new Uint8Array(await blob.arrayBuffer());
 };
 
-/** Modèles en CSS (lignes, points) : petite page vectorielle générée une fois. */
+/** Papiers vectoriels et anciens modèles en CSS (lignes, points) : petite page générée une fois. */
 const buildCssTemplatePdf = async (id) => {
   const doc = await PDFDocument.create();
   const p = doc.addPage([PDF_W, PDF_H]);
+  const paper = vectorPaper(id);
+  if (paper) {
+    const line = (x1, y1, x2, y2, color, width) =>
+      p.drawLine({
+        start: { x: x1 * PDF_SCALE, y: PDF_H - y1 * PDF_SCALE },
+        end: { x: x2 * PDF_SCALE, y: PDF_H - y2 * PDF_SCALE },
+        thickness: width * PDF_SCALE,
+        color: parseCssColor(color).color,
+      });
+    p.drawRectangle({ x: 0, y: 0, width: PDF_W, height: PDF_H, color: parseCssColor(paper.paper).color });
+    paper.xs.forEach((x) => line(x, 0, x, paper.bottom, paper.line, LINE_WIDTH));
+    paper.ys.forEach((y) => line(0, y, PAGE_W, y, paper.line, LINE_WIDTH));
+    if (paper.marginX) line(paper.marginX, 0, paper.marginX, paper.bottom, paper.margin, MARGIN_WIDTH);
+    return doc.save();
+  }
   const grey = rgb(148 / 255, 163 / 255, 184 / 255);
   if (id === 'lined') {
     for (let y = 32; y < PAGE_H; y += 32) {

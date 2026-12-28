@@ -57,6 +57,7 @@ import { useSenia } from '../context/SeniaContext';
 import { useSeniaEnabled } from '../lib/senia/access';
 import { isSchoolEdition } from '../lib/edition';
 import { useAuth, accountInfo } from '../context/AuthContext';
+import { useDisplayName } from '../lib/displayName';
 import { useEntitlement } from '../context/EntitlementContext';
 import { useNotes } from '../context/NotesContext';
 import { useSync } from '../context/SyncContext';
@@ -502,7 +503,8 @@ const AccountSection = () => {
   const [confirming, setConfirming] = useState(false);
   const [erasing, setErasing] = useState(false);
   const sync = useSync();
-  const info = user ? accountInfo(user) : null;
+  const { name: shownName } = useDisplayName(user?.id);
+  const info = user ? { ...accountInfo(user), ...(shownName ? { name: shownName } : {}) } : null;
   const sub = subscriptionSummary({ plan, premium_until: premiumUntil });
   const syncInfo = syncLabel(sync);
   const erase = async () => {

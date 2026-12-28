@@ -13,16 +13,17 @@ export const COVER_TEMPLATES = [
 ];
 
 export const FOLDER_COLORS = [
-  '#3B82F6', '#10B981', '#06B6D4', '#F43F5E', '#8B5CF6', '#64748B', '#EC4899', '#0891B2',
-];
-
-export const PAGE_TEMPLATES = [
-  { id: 'seyes', name: 'Seyès' },
-  { id: 'grid', name: 'Quadrillé' },
-  { id: 'grid-margin', name: 'Quadrillé + marge' },
-  { id: 'millimeter', name: 'Millimétré' },
-  { id: 'music', name: 'Musique' },
-  { id: 'blank', name: 'Vierge' },
+  { color: '#3B82F6', name: 'Bleu' },
+  { color: '#10B981', name: 'Vert' },
+  { color: '#06B6D4', name: 'Cyan' },
+  { color: '#F43F5E', name: 'Rouge' },
+  { color: '#8B5CF6', name: 'Violet' },
+  { color: '#64748B', name: 'Ardoise' },
+  { color: '#EC4899', name: 'Rose' },
+  { color: '#0891B2', name: 'Bleu canard' },
+  { color: '#F97316', name: 'Orange' },
+  { color: '#EAB308', name: 'Jaune' },
+  { color: '#84CC16', name: 'Vert clair' },
 ];
 
 const makePage = (template = 'seyes') => ({
@@ -32,11 +33,6 @@ const makePage = (template = 'seyes') => ({
   textBoxes: [],
   createdAt: Date.now(),
 });
-
-export const FOLDER_ICONS = [
-  { id: 'folder', label: 'Dossier' },
-  { id: 'bag', label: 'Sac à dos' },
-];
 
 export const initialFolders = [];
 export const initialNotebooks = [];
@@ -76,11 +72,13 @@ export const newPdfPage = (bg) => ({
   createdAt: Date.now(),
 });
 
-export const newFolder = (name = 'Nouveau dossier', color = FOLDER_COLORS[0], icon = 'folder') => ({
+export const newFolder = (name = 'Nouveau dossier', color = FOLDER_COLORS[0].color, symbol = null) => ({
   id: `folder-${Math.random().toString(36).slice(2, 10)}`,
   name,
   color,
-  icon: icon === 'bag' ? 'bag' : 'folder',
+  icon: 'folder',
+  // Icône de matière (lib/folderSymbols.js) : absente quand il n'y en a pas, comme sur les anciens dossiers.
+  ...(symbol ? { symbol } : {}),
   createdAt: Date.now(),
 });
 

@@ -1,5 +1,6 @@
 import { drawPageToCanvas, preloadTemplateImages, seyesLoad } from '../drawPage';
 import { PAGE_H, PAGE_W } from '../pageDimensions';
+import { inkOn, isDarkPaper } from '../paper';
 
 /**
  * Image de la page affichée, pour « Joindre ma page » (décision 7).
@@ -19,13 +20,14 @@ export const render = async (page, width, quality) => {
   ctx.fillRect(0, 0, width, height);
   await drawPageToCanvas(ctx, page, width, height);
   const scale = width / PAGE_W;
+  const dark = isDarkPaper(page);
   (page.textBoxes || []).forEach((t) => {
     const size = (t.size || 16) * scale;
-    ctx.fillStyle = t.color || '#0F172A';
+    ctx.fillStyle = inkOn(t.color || '#0F172A', dark);
     ctx.font = `${size}px system-ui, sans-serif`;
     if (t.words) {
       t.words.forEach((w) => {
-        ctx.fillStyle = w.color;
+        ctx.fillStyle = inkOn(w.color, dark);
         ctx.font = `${w.size * scale}px system-ui, sans-serif`;
         ctx.fillText(w.t, (t.x + w.dx) * scale, (t.y + w.by) * scale, w.w * scale);
       });

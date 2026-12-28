@@ -406,8 +406,7 @@ begin
            then p_payload -> 'targetDeviceIds' else '[]'::jsonb end) t
    where public._jokko_short(t) is not null;
   if v_teacher like 'sb-%' then
-    select coalesce(nullif(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name', ''), 'Professeur') into v_name
-      from auth.users u where u.id = auth.uid();
+    v_name := coalesce(public._shown_name(auth.uid()), 'Professeur');
   else
     select display_name into v_name from public.jokko_accounts where id = v_teacher;
   end if;

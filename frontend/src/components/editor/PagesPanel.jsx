@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, LayoutTemplate, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Eraser, LayoutTemplate, Trash2 } from 'lucide-react';
 import { releaseTarget, SPRING, SPRING_MOMENTUM } from '@/lib/motion';
 import { useLongPress } from '../../hooks/useLongPress';
 import { isPdfPage } from '../../lib/pageTemplates';
+import { paperColor } from '../../lib/paper';
 import PageLiveThumbnail from '../PageLiveThumbnail';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 
@@ -11,7 +12,7 @@ import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } f
 const GAP = 8;
 
 /** Une miniature : tap = aller à la page ; appui long = menu de la page. */
-const Thumbnail = ({ page, index, current, canDelete, onGo, onInsert, onStyle, onDelete }) => {
+const Thumbnail = ({ page, index, current, canDelete, canClear, onGo, onInsert, onStyle, onClear, onDelete }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const ref = useRef(null);
@@ -46,11 +47,12 @@ const Thumbnail = ({ page, index, current, canDelete, onGo, onInsert, onStyle, o
             }}
             aria-label={`Page ${index + 1}${current ? ' (page affichée)' : ''}`}
             aria-current={current ? 'page' : undefined}
-            className={`block aspect-[3/4] w-full overflow-hidden rounded-lg bg-white outline-none transition-shadow duration-150 focus-visible:ring-2 focus-visible:ring-brand-500 ${
+            className={`block aspect-[3/4] w-full overflow-hidden rounded-lg outline-none transition-shadow duration-150 focus-visible:ring-2 focus-visible:ring-brand-500 ${
               current
                 ? 'shadow-[0_0_0_3px_hsl(var(--brand-500))]'
                 : 'shadow-[0_0_0_0.5px_rgb(0_0_0/0.15),0_2px_6px_-2px_rgb(0_0_0/0.25)]'
             }`}
+            style={{ backgroundColor: paperColor(page) }}
           >
             <PageLiveThumbnail page={page} />
           </button>
@@ -65,10 +67,15 @@ const Thumbnail = ({ page, index, current, canDelete, onGo, onInsert, onStyle, o
           </MenuItem>
           {!isPdfPage(page) ? (
             <MenuItem icon={LayoutTemplate} onSelect={() => onStyle(page)}>
-              Style de cette page
+              Papier de cette page
             </MenuItem>
           ) : null}
           <MenuSeparator />
+          {onClear ? (
+            <MenuItem icon={Eraser} destructive disabled={!canClear} onSelect={() => onClear(page)}>
+              Effacer la page…
+            </MenuItem>
+          ) : null}
           <MenuItem icon={Trash2} destructive disabled={!canDelete} onSelect={() => onDelete(page, index)}>
             Supprimer la page
           </MenuItem>
@@ -102,6 +109,8 @@ const PagesPanel = ({
   onGo,
   onInsert,
   onStyle,
+  onClear,
+  canClear = () => false,
   onDelete,
 }) => {
   const width = wide ? 300 : 188;
@@ -159,6 +168,8 @@ const PagesPanel = ({
             onGo={onGo}
             onInsert={onInsert}
             onStyle={onStyle}
+            onClear={onClear}
+            canClear={canClear(p, idx)}
             onDelete={onDelete}
           />
           </React.Fragment>

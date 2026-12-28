@@ -401,8 +401,7 @@ export const NotesProvider = ({ children }) => {
   }, []);
   useEffect(() => {
     if (!ready) return undefined;
-    const timer = setTimeout(announceLoadProblem,
-  storageBlocked, 1000);
+    const timer = setTimeout(announceLoadProblem, 1000);
     // Stockage qui ne répondait pas au démarrage : relu jusqu'à ce que les cahiers reviennent.
     const again = setInterval(() => (storageBlocked() ? saveWorkspace(workspaceRef.current) : clearInterval(again)), 8000);
     return () => {
@@ -545,8 +544,8 @@ export const NotesProvider = ({ children }) => {
     );
   }, [setNotebooks]);
 
-  const addFolder = useCallback((name, color, icon = 'folder', parentId = null) => {
-    const folder = { ...createFolder(name, color, icon), parentId: parentId ?? null };
+  const addFolder = useCallback((name, color, symbol = null, parentId = null) => {
+    const folder = { ...createFolder(name, color, symbol), parentId: parentId ?? null };
     setFolders((prev) => [...prev, folder]);
     return folder;
   }, []);
@@ -753,7 +752,7 @@ export const NotesProvider = ({ children }) => {
         n.id === notebookId
           ? mapSection(n, sectionId, (s) => ({
               ...s,
-              pages: s.pages.map((p) => (p.id === pageId ? { ...p, ...patch } : p)),
+              pages: s.pages.map((p) => (p.id === pageId ? { ...p, ...(typeof patch === 'function' ? patch(p) : patch) } : p)),
             }))
           : n
       )
@@ -774,24 +773,32 @@ export const NotesProvider = ({ children }) => {
     updatePage(notebookId, sectionId, pageId, { template, pdfBackground: undefined, pdfSource: undefined });
   }, [updatePage]);
 
+  /** Papier de tout le cahier (les pages PDF gardent le leur). Renvoie de quoi remettre le papier de chaque page. */
   const setNotebookTemplate = useCallback((notebookId, template) => {
-    setNotebooks((prev) =>
-      prev.map((n) =>
-        n.id === notebookId
-          ? {
-              ...n,
-              pageTemplate: template,
-              sections: n.sections.map((s) => ({
-                ...s,
-                pages: s.pages.map((p) =>
-                  p.pdfBackground ? p : { ...p, template, pdfBackground: undefined }
-                ),
-              })),
-              updatedAt: Date.now(),
-            }
-          : n
-      )
-    );
+    const before = workspaceRef.current.notebooks.find((n) => n.id === notebookId);
+    const old = new Map((before?.sections || []).flatMap((s) => s.pages.map((p) => [p.id, p.template])));
+    const put = (notebookTemplate, templateOf) =>
+      setNotebooks((prev) =>
+        prev.map((n) =>
+          n.id === notebookId
+            ? {
+                ...n,
+                pageTemplate: notebookTemplate,
+                sections: n.sections.map((s) => ({
+                  ...s,
+                  pages: s.pages.map((p) => {
+                    const next = p.pdfBackground ? p.template : templateOf(p);
+                    return next === p.template ? p : { ...p, template: next };
+                  }),
+                })),
+                updatedAt: Date.now(),
+              }
+            : n
+        )
+      );
+    put(template, () => template);
+    // Annuler : seules les pages encore sur ce papier reprennent l'ancien.
+    return () => put(before?.pageTemplate ?? 'seyes', (p) => (p.template === template && old.has(p.id) ? old.get(p.id) : p.template));
   }, [setNotebooks]);
 
   const addSection = useCallback((notebookId, title) => {

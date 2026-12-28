@@ -1,9 +1,10 @@
 import { shapeVertices } from './shapeGeometry';
 import { dashPattern, lineWidthOf } from './lineStyle';
-import { PAGE_W, PAGE_H, getTemplateImageUrl } from './pageDimensions';
+import { PAGE_W, PAGE_H, TEMPLATE_IMAGE_FILES, getTemplateImageUrl } from './pageDimensions';
 import { isVariableStroke, variableStrokePath } from './inkOutline';
 import { isPageImageRef, resolvePageImage } from './pageImages';
-import { getPageBackground, drawTemplateOnCanvas } from './pageTemplates';
+import { getPageBackground, drawTemplateOnCanvas, normalizeTemplateId } from './pageTemplates';
+import { drawPaper, highlighterOn, inkOn, isDarkPaper } from './paper';
 import { isNativeApp } from './platform';
 
 const imageCache = new Map();
@@ -63,7 +64,7 @@ const loadBgImage = async (src) => {
 const seyesLoad = loadBgImage(getTemplateImageUrl('seyes'));
 
 export const preloadTemplateImages = async () => {
-  const ids = ['seyes', 'grid', 'grid-margin', 'millimeter', 'music'];
+  const ids = Object.keys(TEMPLATE_IMAGE_FILES);
   await Promise.all(
     ids.map((id) => {
       const src = getTemplateImageUrl(id);
@@ -72,23 +73,24 @@ export const preloadTemplateImages = async () => {
   );
 };
 
-const drawStroke = (ctx, s, sx, sy) => {
+const drawStroke = (ctx, s, sx, sy, dark) => {
   if (isVariableStroke(s)) {
     ctx.save();
     ctx.scale(sx, sy);
-    ctx.fillStyle = s.color;
+    ctx.fillStyle = inkOn(s.color, dark);
     ctx.fill(new Path2D(variableStrokePath(s)));
     ctx.restore();
     return;
   }
   ctx.save();
-  ctx.strokeStyle = s.color;
+  ctx.strokeStyle = inkOn(s.color, dark);
   ctx.lineWidth = lineWidthOf(s) * sx;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (s.type === 'highlighter') {
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.5;
+    const { blend, opacity } = highlighterOn(dark);
+    ctx.globalCompositeOperation = blend === 'normal' ? 'source-over' : blend;
+    ctx.globalAlpha = opacity;
     ctx.lineCap = 'butt';
   }
   const dash = dashPattern(s);
@@ -145,7 +147,9 @@ export const drawPageToCanvas = async (ctx, page, destW, destH, { forExport = fa
   }
 
   const bg = getPageBackground(page);
-  if (bg.type === 'image') {
+  if (!page?.pdfBackground && drawPaper(ctx, normalizeTemplateId(templateId), destW, destH)) {
+    // Papier vectoriel : déjà dessiné, à la bonne taille.
+  } else if (bg.type === 'image') {
     const img = await loadBgImage(bg.src);
     if (img) ctx.drawImage(img, 0, 0, destW, destH);
     else if (!forExport) drawTemplateOnCanvas(ctx, templateId, destW, destH);
@@ -167,8 +171,9 @@ export const drawPageToCanvas = async (ctx, page, destW, destH, { forExport = fa
   }
 
   const strokes = page.strokes || [];
-  strokes.filter((s) => s.type === 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy));
-  strokes.filter((s) => s.type !== 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy));
+  const dark = isDarkPaper(page);
+  strokes.filter((s) => s.type === 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy, dark));
+  strokes.filter((s) => s.type !== 'highlighter').forEach((s) => drawStroke(ctx, s, sx, sy, dark));
   (page.masks || []).forEach((m) => {
     if (m.hidden === false) return;
     ctx.fillStyle = m.color || '#4f46e5';

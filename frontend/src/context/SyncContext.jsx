@@ -28,7 +28,7 @@ import { captureAccountData, createDriveStore, createLegacyStore, localImages } 
 import { useAuth } from './AuthContext';
 import { useNotes } from './NotesContext';
 import { userMessage } from '../lib/userMessage';
-import { syncAlert } from '../lib/sync/alerts';
+import { syncAlert, waitingSince } from '../lib/sync/alerts';
 import { quotaInfo } from '../lib/drive/quota';
 
 const INERT = {
@@ -181,7 +181,13 @@ const AccountSyncProvider = ({ children }) => {
   }, [session]);
 
   const syncNow = useCallback(async () => {
-    if (!session || !connected || navigator.onLine === false) return;
+    if (!session || !connected) return;
+    if (navigator.onLine === false) {
+      // Rien ne part, mais ce qui attend est compté : l'alerte de retard doit venir même sans jamais revoir Internet.
+      const pending = session.account.pending();
+      setView((v) => ({ ...v, status: 'offline', error: 'network', pending }));
+      return;
+    }
     await session.account.run();
     await refreshQuota();
   }, [session, connected, refreshQuota]);
@@ -279,7 +285,7 @@ const AccountSyncProvider = ({ children }) => {
     const key = scopedKey('senote-sync-alert');
     try {
       const memory = JSON.parse(localStorage.getItem(key) || '{}');
-      const next = { since: view.pending ? memory.since || Date.now() : 0, told: memory.told || {} };
+      const next = { since: waitingSince(view, memory.since), told: memory.told || {} };
       const alert = syncAlert({ ...view, connected, quotaLevel: quota ? quotaInfo(quota).level : 'ok' }, next);
       if (alert) {
         next.told = { ...next.told, [alert.id]: Date.now() };

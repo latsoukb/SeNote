@@ -1,5 +1,6 @@
 import React from 'react';
 import { Folder, FolderMinus } from 'lucide-react';
+import { folderSymbol } from '../../lib/folderSymbols';
 import Icon from '../ui/icon';
 import { MenuItem, MenuSeparator } from '../ui/menu';
 
@@ -22,7 +23,7 @@ export const MoveSubmenuItems = ({ folders, currentFolderId = undefined, onMove 
         style={f.depth ? { paddingLeft: `${0.75 + f.depth * 0.9}rem` } : undefined}
       >
         <span className="flex items-center gap-3">
-          <Icon icon={Folder} size="menu" style={{ color: f.color }} />
+          <Icon icon={folderSymbol(f) || Folder} size="menu" style={{ color: f.color }} />
           <span className="truncate">{f.name}</span>
         </span>
       </MenuItem>

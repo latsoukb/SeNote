@@ -5,15 +5,16 @@ import { isVariableStroke, variableStrokePath } from '../lib/inkOutline';
 import { dashPattern, lineWidthOf } from '../lib/lineStyle';
 import { onLivePaint, settleLive, shownStroke, useLiveStrokes } from '../lib/collab/live';
 import { paintStroke } from '../lib/paintStroke';
+import { highlighterOn, inkOn } from '../lib/paper';
 import { eraseStrokes } from '../lib/eraser';
 
 const NO_STROKES = [];
 
 // Un trait enregistré ne change plus : son chemin n'est calculé qu'une fois (page pleine fluide).
-const StrokePath = React.memo(function StrokePath({ stroke }) {
+const StrokePath = React.memo(function StrokePath({ stroke, dark }) {
   // Plume et Pinceau : contour rempli, épaisseur variable.
   if (isVariableStroke(stroke)) {
-    return <path d={variableStrokePath(stroke)} fill={stroke.color} />;
+    return <path d={variableStrokePath(stroke)} fill={inkOn(stroke.color, dark)} />;
   }
   const d = strokeToSvgPath(stroke);
   if (!d) return null;
@@ -22,19 +23,19 @@ const StrokePath = React.memo(function StrokePath({ stroke }) {
     <path
       d={d}
       fill="none"
-      stroke={stroke.color}
+      stroke={inkOn(stroke.color, dark)}
       strokeWidth={lineWidthOf(stroke)}
       strokeLinecap={isHi ? 'butt' : 'round'}
       strokeLinejoin="round"
       strokeDasharray={dashPattern(stroke)?.join(' ')}
-      opacity={isHi ? 0.5 : 1}
-      style={isHi ? { mixBlendMode: 'multiply' } : undefined}
+      opacity={isHi ? highlighterOn(dark).opacity : 1}
+      style={isHi ? { mixBlendMode: highlighterOn(dark).blend } : undefined}
     />
   );
 });
 
 /** Traits que les autres sont en train d'écrire (cahier partagé) : redessinés à chaque image, sans rendu React. */
-const RemoteInk = ({ entries, strokes }) => {
+const RemoteInk = ({ entries, strokes, dark }) => {
   const paths = React.useRef(new Map());
   const writing = entries.filter((e) => e.meta.type !== 'erase' && !strokes.some((saved) => saved.id === e.id));
   React.useEffect(() => {
@@ -44,13 +45,13 @@ const RemoteInk = ({ entries, strokes }) => {
   const paint = React.useCallback((onScreen) => {
     paths.current.forEach(({ el, entry }, id) => {
       const stroke = shownStroke(entry);
-      const key = `${stroke.points.length}:${entry.at}`;
+      const key = `${stroke.points.length}:${entry.at}:${dark}`;
       if (painted.current.get(id) === key) return;
       painted.current.set(id, key);
-      paintStroke(el, stroke);
+      paintStroke(el, stroke, dark);
       onScreen?.add(id);
     });
-  }, []);
+  }, [dark]);
   React.useEffect(() => onLivePaint(paint), [paint]);
   React.useLayoutEffect(() => paint());
   return (
@@ -90,7 +91,7 @@ const useRemoteErasing = (entries, saved) => {
 };
 
 const InkSvgLayer = React.forwardRef(function InkSvgLayer(
-  { strokes: saved = NO_STROKES, pageId, livePathRef, eraserPreview },
+  { strokes: saved = NO_STROKES, pageId, livePathRef, eraserPreview, dark = false },
   ref
 ) {
   const remote = useLiveStrokes(pageId);
@@ -108,15 +109,15 @@ const InkSvgLayer = React.forwardRef(function InkSvgLayer(
     >
       <g className="ink-highlighter">
         {hi.map((s) => (
-          <StrokePath key={s.id} stroke={s} />
+          <StrokePath key={s.id} stroke={s} dark={dark} />
         ))}
       </g>
       <g className="ink-pen">
         {ink.map((s) => (
-          <StrokePath key={s.id} stroke={s} />
+          <StrokePath key={s.id} stroke={s} dark={dark} />
         ))}
       </g>
-      {remote.length ? <RemoteInk entries={remote} strokes={saved} /> : null}
+      {remote.length ? <RemoteInk entries={remote} strokes={saved} dark={dark} /> : null}
       <path
         ref={livePathRef}
         fill="none"

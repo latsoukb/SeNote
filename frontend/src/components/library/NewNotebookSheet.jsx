@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { PAGE_TEMPLATES } from '../../mock/mock';
 import BottomSheet from '../ui/bottom-sheet';
 import ActionButton from '../ui/action-button';
-import PageTemplatePreview from '../PageTemplatePreview';
+import PaperPicker from '../PaperPicker';
 import { NotebookCover, coverColor as colorOf } from './Covers';
 import ColorPicker from '../ui/color-picker';
 import { isPublicEdition } from '../../lib/edition';
@@ -19,6 +18,7 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
   const [title, setTitle] = useState(DEFAULTS.title);
   const [cover, setCover] = useState(DEFAULTS.cover);
   const [template, setTemplate] = useState(DEFAULTS.template);
+  const [paperColor, setPaperColor] = useState('white');
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
@@ -26,6 +26,7 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
     setTitle(DEFAULTS.title);
     setCover(DEFAULTS.cover);
     setTemplate(DEFAULTS.template);
+    setPaperColor('white');
     setPicking(false);
   }, [open]);
 
@@ -130,17 +131,8 @@ const NewNotebookSheet = ({ open, onOpenChange, onCreate, folderName }) => {
         </fieldset>
 
         <fieldset>
-          <legend className="mb-2 type-footnote text-ui-label-2">Modèle de page</legend>
-          <div className="grid grid-cols-3 gap-3">
-            {PAGE_TEMPLATES.map((t) => (
-              <PageTemplatePreview
-                key={t.id}
-                template={t}
-                selected={template === t.id}
-                onClick={() => setTemplate(t.id)}
-              />
-            ))}
-          </div>
+          <legend className="mb-2 type-footnote text-ui-label-2">Papier</legend>
+          <PaperPicker value={template} onChange={setTemplate} color={paperColor} onColorChange={setPaperColor} />
         </fieldset>
       </form>
     </BottomSheet>

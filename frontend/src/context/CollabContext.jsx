@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth, accountInfo } from './AuthContext';
+import { chosenName } from '../lib/displayName';
 import { useNotes } from './NotesContext';
 import { useFriends } from './FriendsContext';
 import { scopedKey } from '../lib/accountScope';
@@ -576,16 +577,16 @@ const PublicCollabProvider = ({ children }) => {
       const metaItem = items.find((i) => i.kind === 'meta');
       const id = await api.createCollab({ title: nb.title, cover: nb.cover, meta: metaItem?.data });
       const results = await api.pushItems(id, items);
-      const info = accountInfo(user);
+      const myName = chosenName(me) || accountInfo(user).name;
       // La version la plus récente : ce qui a été écrit pendant l'envoi partira à la synchronisation suivante.
       const shared = trackInitial(
-        { ...(collabBridge.read(nb.id) || nb), id, collab: { id, role: 'owner', ownerId: me, ownerName: info.name } },
+        { ...(collabBridge.read(nb.id) || nb), id, collab: { id, role: 'owner', ownerId: me, ownerName: myName } },
         items,
         results
       );
       uploadMissingMedia(shared).catch(() => toast('Certaines images n’ont pas pu être envoyées', { description: 'Elles le seront à la prochaine ouverture.' }));
       collabBridge.adopt(nb.id, shared);
-      setRows((r) => [{ id, title: nb.title, role: 'owner', owner_id: me, owner_name: info.name, member_count: 1, deleted: false }, ...r]);
+      setRows((r) => [{ id, title: nb.title, role: 'owner', owner_id: me, owner_name: myName, member_count: 1, deleted: false }, ...r]);
       refresh();
       return id;
     },
