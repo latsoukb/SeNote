@@ -52,7 +52,7 @@ async function school() {
   await as(DIR);
   await one(`select ask_school_admin('  Lycée   Blaise Diagne ', 'Dakar')`);
   await as(LAT);
-  await one(`select admin_decide_school('${DIR}', true)`);
+  await one(`select admin_decide_school('${DIR}', true, 'Lycée Blaise Diagne', 'Dakar', null)`);
   await as(DIR);
   const group = await one(`select school_save_group(null, '3e B', $1)`, [JSON.stringify([L(1, "08:00", "10:00"), L(1, "10:15", "12:00", "SVT"), L(3, "09:00", "11:00")])]);
   await as(PROF);
@@ -79,12 +79,12 @@ test("administration : demande, validation, refus, retrait, et rien sans validat
   await fails(`select ask_school_admin(' ', 'Dakar')`, /school_missing/);
   assert.equal((await one(`select ask_school_admin('Lycée A', 'Dakar')`)).status, "pending");
   await fails(`select school_desk()`, /not_a_school_admin/);
-  await fails(`select admin_decide_school('${DIR}', true)`, /not_admin/);
+  await fails(`select admin_decide_school('${DIR}', true, 'Lycée A', 'Dakar', null)`, /not_admin/);
   await as(LAT);
   assert.equal((await one(`select my_school_access()`)).requests, 1);
   assert.equal((await one(`select admin_schools()`)).requests[0].name, "M. Fall");
-  await one(`select admin_decide_school('${DIR}', true)`);
-  await fails(`select admin_decide_school('${DIR}', true)`, /request_gone/);
+  await one(`select admin_decide_school('${DIR}', true, 'Lycée A', 'Dakar', null)`);
+  await fails(`select admin_decide_school('${DIR}', true, 'Lycée A', 'Dakar', null)`, /request_gone/);
   await as(DIR);
   assert.equal((await one(`select school_desk()`)).name, "Lycée A");
   assert.equal((await one(`select ask_school_admin('Autre école', '')`)).school, "Lycée A", "une administration validée ne change pas d'école seule");
@@ -92,8 +92,18 @@ test("administration : demande, validation, refus, retrait, et rien sans validat
   await as(DIR2);
   await one(`select ask_school_admin('lycée a', 'dakar')`);
   await as(LAT);
-  assert.ok((await one(`select admin_schools()`)).requests[0].joins);
-  await one(`select admin_decide_school('${DIR2}', true)`);
+  const read = (await one(`select admin_schools()`)).requests[0];
+  assert.ok(read.joins);
+  // L'accord porte sur ce qui a été lu : école jointe non dite, ou demande changée entre la lecture et le clic.
+  await fails(`select admin_decide_school('${DIR2}', true, 'lycée a', 'dakar', null)`, /request_changed/);
+  await as(DIR2);
+  await one(`select ask_school_admin('Lycée Z', 'Dakar')`);
+  await as(LAT);
+  await fails(`select admin_decide_school('${DIR2}', true, 'lycée a', 'dakar', '${read.joins}')`, /request_changed/);
+  await as(DIR2);
+  await one(`select ask_school_admin('lycée a', 'dakar')`);
+  await as(LAT);
+  await one(`select admin_decide_school('${DIR2}', true, 'lycée a', 'dakar', '${read.joins}')`);
   await root();
   assert.equal(Number(await one(`select count(*) from schools`)), 1);
   await as(LAT);
@@ -170,7 +180,7 @@ test("cloisonnement : une école ne touche pas l'autre, un élève ou un pirate 
   await as(DIR2);
   await one(`select ask_school_admin('Autre lycée', 'Thiès')`);
   await as(LAT);
-  await one(`select admin_decide_school('${DIR2}', true)`);
+  await one(`select admin_decide_school('${DIR2}', true, 'Autre lycée', 'Thiès', null)`);
   await as(DIR);
   const closure = await one(`select school_add_closure(current_date, current_date, 'x')`);
   await as(DIR2);

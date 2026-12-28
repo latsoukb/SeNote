@@ -186,7 +186,9 @@ begin
 end;
 $$;
 
-create or replace function public.admin_decide_school(p_user uuid, p_approve boolean) returns void
+-- L'accord porte sur ce que l'administrateur a lu : si le demandeur change d'école entre-temps, il faut relire.
+drop function if exists public.admin_decide_school(uuid, boolean);
+create or replace function public.admin_decide_school(p_user uuid, p_approve boolean, p_school text, p_city text, p_joins uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   v_ask public.school_admins;
@@ -199,6 +201,9 @@ begin
   if p_approve then
     select s.id into v_school from public.schools s
      where lower(s.name) = lower(v_ask.school_name) and lower(s.city) = lower(v_ask.city) order by s.created_at limit 1;
+    if v_ask.school_name is distinct from p_school or v_ask.city is distinct from p_city or v_school is distinct from p_joins then
+      raise exception 'request_changed';
+    end if;
     if v_school is null then
       insert into public.schools (name, city) values (v_ask.school_name, v_ask.city) returning id into v_school;
     end if;
@@ -521,13 +526,13 @@ revoke all on function public._tidy(text, integer), public._my_school(), public.
   public._signal_timetable() from public, anon, authenticated;
 
 revoke all on function public.my_school_access(), public.ask_school_admin(text, text), public.admin_schools(),
-  public.admin_decide_school(uuid, boolean), public.admin_revoke_school(uuid), public.admin_new_batch(text, integer),
+  public.admin_decide_school(uuid, boolean, text, text, uuid), public.admin_revoke_school(uuid), public.admin_new_batch(text, integer),
   public.admin_revoke_batch(uuid), public.admin_release_tablet(text), public.admin_grant_lifetime(text), public.claim_tablet(text, text), public.school_desk(),
   public.school_save_group(uuid, text, jsonb), public.school_archive_group(uuid), public.school_add_closure(date, date, text),
   public.school_remove_closure(uuid), public.school_detach_class(uuid), public.teacher_schools(),
   public.teacher_link_class(text, uuid), public.my_timetable() from public, anon;
 grant execute on function public.my_school_access(), public.ask_school_admin(text, text), public.admin_schools(),
-  public.admin_decide_school(uuid, boolean), public.admin_revoke_school(uuid), public.admin_new_batch(text, integer),
+  public.admin_decide_school(uuid, boolean, text, text, uuid), public.admin_revoke_school(uuid), public.admin_new_batch(text, integer),
   public.admin_revoke_batch(uuid), public.admin_release_tablet(text), public.admin_grant_lifetime(text), public.claim_tablet(text, text), public.school_desk(),
   public.school_save_group(uuid, text, jsonb), public.school_archive_group(uuid), public.school_add_closure(date, date, text),
   public.school_remove_closure(uuid), public.school_detach_class(uuid), public.teacher_schools(),
