@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkfrontend=self.webpackChunkfrontend||[]).push([[470],{6470(e,n,s){s.r(n),s.d(n,{default:()=>t});const t={}}}]);
