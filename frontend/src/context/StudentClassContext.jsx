@@ -7,19 +7,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { toast } from 'sonner';
 import {
   COMM_TYPES,
   fetchAccountMessages,
-  fetchStudentInbox,
-  getDeviceCode,
-  getOrCreateDeviceId,
-  getStoredStudentName,
   isSyncConfigured,
   markCommunicationSeen,
-  saveStoredStudentName,
 } from '../lib/classSync';
-import { isPublicEdition } from '../lib/edition';
 import { onClassChange } from '../lib/classLive';
 import { useAuth } from './AuthContext';
 import { userMessage } from '../lib/userMessage';
@@ -87,14 +80,9 @@ const saveDone = (map) => {
 const seenKey = (commId) => commId;
 
 export const StudentClassProvider = ({ children }) => {
-  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
-  const [displayName, setDisplayName] = useState(getStoredStudentName);
-  const [enrolled, setEnrolled] = useState(false);
-  const [classIds, setClassIds] = useState([]);
   const { user } = useAuth();
   const userId = user?.id || null;
-  const [fromDevice, setFromDevice] = useState([]); // reçus par la tablette inscrite
-  const [fromAccount, setFromAccount] = useState([]); // reçus par le compte, membre de la classe
+  const [communications, setFromAccount] = useState([]); // du plus récent au plus ancien
   const [syncing, setSyncing] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [syncError, setSyncError] = useState(null);
@@ -102,28 +90,10 @@ export const StudentClassProvider = ({ children }) => {
   const [doneMap, setDoneMap] = useState(loadDone);
   const seenMapRef = useRef(loadSeen());
   const announcedRef = useRef(loadAnnounced());
-  const enrolledRef = useRef(false);
 
   useEffect(() => {
     seenMapRef.current = seenMap;
   }, [seenMap]);
-
-  const setupStudent = useCallback((name) => {
-    const trimmed = name.trim() || 'Élève';
-    setDisplayName(trimmed);
-    saveStoredStudentName(trimmed);
-  }, []);
-
-  const logoutStudent = useCallback(() => {
-    setDisplayName('');
-    saveStoredStudentName('');
-    setFromDevice([]);
-    setEnrolled(false);
-    enrolledRef.current = false;
-    setClassIds([]);
-    announcedRef.current = new Set();
-    saveAnnounced(announcedRef.current);
-  }, []);
 
   /** Annonce une seule fois ce qui n'a pas encore été vu. */
   const announce = useCallback((items) => {
@@ -139,44 +109,13 @@ export const StudentClassProvider = ({ children }) => {
     return newItems;
   }, []);
 
-  const syncDevice = useCallback(async () => {
-    if (isPublicEdition() || !deviceId || !isSyncConfigured()) {
-      return { ok: false, newItems: [] };
-    }
-    setSyncing(true);
-    try {
-      const data = await fetchStudentInbox(deviceId);
-      const nowEnrolled = Boolean(data.enrolled);
-      if (nowEnrolled && !enrolledRef.current) {
-        const n = (data.classIds || []).length;
-        toast.success(
-          n > 1 ? `Inscrit dans ${n} classes` : 'Inscrit dans la classe de ton prof',
-          { description: 'Les messages arrivent dans Réception.', duration: 8000 },
-        );
-      }
-      enrolledRef.current = nowEnrolled;
-      setEnrolled(nowEnrolled);
-      setClassIds(data.classIds || []);
-      const items = data.communications || [];
-      const newItems = announce(items);
-      setFromDevice(items);
-      setLastSyncAt(Date.now());
-      setSyncError(null);
-      return { ok: true, newItems };
-    } catch (err) {
-      setSyncError(userMessage(err, 'Sync impossible'));
-      return { ok: false, newItems: [] };
-    } finally {
-      setSyncing(false);
-    }
-  }, [deviceId, announce]);
-
   const accountRef = useRef(null);
   accountRef.current = userId;
   const syncAccount = useCallback(async () => {
     if (!userId || !isSyncConfigured()) return { ok: false, newItems: [] };
+    setSyncing(true);
     try {
-      const items = await fetchAccountMessages();
+      const items = (await fetchAccountMessages()).sort((a, b) => b.createdAt - a.createdAt);
       if (accountRef.current !== userId) return { ok: false, newItems: [] };
       const newItems = announce(items);
       setFromAccount((old) => {
@@ -191,13 +130,12 @@ export const StudentClassProvider = ({ children }) => {
     } catch (err) {
       setSyncError(userMessage(err, 'Messages indisponibles'));
       return { ok: false, newItems: [] };
+    } finally {
+      setSyncing(false);
     }
   }, [userId, announce]);
 
-  const syncNow = useCallback(async () => {
-    const results = await Promise.all([syncDevice(), syncAccount()]);
-    return { ok: results.some((r) => r.ok), newItems: results.flatMap((r) => r.newItems) };
-  }, [syncDevice, syncAccount]);
+  const syncNow = syncAccount;
 
   // Le compte : en direct, sinon chaque minute et au retour sur l'application.
   useEffect(() => {
@@ -220,29 +158,6 @@ export const StudentClassProvider = ({ children }) => {
     };
   }, [userId, syncAccount]);
 
-  // Reçu des deux côtés (élève connecté sur une tablette inscrite) : une seule ligne.
-  const communications = useMemo(() => {
-    const mine = new Set(fromAccount.map((c) => c.id));
-    return [...fromAccount, ...fromDevice.filter((c) => !mine.has(c.id))].sort((a, b) => b.createdAt - a.createdAt);
-  }, [fromAccount, fromDevice]);
-
-  useEffect(() => {
-    if (isPublicEdition() || !deviceId || !isSyncConfigured()) return undefined;
-    syncDevice();
-    const tick = () => syncDevice();
-    const id = setInterval(tick, enrolled ? 15_000 : 5_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') syncDevice();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', syncDevice);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', syncDevice);
-    };
-  }, [deviceId, syncDevice, enrolled]);
-
   const markSeen = useCallback(
     async (comm) => {
       if (!comm?.id) return;
@@ -254,15 +169,12 @@ export const StudentClassProvider = ({ children }) => {
       announcedRef.current.add(comm.id);
       saveAnnounced(announcedRef.current);
       try {
-        await markCommunicationSeen(comm, {
-          deviceId,
-          displayName: displayName || 'Élève',
-        });
+        await markCommunicationSeen(comm);
       } catch {
         /* offline ok */
       }
     },
-    [deviceId, displayName, seenMap],
+    [seenMap],
   );
 
   const newCount = useMemo(
@@ -277,7 +189,7 @@ export const StudentClassProvider = ({ children }) => {
 
   const upsertCommunication = useCallback((comm) => {
     if (!comm?.id) return;
-    (comm.account ? setFromAccount : setFromDevice)((prev) => {
+    setFromAccount((prev) => {
       const idx = prev.findIndex((c) => c.id === comm.id);
       const full = { ...prev[idx], ...comm, loaded: true };
       if (idx < 0) return [full, ...prev];
@@ -308,24 +220,14 @@ export const StudentClassProvider = ({ children }) => {
     });
   }, []);
 
-  const value = useMemo(() => {
-    const session = displayName
-      ? { deviceId, displayName, deviceCode: getDeviceCode(deviceId), enrolled, classIds }
-      : null;
-    return {
-      session,
-      currentStudent: session,
-      deviceId,
-      deviceCode: getDeviceCode(deviceId),
+  const value = useMemo(
+    () => ({
       communications,
       newCount,
-      enrolled,
       syncing,
       lastSyncAt,
       syncError,
       syncConfigured: isSyncConfigured(),
-      setupStudent,
-      logoutStudent,
       syncNow,
       markCommunicationSeen: markSeen,
       isCommUnread,
@@ -334,27 +236,22 @@ export const StudentClassProvider = ({ children }) => {
       getCommunicationById,
       upsertCommunication,
       COMM_TYPES,
-    };
-  }, [
-    displayName,
-    deviceId,
-    enrolled,
-    classIds,
-    communications,
-    newCount,
-    syncing,
-    lastSyncAt,
-    syncError,
-    setupStudent,
-    logoutStudent,
-    syncNow,
-    markSeen,
-    isCommUnread,
-    isCommunicationDone,
-    toggleCommunicationDone,
-    getCommunicationById,
-    upsertCommunication,
-  ]);
+    }),
+    [
+      communications,
+      newCount,
+      syncing,
+      lastSyncAt,
+      syncError,
+      syncNow,
+      markSeen,
+      isCommUnread,
+      isCommunicationDone,
+      toggleCommunicationDone,
+      getCommunicationById,
+      upsertCommunication,
+    ]
+  );
 
   return (
     <StudentClassContext.Provider value={value}>{children}</StudentClassContext.Provider>

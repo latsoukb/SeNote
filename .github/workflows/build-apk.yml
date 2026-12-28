@@ -57,7 +57,6 @@ jobs:
           REACT_APP_GOOGLE_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_CLIENT_ID }}
           REACT_APP_GOOGLE_WEB_CLIENT_ID: ${{ secrets.REACT_APP_GOOGLE_WEB_CLIENT_ID }}
           REACT_APP_GOOGLE_TOKEN_URL: 'https://yftgvqbqrflqcikmotcm.supabase.co/functions/v1/google-drive-auth?school=1'
-          REACT_APP_IT_ADMIN_PIN: ${{ secrets.REACT_APP_IT_ADMIN_PIN }}
           REACT_APP_UPDATE_CONFIG_URL: 'https://latsoukb.github.io/SeNote/app-config.json'
           PUBLIC_URL: ''
           CI: false

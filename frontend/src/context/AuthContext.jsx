@@ -9,6 +9,7 @@ import {
 } from '../lib/supabase';
 import { userMessage } from '../lib/userMessage';
 import { releasePush } from '../lib/push/push';
+import { refuseDuringSchool } from '../lib/kioskLock';
 
 const AuthContext = createContext({
   enabled: false,
@@ -29,8 +30,7 @@ export const accountInfo = (user) => {
 };
 
 /**
- * Compte de l'édition publique (Supabase Auth, Google). En édition école il est
- * inerte : `enabled` est faux et rien n'est chargé.
+ * Compte Google (Supabase Auth), le même dans les deux éditions.
  *
  * Hors ligne : l'utilisateur vient du stockage local et n'est retiré que par
  * une déconnexion explicite ou un refus de Supabase (`SIGNED_OUT`), jamais par
@@ -102,7 +102,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase || (await refuseDuringSchool('La connexion Google s’ouvre dans le navigateur'))) return;
     const native = isNativeApp();
     const redirectTo = native
       ? NATIVE_AUTH_REDIRECT
@@ -124,7 +124,7 @@ export const AuthProvider = ({ children }) => {
 
   /** Ferme la session de cet appareil seulement : les cahiers locaux restent intacts. */
   const signOut = useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase || (await refuseDuringSchool('Garde ta session ouverte pendant les cours'))) return;
     // Avant de fermer la session : le serveur oublie cet appareil. Sans réseau, on n'attend pas.
     await Promise.race([releasePush().catch(() => {}), new Promise((done) => setTimeout(done, 3000))]);
     try {

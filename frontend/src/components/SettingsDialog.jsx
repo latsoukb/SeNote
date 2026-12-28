@@ -8,8 +8,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  CloudUpload,
-  Copy,
   Download,
   Eraser,
   GraduationCap,
@@ -37,7 +35,6 @@ import { SPRING } from '@/lib/motion';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { ACCENT_OPTIONS } from '../lib/accentThemes';
-import { useStudentClass } from '../context/StudentClassContext';
 import { useAccountRole } from '../context/AccountRoleContext';
 import RoleSettings, { classLevelText } from './account/RoleSettings';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -45,7 +42,6 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMediaQuery, WIDE_LAYOUT_QUERY } from '../hooks/useMediaQuery';
 import { isNativeApp, isTabletView } from '../lib/platform';
 import { isPublicEdition } from '../lib/edition';
-import GoogleDriveSettings from './GoogleDriveSettings';
 import DriveStorageBar from './drive/DriveStorageBar';
 import ByokSettings from './ByokSettings';
 import AppUpdateSettings from './AppUpdateSettings';
@@ -56,6 +52,7 @@ import Icon from './ui/icon';
 import IconButton from './ui/icon-button';
 import ActionButton from './ui/action-button';
 import ToggleSwitch from './ui/toggle-switch';
+import { getKioskStatus, lockEnd, useSchoolLock } from '../lib/kioskLock';
 import { useSenia } from '../context/SeniaContext';
 import { useSeniaEnabled } from '../lib/senia/access';
 import { isSchoolEdition } from '../lib/edition';
@@ -403,16 +400,25 @@ const LevelSection = () => {
   );
 };
 
-const BackupSection = ({ onClose }) => (
-  <Group>
-    <Panel>
-      <GoogleDriveSettings onBeforeConnect={onClose} />
-    </Panel>
-  </Group>
-);
+/** « Tablette d'école » : quand elle est réservée à SeNote, dit en une phrase. */
+const lockText = ({ deviceOwner, hasSchedule, locked, clockDoubt, until }) => {
+  if (!deviceOwner) return 'Cette tablette n’est pas gérée par une école : elle reste toujours libre.';
+  if (clockDoubt) return 'L’heure de la tablette a reculé. Connecte le Wi‑Fi : elle se remet à l’heure et le blocage se corrige.';
+  if (locked) return `En cours : SeNote seulement, jusqu’à ${lockEnd(until)}.`;
+  if (!hasSchedule) return 'Libre. Elle suivra l’emploi du temps quand tu seras accepté dans une classe.';
+  return until ? `Libre. Prochains cours : ${new Date(until).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Libre.';
+};
 
-const TabletSection = () => (
+const TabletSection = () => {
+  const lock = useSchoolLock();
+  useEffect(() => {
+    getKioskStatus();
+  }, []);
+  return (
   <>
+    <Group title="Heures de cours" footer="Du premier au dernier cours de la journée, pauses comprises, la tablette n’ouvre que SeNote. Après l’école, elle est libre.">
+      <Row label={lockText(lock)} />
+    </Group>
     <Group title="Wi‑Fi">
       <Panel>
         <StudentWifiSettings />
@@ -429,18 +435,10 @@ const TabletSection = () => (
       </Panel>
     </Group>
   </>
-);
+  );
+};
 
 const AboutSection = ({ onClose }) => {
-  const { session: studentSession, deviceCode } = useStudentClass();
-  const copyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(deviceCode);
-      toast.success('Code copié', { description: deviceCode });
-    } catch {
-      toast.error('Copie impossible', { description: `Code : ${deviceCode}` });
-    }
-  };
   const { canInstall, isInstalled, install } = usePWAInstall();
   return (
     <>
@@ -457,16 +455,6 @@ const AboutSection = ({ onClose }) => {
         <Row label="Version installée" control={<span className="type-body font-semibold tabular-nums text-ui-label">{APP_VERSION}</span>} />
         <Row label="Build" control={<span className="type-body tabular-nums text-ui-label-2">{APP_BUILD}</span>} />
       </Group>
-      {isSchoolEdition() && studentSession ? (
-        <Group title="Cette tablette" footer="Ce code permet à un autre professeur d’inscrire cette tablette dans sa classe.">
-          <Row
-            label="Code de la tablette"
-            control={<ActionButton variant="plain" icon={Copy} onClick={copyCode}>Copier</ActionButton>}
-          >
-            <span className="font-mono text-xl font-semibold tracking-[0.18em] text-ui-label">{deviceCode}</span>
-          </Row>
-        </Group>
-      ) : null}
       {canInstall || isInstalled ? (
         <Group title="Application">
           <Row
@@ -505,6 +493,7 @@ const AccountSection = () => {
     const result = await sync.eraseThisDevice();
     if (!result.ok) {
       setErasing(false);
+      if (result.reason === 'school') return; // déjà expliqué
       toast.error('Des cahiers ne sont pas encore sur ton Drive', {
         description:
           result.reason === 'disconnected'
@@ -613,10 +602,9 @@ const SECTIONS = [
   { id: 'ecriture', label: 'Écriture', icon: PenLine, render: () => <WritingSection /> },
   { id: 'role', label: 'Mon rôle', icon: IdCard, accountOnly: true, render: (p) => <RoleSettings focusCode={p.focus === 'classe'} /> },
   { id: 'niveau', label: 'Mon niveau', icon: GraduationCap, render: () => <LevelSection /> },
-  { id: 'sauvegarde', label: 'Sauvegarde', icon: CloudUpload, schoolOnly: true, render: (p) => <BackupSection {...p} /> },
   { id: 'tablette', label: 'Tablette', icon: Tablet, nativeOnly: true, schoolOnly: true, render: () => <TabletSection /> },
   { id: 'ia', label: 'Connecte Gemini', icon: Sparkles, aiOnly: true, render: () => <AiSection /> },
-  { id: 'compte', label: 'Compte', icon: UserRound, publicOnly: true, render: () => <AccountSection /> },
+  { id: 'compte', label: 'Compte', icon: UserRound, accountOnly: true, render: () => <AccountSection /> },
   { id: 'confidentialite', label: 'Confidentialité', icon: ShieldCheck, publicOnly: true, render: () => <PrivacySection /> },
   { id: 'aide', label: 'Aide', icon: LifeBuoy, render: () => <HelpSection /> },
   { id: 'a-propos', label: 'À propos', icon: Info, render: (p) => <AboutSection {...p} /> },

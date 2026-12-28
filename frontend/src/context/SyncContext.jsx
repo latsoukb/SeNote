@@ -19,7 +19,7 @@ import { createDriveClient } from '../lib/drive/client';
 import { createDriveRepo } from '../lib/drive/repo';
 import { createDriveMirror } from '../lib/drive/mirror';
 import { scopedKey } from '../lib/accountScope';
-import { isPublicEdition } from '../lib/edition';
+import { refuseDuringSchool } from '../lib/kioskLock';
 import { isNativeApp } from '../lib/platform';
 import { isPenSessionActive } from '../lib/pointerInput';
 import { supabase } from '../lib/supabase';
@@ -91,7 +91,7 @@ const notify = (evt) => {
 /** Cahiers sur le Google Drive de l'utilisateur ; Supabase n'est plus que lu, pour la migration. */
 const MIRROR_QUIET_MS = 20_000;
 
-const PublicSyncProvider = ({ children }) => {
+const AccountSyncProvider = ({ children }) => {
   const { user, signOut } = useAuth();
   const { notebooks, folders, trash, syncBridge, syncReady } = useNotes();
   const [drive, setDrive] = useState(driveAccount);
@@ -185,7 +185,7 @@ const PublicSyncProvider = ({ children }) => {
   }, [session, connected, refreshQuota]);
 
   const connect = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || (await refuseDuringSchool('Google Drive se connecte dans le navigateur'))) return;
     setConnecting(true);
     markPrompted();
     try {
@@ -288,11 +288,13 @@ const PublicSyncProvider = ({ children }) => {
     const goOffline = () => setOnline(false);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    window.addEventListener('senote:background-sync', syncNow); // Android a réveillé SeNote, écran éteint
     document.addEventListener('visibilitychange', onVisible);
     const timer = setInterval(syncNow, INTERVAL_MS);
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      window.removeEventListener('senote:background-sync', syncNow);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
     };
@@ -301,6 +303,7 @@ const PublicSyncProvider = ({ children }) => {
   /** Efface les cahiers de cet appareil (ils restent sur Drive) puis déconnecte. Refusé s'il reste quelque chose à envoyer. */
   const eraseThisDevice = useCallback(async () => {
     if (!session || !connected) return { ok: false, reason: 'disconnected' };
+    if (await refuseDuringSchool('Garde ta session ouverte pendant les cours')) return { ok: false, reason: 'school' };
     if (navigator.onLine === false) return { ok: false, reason: 'pending' };
     await session.account.run();
     if (session.account.pending() > 0 || session.account.status() !== 'idle') return { ok: false, reason: 'pending' };
@@ -337,8 +340,8 @@ const PublicSyncProvider = ({ children }) => {
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 };
 
-/** Édition école (ou sans Supabase) : aucune synchronisation, le fournisseur est transparent. */
+/** Sans Supabase (développement) : aucune synchronisation, le fournisseur est transparent. */
 export const SyncProvider = ({ children }) =>
-  isPublicEdition() && supabase ? <PublicSyncProvider>{children}</PublicSyncProvider> : <SyncContext.Provider value={INERT}>{children}</SyncContext.Provider>;
+  supabase ? <AccountSyncProvider>{children}</AccountSyncProvider> : <SyncContext.Provider value={INERT}>{children}</SyncContext.Provider>;
 
 export const useSync = () => useContext(SyncContext);

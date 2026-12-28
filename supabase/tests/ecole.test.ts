@@ -1,0 +1,270 @@
+// École : accès de l'administration, horaires, rattachement, Premium des tablettes. Le vrai SQL dans un Postgres embarqué.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+const [LAT, PROF, AWA, MODOU, PIRATE, DIR, DIR2] = [1, 2, 3, 4, 5, 6, 7].map(id);
+const sql = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8").replace(/create extension[^;]*;/g, "");
+const dev = (n: number) => String(n).padStart(64, "a");
+
+async function setup() {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+    create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    grant usage on schema auth, public to anon, authenticated, service_role;
+    grant execute on function auth.uid() to anon, authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (bucket_id text, name text, owner_id text, created_at timestamptz not null default now(), unique (bucket_id, name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated, anon;
+    create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n, '/') $$;
+    create schema net;
+    create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$;
+    create schema cron;
+    create table cron.job (jobname text primary key, schedule text, command text);
+    create function cron.schedule(n text, s text, c text) returns bigint language sql as
+      $$ insert into cron.job values (n, s, c) on conflict (jobname) do update set schedule = s, command = c returning 1::bigint $$;`);
+  const files = ["profiles.sql", "payments.sql", "friends.sql", "collab.sql", "push.sql", "notify.sql", "roles.sql", "messages.sql", "classes.sql", "devoirs.sql", "admin.sql", "direct.sql", "ecole.sql"];
+  for (const f of [...files, "roles.sql", "classes.sql", "admin.sql", "direct.sql", "ecole.sql"]) await db.exec(sql(f));
+  for (const [u, name] of [[LAT, "Lat"], [PROF, "Mme Sow"], [AWA, "Awa"], [MODOU, "Modou"], [PIRATE, "Pirate"], [DIR, "M. Fall"], [DIR2, "Mme Ba"]]) {
+    await db.query(`insert into auth.users values ($1, $2, $3)`, [u, `${u.slice(-1)}@test.sn`, { full_name: name }]);
+  }
+  await db.query(`select set_admin('1@test.sn')`);
+  const as = (u: string) => db.exec(`reset role; set test.uid = '${u}'; set role authenticated`);
+  const root = () => db.exec("reset role; set test.uid = ''");
+  const one = async (q: string, p: any[] = []) => Object.values((await db.query<Record<string, any>>(q, p)).rows[0] ?? {})[0] as any;
+  const fails = (q: string, re: RegExp) => assert.rejects(db.query(q), re, q);
+  return { db, as, root, one, fails };
+}
+
+const L = (day: number, start: string, end: string, subject = "Maths") => ({ day, start, end, subject, room: "B2" });
+
+/** Une école validée, une classe 3e B avec horaire, un prof rattaché, Awa acceptée. */
+async function school() {
+  const t = await setup();
+  const { as, one } = t;
+  await as(DIR);
+  await one(`select ask_school_admin('  Lycée   Blaise Diagne ', 'Dakar')`);
+  await as(LAT);
+  await one(`select admin_decide_school('${DIR}', true)`);
+  await as(DIR);
+  const group = await one(`select school_save_group(null, '3e B', $1)`, [JSON.stringify([L(1, "08:00", "10:00"), L(1, "10:15", "12:00", "SVT"), L(3, "09:00", "11:00")])]);
+  await as(PROF);
+  await one(`select ask_teacher()`);
+  await as(LAT);
+  await one(`select admin_decide_teacher('${PROF}', true)`);
+  await as(PROF);
+  const klass = await one(`select jokko_class_new('Lycée Blaise Diagne', 'Maths', '3e B', '3e')`);
+  await one(`select teacher_link_class('${klass.code}', '${group}')`);
+  await as(AWA);
+  await one(`select choose_role('student')`);
+  await one(`select join_class('${klass.code}')`);
+  await t.root();
+  const uuid = await one(`select id from school_classes`);
+  return { ...t, group, code: klass.code, uuid };
+}
+const accept = async (t: any) => { await t.as(PROF); await t.one(`select teacher_decide_join('${t.uuid}', '${AWA}', true)`); };
+
+test("administration : demande, validation, refus, retrait, et rien sans validation", async () => {
+  const { as, one, fails, root } = await setup();
+  await as(DIR);
+  assert.equal((await one(`select my_school_access()`)).status, "none");
+  await fails(`select school_desk()`, /not_a_school_admin/);
+  await fails(`select ask_school_admin(' ', 'Dakar')`, /school_missing/);
+  assert.equal((await one(`select ask_school_admin('Lycée A', 'Dakar')`)).status, "pending");
+  await fails(`select school_desk()`, /not_a_school_admin/);
+  await fails(`select admin_decide_school('${DIR}', true)`, /not_admin/);
+  await as(LAT);
+  assert.equal((await one(`select my_school_access()`)).requests, 1);
+  assert.equal((await one(`select admin_schools()`)).requests[0].name, "M. Fall");
+  await one(`select admin_decide_school('${DIR}', true)`);
+  await fails(`select admin_decide_school('${DIR}', true)`, /request_gone/);
+  await as(DIR);
+  assert.equal((await one(`select school_desk()`)).name, "Lycée A");
+  assert.equal((await one(`select ask_school_admin('Autre école', '')`)).school, "Lycée A", "une administration validée ne change pas d'école seule");
+  // Même nom, même ville : la même école, pas un double.
+  await as(DIR2);
+  await one(`select ask_school_admin('lycée a', 'dakar')`);
+  await as(LAT);
+  assert.ok((await one(`select admin_schools()`)).requests[0].joins);
+  await one(`select admin_decide_school('${DIR2}', true)`);
+  await root();
+  assert.equal(Number(await one(`select count(*) from schools`)), 1);
+  await as(LAT);
+  await one(`select admin_revoke_school('${DIR}')`);
+  await as(DIR);
+  await fails(`select school_desk()`, /not_a_school_admin/);
+  assert.equal((await one(`select ask_school_admin('Lycée A', 'Dakar')`)).status, "rejected", "pas de nouvelle demande dans l'heure");
+});
+
+test("horaire : enregistré d'un bloc, chevauchements et heures fausses refusés sans rien perdre", async () => {
+  const t = await school();
+  const { as, one, fails, group } = t;
+  await as(DIR);
+  const save = (lessons: any, name = "3e B") => `select school_save_group('${group}', '${name}', '${JSON.stringify(lessons)}')`;
+  const before = JSON.stringify((await one(`select school_desk()`)).groups[0].lessons);
+  await fails(save([L(1, "08:00", "10:00"), L(1, "09:59", "11:00")]), /lessons_overlap/);
+  await fails(save([L(1, "10:00", "08:00")]), /bad_lesson/);
+  await fails(save([L(8, "08:00", "10:00")]), /bad_lesson/);
+  await fails(save([L(1, "25:00", "26:00")]), /bad_lesson/);
+  await fails(save([L(1, "08:00", "10:00", "")]), /bad_lesson/);
+  await fails(save({}), /invalid/);
+  await fails(save([], "  "), /group_missing/);
+  await fails(`select school_save_group(null, '3E b', '[]')`, /group_exists/);
+  assert.equal(JSON.stringify((await one(`select school_desk()`)).groups[0].lessons), before);
+  await one(save([L(1, "08:00", "10:00"), L(1, "10:00", "11:00")])); // bout à bout : permis
+  assert.equal((await one(`select school_desk()`)).groups[0].lessons.length, 2);
+});
+
+test("élève : l'horaire n'arrive qu'après l'accord du professeur, et suit chaque changement", async () => {
+  const t = await school();
+  const { as, one, root, uuid, code, group } = t;
+  await as(AWA);
+  assert.deepEqual((await one(`select my_timetable()`)).groups, [], "demande en attente : rien");
+  await accept(t);
+  await as(AWA);
+  const mine = await one(`select my_timetable()`);
+  assert.equal(mine.account, AWA);
+  assert.ok(Math.abs(mine.now - Date.now()) < 60_000);
+  assert.deepEqual(mine.groups[0].lessons[1], { day: 1, start: "10:15", end: "12:00", subject: "SVT", room: "B2" });
+  assert.equal(mine.groups[0].tz, "Africa/Dakar");
+  await as(MODOU);
+  assert.deepEqual((await one(`select my_timetable()`)).groups, []);
+
+  const n = async () => { await root(); return Number(await one(`select n from class_signals where user_id = '${AWA}'`)); };
+  let last = await n();
+  const moved = async (label: string) => { const now = await n(); assert.ok(now > last, label); last = now; };
+  await as(DIR);
+  await one(`select school_save_group('${group}', '3e B', '[]')`);
+  await moved("horaire changé");
+  await as(DIR);
+  const closure = await one(`select school_add_closure(current_date, current_date + 3, 'Tabaski')`);
+  await moved("jours sans cours");
+  await as(AWA);
+  assert.equal((await one(`select my_timetable()`)).groups[0].closures[0].label, "Tabaski");
+  await as(DIR);
+  await one(`select school_remove_closure('${closure}')`);
+  await moved("jour rétabli");
+  await as(PROF);
+  await one(`select teacher_link_class('${code}', null)`);
+  await moved("classe détachée");
+  await one(`select 1`);
+  await as(AWA);
+  assert.deepEqual((await one(`select my_timetable()`)).groups, []);
+  await as(PROF);
+  await one(`select teacher_link_class('${code}', '${group}')`);
+  await one(`select teacher_remove_member('${uuid}', '${AWA}')`);
+  await as(AWA);
+  assert.deepEqual((await one(`select my_timetable()`)).groups, [], "retirée par le professeur");
+});
+
+test("cloisonnement : une école ne touche pas l'autre, un élève ou un pirate ne touche à rien", async () => {
+  const t = await school();
+  const { db, as, one, fails, root, group, uuid, code } = t;
+  await as(DIR2);
+  await one(`select ask_school_admin('Autre lycée', 'Thiès')`);
+  await as(LAT);
+  await one(`select admin_decide_school('${DIR2}', true)`);
+  await as(DIR);
+  const closure = await one(`select school_add_closure(current_date, current_date, 'x')`);
+  await as(DIR2);
+  await fails(`select school_save_group('${group}', 'piraté', '[]')`, /group_not_found/);
+  await fails(`select school_archive_group('${group}')`, /group_not_found/);
+  await one(`select school_remove_closure('${closure}')`);
+  await one(`select school_detach_class('${uuid}')`);
+  await root();
+  assert.equal(Number(await one(`select count(*) from school_closures`)), 1);
+  assert.equal(await one(`select group_id from school_classes`), group);
+  for (const u of [AWA, PIRATE]) {
+    await as(u);
+    for (const q of [`school_desk()`, `school_save_group(null, 'x', '[]')`, `school_add_closure(current_date, current_date, '')`]) await fails(`select ${q}`, /not_a_school_admin/);
+    for (const q of [`admin_schools()`, `admin_new_batch('lot', 5)`, `admin_release_tablet('${dev(1)}')`, `admin_revoke_batch('${group}')`, `admin_grant_lifetime('5@test.sn')`]) await fails(`select ${q}`, /not_admin/);
+    await fails(`select teacher_link_class('${code}', null)`, /not_a_teacher/);
+    await fails(`select teacher_schools()`, /not_a_teacher/);
+    for (const table of ["schools", "school_admins", "school_groups", "school_lessons", "school_closures", "tablet_batches", "tablets"]) {
+      await fails(`select * from ${table}`, /permission denied/);
+    }
+    await fails(`update profiles set plan = 'lifetime'`, /permission denied/);
+    await fails(`select _class_signal(array['${AWA}']::uuid[])`, /permission denied/);
+  }
+  await db.exec("reset role; set test.uid = ''; set role anon");
+  for (const q of [`my_timetable()`, `claim_tablet('x', '${dev(1)}')`, `my_school_access()`, `school_desk()`]) await fails(`select ${q}`, /permission denied/);
+  // L'administration d'une école ne donne ni droits d'enseignant, ni noms d'élèves.
+  await as(DIR);
+  await fails(`select teacher_classes()`, /not_a_teacher/);
+  assert.doesNotMatch(JSON.stringify(await one(`select school_desk()`)), /Awa|3@test/);
+});
+
+test("Premium de tablette : une fois par tablette, jamais au-delà du lot, jamais sans jeton", async () => {
+  const { as, one, root, db } = await setup();
+  const plan = async (u: string) => { await root(); return one(`select plan from profiles where id = '${u}'`); };
+  await db.exec(`insert into profiles (id, plan, premium_until) values ('${MODOU}', 'yearly', now() + interval '90 days') on conflict (id) do update set plan = 'yearly', premium_until = excluded.premium_until`);
+  await as(LAT);
+  const batch = await one(`select admin_new_batch('Lot Dakar', 2)`);
+  const token = (await one(`select admin_schools()`)).batches[0].token;
+  const claim = async (u: string, n: number, tk = token) => { await as(u); return one(`select claim_tablet($1, $2)`, [tk, dev(n)]); };
+
+  assert.equal(await claim(PIRATE, 9, "faux-jeton"), "invalid");
+  await as(PIRATE);
+  assert.equal(await one(`select claim_tablet($1, 'pas-un-identifiant')`, [token]), "invalid");
+  assert.equal(await one(`select claim_tablet(null, $1)`, [dev(9)]), "invalid");
+  assert.equal(await plan(PIRATE), "free");
+  assert.equal(await claim(AWA, 1), "granted");
+  assert.equal(await plan(AWA), "lifetime");
+  assert.equal(await claim(AWA, 1), "yours", "réinstallée, réinitialisée : aucune place de plus");
+  assert.equal(await claim(PIRATE, 1), "taken");
+  assert.equal(await claim(MODOU, 2), "granted");
+  assert.equal(await claim(PIRATE, 3), "full");
+  assert.equal(await plan(PIRATE), "free");
+
+  // Mauvais compte : libérée, l'offre d'avant revient, le compte suivant l'obtient.
+  await as(LAT);
+  await one(`select admin_release_tablet('${dev(2)}')`);
+  await root();
+  const back = (await db.query<any>(`select plan, premium_until > now() as active from profiles where id = '${MODOU}'`)).rows[0];
+  assert.deepEqual(back, { plan: "yearly", active: true });
+  assert.equal(await claim(PROF, 2), "granted");
+  assert.equal(await claim(DIR, 3), "full", "libérer ne crée pas de place");
+
+  await as(LAT);
+  const second = await one(`select admin_new_batch('Lot 2', 5)`);
+  const token2 = (await one(`select admin_schools()`)).batches.find((b: any) => b.id === second).token;
+  assert.notEqual(token, token2);
+  assert.equal(await claim(DIR, 4, token2), "granted");
+  await as(LAT);
+  await one(`select admin_revoke_batch('${second}')`);
+  assert.equal(await claim(DIR2, 5, token2), "invalid", "QR copié puis révoqué");
+  assert.equal(await claim(DIR, 4, token2), "yours", "déjà liée : rien n'est retiré");
+  assert.equal(await plan(DIR), "lifetime");
+  assert.ok(batch);
+});
+
+test("Premium offert par l'administrateur, à un compte existant seulement", async () => {
+  const { as, one, fails, root } = await setup();
+  await as(LAT);
+  assert.equal(await one(`select admin_grant_lifetime(' 3@TEST.sn ')`), "Awa");
+  await fails(`select admin_grant_lifetime('inconnu@test.sn')`, /account_unknown/);
+  await fails(`select admin_grant_lifetime(null)`, /account_unknown/);
+  await root();
+  assert.equal(await one(`select plan from profiles where id = '${AWA}'`), "lifetime");
+});
+
+test("payé à vie avant la tablette : libérer la tablette ne retire rien", async () => {
+  const { as, one, root, db } = await setup();
+  await db.exec(`update profiles set plan = 'lifetime' where id = '${AWA}'; insert into profiles (id, plan) values ('${AWA}', 'lifetime') on conflict (id) do update set plan = 'lifetime'`);
+  await as(LAT);
+  await one(`select admin_new_batch('Lot', 3)`);
+  const token = (await one(`select admin_schools()`)).batches[0].token;
+  await as(AWA);
+  assert.equal(await one(`select claim_tablet($1, $2)`, [token, dev(1)]), "granted");
+  await as(LAT);
+  await one(`select admin_release_tablet('${dev(1)}')`);
+  await root();
+  assert.equal(await one(`select plan from profiles where id = '${AWA}'`), "lifetime");
+});

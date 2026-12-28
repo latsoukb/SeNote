@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { isPublicEdition } from '../lib/edition';
 import { supabase } from '../lib/supabase';
 import { tierOf } from '../lib/freemium';
 import { useAuth } from './AuthContext';
@@ -8,7 +7,7 @@ import { forgetPayment, isPaymentEnabled, pendingPayment, verifyPayment } from '
 
 const CACHE_KEY = 'senote-profile-v1';
 
-/** Valeur de l'édition école (et de tout ce qui est hors édition publique) : aucune limite. */
+/** Sans serveur configuré (développement) : aucune limite. */
 const UNLIMITED = {
   limited: false,
   premium: false,
@@ -17,6 +16,7 @@ const UNLIMITED = {
   plan: 'free',
   premiumUntil: null,
   openPremium: () => {},
+  refresh: () => {},
 };
 
 const EntitlementContext = createContext(UNLIMITED);
@@ -40,7 +40,7 @@ const writeCache = (userId, profile) => {
 
 const FREE_PROFILE = { plan: 'free', premium_until: null };
 
-const PublicEntitlementProvider = ({ children }) => {
+const AccountEntitlementProvider = ({ children }) => {
   const { user } = useAuth();
   const userId = user?.id || null;
   const [profile, setProfile] = useState(() => (userId ? readCache(userId) : null));
@@ -111,7 +111,8 @@ const PublicEntitlementProvider = ({ children }) => {
   const premium = Boolean(tier);
   const value = useMemo(
     () => ({
-      limited: resolved && !premium,
+      // Sans compte : seulement les cahiers d'une tablette d'avant 2.28 (voir AuthGate), laissés modifiables.
+      limited: Boolean(userId) && resolved && !premium,
       premium,
       tier,
       // Le statut vient du cache ou du serveur, jamais d'un défaut : les pubs en dépendent.
@@ -122,7 +123,7 @@ const PublicEntitlementProvider = ({ children }) => {
       // Relit le statut sur le serveur (après un paiement confirmé).
       refresh,
     }),
-    [resolved, premium, tier, profile, refresh]
+    [userId, resolved, premium, tier, profile, refresh]
   );
 
   return (
@@ -133,12 +134,8 @@ const PublicEntitlementProvider = ({ children }) => {
   );
 };
 
-/** Droits d'accès : illimité en édition école, freemium en édition publique. */
+/** Droits du compte Google, lus sur le serveur dans les deux éditions : installer l'app ne donne aucun droit. */
 export const EntitlementProvider = ({ children }) =>
-  isPublicEdition() ? (
-    <PublicEntitlementProvider>{children}</PublicEntitlementProvider>
-  ) : (
-    <EntitlementContext.Provider value={UNLIMITED}>{children}</EntitlementContext.Provider>
-  );
+  supabase ? <AccountEntitlementProvider>{children}</AccountEntitlementProvider> : <EntitlementContext.Provider value={UNLIMITED}>{children}</EntitlementContext.Provider>;
 
 export const useEntitlement = () => useContext(EntitlementContext);

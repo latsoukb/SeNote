@@ -111,18 +111,26 @@ describe.each(['public', 'school'])('édition %s (web)', (edition) => {
   });
 });
 
-test('tablette d’école en kiosque sans compte : les cahiers s’ouvrent directement', async () => {
-  await render({ edition: 'school', user: null, native: true });
-  expect(box.textContent).toContain('MES CAHIERS');
+test.each(['public', 'school'])('application %s sur tablette : compte Google obligatoire', async (edition) => {
+  await render({ edition, user: null, native: true });
+  expect(box.textContent).toContain('Se connecter avec Google');
+  expect(box.textContent).not.toMatch(/MES CAHIERS|sans me connecter/);
   expect(calls).toEqual([]);
 });
 
-test('application grand public native : connexion toujours obligatoire', async () => {
-  await render({ edition: 'public', user: null, native: true });
-  expect(box.textContent).toContain('Se connecter avec Google');
+const NOTEBOOKS = JSON.stringify({ version: 3, folders: [], notebooks: [{ id: 'n1', title: 'Maths' }], trash: null });
+
+test('tablette d’avant avec des cahiers écrits sans compte : ils restent ouvrables', async () => {
+  localStorage.setItem('senote-data-v3', NOTEBOOKS);
+  await render({ edition: 'school', user: null, native: true });
+  expect(box.textContent).toContain('rejoindront le premier compte Google');
+  await act(async () => button('Ouvrir mes cahiers').click());
+  expect(box.textContent).toContain('MES CAHIERS');
 });
 
-test('école fabriquée sans Supabase : rien ne change', async () => {
-  await render({ edition: 'school', user: null, configured: false });
-  expect(box.textContent).toContain('MES CAHIERS');
+test('compte déconnecté : ses cahiers ne s’ouvrent pas sans lui', async () => {
+  localStorage.setItem('senote-data-v3', NOTEBOOKS);
+  localStorage.setItem('senote-device-owner', 'u1');
+  await render({ edition: 'school', user: null, native: true });
+  expect(box.textContent).not.toMatch(/sans me connecter/);
 });

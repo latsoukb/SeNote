@@ -22,7 +22,7 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:lockTaskMode="always"
+            android:lockTaskMode="if_whitelisted"
             android:hardwareAccelerated="true"
             android:exported="true">
 
@@ -38,15 +38,44 @@
                 <data android:scheme="https" android:host="localhost" />
             </intent-filter>
 
-            <!-- Retour de la connexion Google (Supabase Auth, édition publique) -->
+            <!-- Retour de la connexion Google (Supabase Auth, Drive) et mise en service par câble -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="senote" android:host="auth-callback" />
                 <data android:scheme="senote" android:host="drive-callback" />
+                <data android:scheme="senote" android:host="tablette" />
             </intent-filter>
 
+        </activity>
+
+        <!-- Accueil de la tablette pendant les heures de cours seulement : activé et coupé par KioskManager. -->
+        <activity
+            android:name=".HomeActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Mise en service d'une tablette neuve par QR : ouvrable par Android seulement. -->
+        <activity
+            android:name=".ProvisioningActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <receiver
@@ -58,6 +87,7 @@
                 android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
             </intent-filter>
         </receiver>
 
@@ -66,13 +96,22 @@
             android:exported="false" />
 
         <receiver
-            android:name=".BootReceiver"
-            android:exported="true"
-            android:enabled="true">
+            android:name=".LockReceiver"
+            android:directBootAware="true"
+            android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".SyncJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

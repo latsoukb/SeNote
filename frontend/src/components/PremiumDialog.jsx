@@ -10,6 +10,7 @@ import PlanCards from './PlanCards';
 import PaymentStatus from './PaymentStatus';
 import { useAuth } from '../context/AuthContext';
 import { isNativeApp } from '../lib/platform';
+import { isSchoolEdition } from '../lib/edition';
 import { PAYMENT_PAGE_URL, isPaymentEnabled, openPaymentPage, startCheckout } from '../lib/payments';
 import { userMessage } from '../lib/userMessage';
 
@@ -56,6 +57,7 @@ const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
     }
   };
   const available = inApp || Boolean(PAYMENT_PAGE_URL);
+  const school = isSchoolEdition();
 
   return (
   <Dialog open={Boolean(reason)} onOpenChange={(open) => !open && onClose()}>
@@ -69,10 +71,15 @@ const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
       </DialogHeader>
       {reference ? (
         <PaymentStatus reference={reference} onConfirmed={onConfirmed} onClose={onClose} />
+      ) : school ? (
+        <p className="py-3 type-body">
+          Une tablette SeNote mise en service par ton école donne le Premium à vie au premier compte Google qui s’y connecte.
+          Si tu as déjà un abonnement, connecte-toi ici avec le même compte.
+        </p>
       ) : (
         <PlanCards className="py-3" disabled={!available || busy} onChoose={choose} />
       )}
-      {!available ? <p className="text-center type-footnote text-ui-label-2">Le paiement arrive bientôt.</p> : null}
+      {!available && !school ? <p className="text-center type-footnote text-ui-label-2">Le paiement arrive bientôt.</p> : null}
       {busy ? (
         <p role="status" className="text-center type-footnote text-ui-label-2">
           Ouverture du paiement…
@@ -85,11 +92,11 @@ const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
       ) : null}
       <p className="flex items-start gap-2 type-footnote text-ui-label-2">
         <Icon icon={Check} size="menu" className="mt-0.5" />
-        Si ton abonnement s’arrête, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.
+        {school ? 'Sans Premium' : 'Si ton abonnement s’arrête'}, tes cahiers restent visibles et exportables en PDF : rien n’est jamais supprimé.
       </p>
       {!reference ? (
         <ActionButton variant="plain" onClick={onClose}>
-          Plus tard
+          {school ? 'Fermer' : 'Plus tard'}
         </ActionButton>
       ) : null}
     </DialogContent>

@@ -1,7 +1,7 @@
 // Stockage local : double cle alternee + copie de secours.
 // Regle : jamais ecraser des donnees valides par un etat vide,
 // et jamais perdre les donnees a cause d'un JSON corrompu ou du quota.
-import { scopedKey } from './accountScope';
+import { hasDeviceOwner, scopedKey } from './accountScope';
 import { createStore } from './idbStore';
 import { diff, mergeWorkspace3, patch } from './workspaceDelta';
 
@@ -200,6 +200,9 @@ const storedHasContent = () => {
   }
   return false;
 };
+
+/** Cahiers écrits sur cet appareil avant tout compte Google : ils rejoindront le premier connecté. */
+export const hasNotebooksWithoutAccount = () => !hasDeviceOwner() && storedHasContent();
 
 /** Enveloppe avec horodatage pour sync Drive */
 export const wrapWorkspace = (data) => ({

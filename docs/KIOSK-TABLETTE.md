@@ -1,73 +1,45 @@
-# Tablettes SeNote — verrouillage définitif
+# Tablettes d'école SeNote
 
-## Interface tablette (mode OS)
+## Mise en service d'une tablette neuve
 
-En haut de l'écran, une **barre système SeNote** affiche en permanence :
+1. Dans JokooNote, **Administration → Tablettes → Nouveau lot** : le QR s'affiche. C'est la seule chose à donner au fournisseur.
+2. Sur la tablette neuve, à l'écran « Bienvenue », toucher six fois au même endroit, puis scanner le QR.
+3. SeNote s'installe seule et gère la tablette. L'élève se connecte avec Google, autorise Drive, entre le code de sa classe, et l'enseignant accepte.
+4. Le premier compte Google connecté reçoit le Premium à vie. Il le garde sur tous ses appareils.
 
-| Élément | Action |
-|---------|--------|
-| Heure / date | Information |
-| Wi‑Fi + nom du réseau | Ouvre Paramètres → Wi‑Fi |
-| Batterie (%) | Information |
-| Bouclier vert | Verrou définitif actif (Device Owner) |
-| Bouclier orange | Verrou partiel — lancer `setup-tablet.sh` |
-| ⚙ Paramètres | Wi‑Fi, verrouillage écran, mises à jour, apparence |
+**À faire avant** : Google bloque l'installation par QR d'une application de gestion qu'il n'a pas approuvée
+(« App blocked to protect your device »). Sa demande d'approbation a besoin du nom `com.senote.tablet`, de l'empreinte
+du certificat, de l'APK et d'une description. Toujours essayer le QR sur une seule tablette avant un lot.
 
-Tout se fait **sans quitter SeNote**.
-
-## Élèves → **Paramètres** (roue dentée ou barre système)
-
-| Section | Rôle |
-|---------|------|
-| Connexion Wi‑Fi | Se connecter au réseau |
-| Verrouillage de la tablette | Son propre PIN anti-vol |
-| Mise à jour SeNote | Mettre à jour l'app (installation automatique) |
-
-## Techniciens → **7× logo « SeNote. »** → mot de passe IT
-
-Mot de passe usine : défini au build via le secret GitHub **`REACT_APP_IT_ADMIN_PIN`**
-(réglages du repo → Secrets → Actions). Il n'y a **aucun mot de passe par défaut** :
-sans secret configuré, le premier accès IT demande de créer un mot de passe
-personnalisé sur la tablette (6 caractères minimum, stocké chiffré sur l'appareil).
-
-L'ancien mot de passe par défaut a été publié dans ce repo : il ne fonctionne
-plus et doit être considéré comme compromis — ne plus l'utiliser nulle part.
-
-| Action | Usage |
-|--------|--------|
-| **Activer le verrou** | Tablette bloquée dans SeNote (comportement normal) |
-| **Désactiver le verrou** | Maintenance IT (installer/désinstaller une APK, etc.) |
-
-Les élèves **ne connaissent pas** ce mot de passe.
-
-## Déploiement (verrou actif par défaut)
-
-**Une seule commande** (émulateur ou tablette USB, sans compte Google) :
+Par câble USB, sans attendre Google (tablette neuve ou remise à zéro, aucun compte ajouté, débogage USB activé) :
 
 ```bash
-./scripts/setup-tablet.sh SeNote-tablet.apk
+./scripts/setup-tablet.sh SeNote-tablet.apk CODE_DU_LOT
 ```
 
-Ou développement :
+`CODE_DU_LOT` est facultatif : sans lui, pas de Premium automatique (il s'offre aussi par adresse dans **Administration → Tablettes**).
 
-```bash
-./scripts/run-emulator.sh
-```
+## Pendant les cours
 
-(`run-emulator.sh` installe + active Device Owner + lance SeNote.)
+L'école met l'horaire de chaque classe dans JokooNote, **Emploi du temps**. Du premier au dernier cours, pauses comprises :
+SeNote seulement ; accueil, applications récentes, notifications et réglages fermés. Le Wi-Fi se règle dans SeNote.
+Après le dernier cours, et les **jours sans cours**, la tablette est libre.
 
-## Verrouillage Device Owner
+Toujours interdits, même hors des cours : changer l'heure, mode sans échec, remise à zéro depuis les réglages, ajouter un
+utilisateur, installer hors du Play Store, débogage USB.
 
-- Pas de sortie SeNote, pas de TikTok / Play Store
-- Mises à jour SeNote : installées **automatiquement** (sans fenêtre Android)
-- Si échec : mode maintenance IT puis réessayer
+## Libérer une tablette
 
-## Dépannage
+| Cas | Quoi faire |
+|-----|------------|
+| Cours annulés, urgence | JokooNote → Emploi du temps → Jours sans cours → **Libérer les tablettes aujourd'hui** |
+| Tablette sans Internet | La connecter au Wi-Fi depuis SeNote (heure affichée en haut) : elle relit l'horaire |
+| Elle change d'élève | JokooNote → Administration → Tablettes → Détails → **Libérer** |
+| Vraiment bloquée | Remise à zéro par les boutons de la tablette. Les cahiers envoyés sur Drive reviennent à la connexion |
 
-| Problème | Solution |
-|----------|----------|
-| Mise à jour bloquée / pas de fenêtre | v1.37+ installe en silencieux ; sinon mode maintenance IT |
-| Blocked by work policy | 7× logo → IT → Désactiver le verrou (maintenance) |
-| Impossible de désinstaller | Désactiver le verrou IT d'abord |
-| SeNote pas bloqué après install | Lancer `./scripts/setup-tablet.sh` ou `./scripts/provision-tablet.sh` |
-| `Not allowed to set device owner` | Réinitialiser usine, pas de compte Google |
+## Limites connues
+
+- La remise à zéro par les boutons ne peut pas être empêchée par une application.
+- Au démarrage pendant les cours, quelques secondes passent avant le blocage.
+- Un horaire que la tablette n'a pas pu confirmer depuis 60 jours ne bloque plus.
+- La synchronisation en arrière-plan marche tant qu'Android garde SeNote en mémoire ; sinon elle reprend à l'ouverture.

@@ -11,7 +11,6 @@ const DEFAULT_STATUS = {
   networkConnected: false,
   deviceOwner: false,
   lockTaskActive: false,
-  maintenanceMode: false,
 };
 
 /** Heure, batterie, Wi‑Fi et état du verrou (APK tablette). */

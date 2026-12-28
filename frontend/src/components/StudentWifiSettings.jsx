@@ -12,7 +12,6 @@ import {
 import { Wifi, RefreshCw, Lock, WifiOff, Signal } from 'lucide-react';
 import { toast } from 'sonner';
 import { isNativeApp } from '../lib/platform';
-import { getKioskStatus } from '../lib/kioskLock';
 import { WifiConnect } from '../plugins/wifiConnect';
 import { userMessage } from '../lib/userMessage';
 
@@ -24,7 +23,6 @@ const signalLabel = (level) => {
 };
 
 const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
-  const [deviceOwner, setDeviceOwner] = useState(false);
   const [status, setStatus] = useState({ wifiEnabled: false, connected: false, ssid: '' });
   const [networks, setNetworks] = useState([]);
   const [scanning, setScanning] = useState(false);
@@ -67,29 +65,16 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
   useEffect(() => {
     if (!isNativeApp()) return;
     refreshStatus();
-    getKioskStatus().then((s) => setDeviceOwner(Boolean(s.deviceOwner)));
   }, [refreshStatus]);
 
   useEffect(() => {
-    if (!autoScanKey || !isNativeApp() || deviceOwner) return;
+    if (!autoScanKey || !isNativeApp()) return;
     handleScan();
-  }, [autoScanKey, deviceOwner, handleScan]);
+  }, [autoScanKey, handleScan]);
 
   if (!isNativeApp()) return null;
 
-  const handleOpenAndroidPanel = async () => {
-    try {
-      await WifiConnect.openWifiPanel();
-    } catch (e) {
-      toast.error(userMessage(e, 'Panneau Wi‑Fi indisponible.'));
-    }
-  };
-
   const handleEnableWifi = async () => {
-    if (deviceOwner) {
-      await handleOpenAndroidPanel();
-      return;
-    }
     try {
       await WifiConnect.setWifiEnabled({ enabled: true });
       await refreshStatus();
@@ -133,38 +118,6 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
     ? 'space-y-3'
     : 'space-y-3 pt-2 border-t border-slate-200 dark:border-chrome-800';
 
-  if (deviceOwner && !panelMode) {
-    return (
-      <div className={wrapperClass}>
-        <Label className="flex items-center gap-2">
-          <Wifi className="w-4 h-4" />
-          Connexion Wi‑Fi
-        </Label>
-        <p className="text-xs text-slate-500 leading-relaxed">
-          Ouvre le panneau Android (activer/désactiver le Wi‑Fi et choisir un réseau). Vous restez
-          dans SeNote.
-        </p>
-        <div className="rounded-lg border border-slate-200 dark:border-chrome-700 px-3 py-2 text-sm">
-          {status.connected ? (
-            <p className="text-green-700 dark:text-green-400 flex items-center gap-2">
-              <Wifi className="w-4 h-4 shrink-0" />
-              Connecté à <span className="font-medium">{status.ssid}</span>
-            </p>
-          ) : (
-            <p className="text-slate-600 dark:text-slate-300 flex items-center gap-2">
-              <WifiOff className="w-4 h-4 shrink-0" />
-              Non connecté
-            </p>
-          )}
-        </div>
-        <Button type="button" variant="outline" className="w-full gap-2" onClick={handleOpenAndroidPanel}>
-          <Wifi className="w-4 h-4" />
-          Ouvrir le Wi‑Fi
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <div className={wrapperClass}>
       {!panelMode && (
@@ -173,20 +126,10 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
             <Wifi className="w-4 h-4" />
             Connexion Wi‑Fi
           </Label>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            {deviceOwner
-              ? 'Panneau Android — liste des réseaux et interrupteur Wi‑Fi.'
-              : 'Liste des réseaux dans SeNote (sans Device Owner).'}
-          </p>
+          <p className="text-xs text-slate-500 leading-relaxed">Choisis un réseau. Possible aussi pendant les cours.</p>
         </>
       )}
 
-      {deviceOwner ? (
-        <Button type="button" variant="outline" className="w-full gap-2" onClick={handleOpenAndroidPanel}>
-          <Wifi className="w-4 h-4" />
-          Ouvrir le panneau Wi‑Fi Android
-        </Button>
-      ) : (
         <>
           <div className="rounded-lg border border-slate-200 dark:border-chrome-700 px-3 py-2 text-sm">
             {!status.wifiEnabled ? (
@@ -251,7 +194,6 @@ const StudentWifiSettings = ({ panelMode = false, autoScanKey = 0 }) => {
             </ul>
           )}
         </>
-      )}
 
       <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent className="sm:max-w-sm">

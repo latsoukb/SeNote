@@ -207,6 +207,15 @@ Dans l'ordre : `messages.sql`, `devoirs.sql`, `library.sql` (si installé), `adm
 `supabase functions deploy correction-assist` ; puis SeNote et JokooNote. Les anciennes applications continuent de marcher
 avec la nouvelle base, et les nouvelles avec l'ancienne base (devoir ou message à des élèves choisis : refusé avec une phrase).
 
+## École, emploi du temps et tablettes (`ecole.sql`)
+
+À exécuter après `profiles.sql`, `roles.sql`, `classes.sql`, `admin.sql` et `direct.sql` ; rejouable, n'ajoute que des tables et une
+colonne (`school_classes.group_id`). Toutes les tables sont fermées : on passe par les fonctions. L'administration d'une école
+demande l'accès dans JokooNote, l'administrateur de SeNote valide. `my_timetable` donne à l'élève l'horaire des classes où un
+enseignant l'a accepté. `claim_tablet` lie le Premium à vie d'une tablette au premier compte Google connecté.
+Puis `supabase functions deploy google-drive-auth --no-verify-jwt` : le site de l'école est une adresse de retour de Drive.
+Sans ce fichier, les applications marchent comme avant, sans horaire ni blocage.
+
 ## Administration (`admin.sql`)
 
 À exécuter après `friends.sql`, `notify.sql`, `roles.sql` et `devoirs.sql` (`library.sql` facultatif). Puis, une fois,

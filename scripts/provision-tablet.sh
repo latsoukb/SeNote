@@ -8,14 +8,15 @@
 #   4. USB debugging activé
 #
 # Usage :
-#   ./scripts/provision-tablet.sh
-#   ./scripts/provision-tablet.sh emulator-5554
+#   ./scripts/provision-tablet.sh [appareil] [code_du_lot]
+# Le code du lot (JokooNote, Administration, Tablettes) donne le Premium à vie au premier compte connecté.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="com.senote.tablet"
 ADMIN="${PKG}/.SeNoteDeviceAdminReceiver"
 SERIAL="${1:-}"
+LOT="${2:-}"
 
 if [ -z "${ANDROID_HOME:-}" ] && [ -d "$HOME/Library/Android/sdk" ]; then
   export ANDROID_HOME="$HOME/Library/Android/sdk"
@@ -47,6 +48,14 @@ if ! "${ADB[@]}" shell pm list packages | grep -q "$PKG"; then
   exit 1
 fi
 
+if [ -n "$LOT" ]; then
+  if ! [[ "$LOT" =~ ^[0-9a-f]{64}$ ]]; then echo "❌ Code de lot invalide."; exit 1; fi
+  # Avant le Device Owner : il coupe le débogage USB.
+  echo "→ Lot de tablettes…"
+  "${ADB[@]}" shell am start -W -a android.intent.action.VIEW -d "senote://tablette?lot=$LOT" "$PKG" >/dev/null
+  sleep 3
+fi
+
 echo "→ Activation Device Owner…"
 set +e
 OUT="$("${ADB[@]}" shell dpm set-device-owner "$ADMIN" 2>&1)"
@@ -73,8 +82,5 @@ echo "→ Lancement SeNote…"
 "${ADB[@]}" shell am start -n "${PKG}/.MainActivity" >/dev/null 2>&1 || true
 
 echo ""
-echo "  Prochaines étapes sur la tablette (Paramètres, roue dentée) :"
-echo "  1. Connexion Wi‑Fi"
-echo "  2. Verrouillage de la tablette (PIN au choix de l'élève)"
-echo "  3. Mise à jour SeNote quand disponible"
+echo "  Sur la tablette : connecter le compte Google de l'élève, autoriser Drive, entrer le code de la classe."
 echo ""

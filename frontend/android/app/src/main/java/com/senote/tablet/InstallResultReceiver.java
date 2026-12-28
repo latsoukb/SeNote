@@ -17,20 +17,27 @@ public class InstallResultReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        int state = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (state == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            // Tablette ordinaire : Android demande de confirmer, puis rappelle avec le résultat.
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+
         ApkInstaller.Callback current = callback;
         callback = null;
 
         if (current == null) return;
 
-        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-        if (status == PackageInstaller.STATUS_SUCCESS) {
+        if (state == PackageInstaller.STATUS_SUCCESS) {
             current.onSuccess();
             return;
         }
 
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         if (message == null || message.isEmpty()) {
-            message = "Installation refusée (code " + status + ")";
+            message = "Installation refusée (code " + state + ")";
         }
         current.onError(message);
     }

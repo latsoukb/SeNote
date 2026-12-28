@@ -4,7 +4,7 @@
  * Le premier compte qui se connecte sur l'appareil en devient le « propriétaire » : il garde les
  * clés de stockage historiques (aucune copie, donc aucun risque de perte pour les cahiers déjà
  * présents). Tout autre compte reçoit des clés suffixées par son identifiant et ne voit rien du
- * premier. Sans compte (tablette kiosque non connectée), les clés restent celles d'origine.
+ * premier. Sans compte (tablette d'avant 2.28), les clés restent celles d'origine.
  */
 const OWNER_KEY = 'senote-device-owner';
 
@@ -17,6 +17,9 @@ const readOwner = () => {
     return null;
   }
 };
+
+/** Vrai si un compte Google a déjà servi sur cet appareil. */
+export const hasDeviceOwner = () => Boolean(readOwner());
 
 /** Définit le compte actif (appelé avant que les données ne soient lues). */
 export const setActiveAccount = (userId) => {

@@ -11,7 +11,6 @@ import NativeSinglePageView from '../components/NativeSinglePageView';
 import { isKioskApp, isTabletView } from '../lib/platform';
 import { useSettingsLauncher } from '../components/TabletShell';
 import EditorBars from '../components/editor/EditorBars';
-import { isPublicEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
 import { useCollab } from '../context/CollabContext';
 import { useAuth } from '../context/AuthContext';
@@ -859,7 +858,7 @@ const NotebookEditor = () => {
               setAddPageOpen(true);
             }}
             onExport={handleExport}
-            onExportSenote={isPublicEdition() ? handleExportSenote : undefined}
+            onExportSenote={handleExportSenote}
             onShareToFriend={friendsEnabled ? () => openShare({ type: 'notebook', notebook }) : undefined}
             onInvite={
               collabEnabled && notebook

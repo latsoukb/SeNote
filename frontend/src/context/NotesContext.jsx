@@ -22,8 +22,9 @@ import {
   syncToGoogleDrive,
   mergeWithGoogleDrive,
   restoreMissingPdfSources,
-  getDriveStatus,
+  getDriveStatus as oldDriveStatus,
 } from '../lib/googleDriveSync';
+import { isDriveConnected } from '../lib/drive/auth';
 
 import { cleanupVersions, keepVersion, versionImageRefs } from '../lib/versions';
 import { cleanupRecordings } from '../lib/audio/store';
@@ -71,6 +72,9 @@ const SAVE_PAUSE_MS = 400;
 const SAVE_MAX_MS = 4000;
 /** Entre deux, le journal note les derniers traits à ce rythme (petit, sans gêner l'écriture). */
 const JOURNAL_MS = 250;
+
+/** Ancienne sauvegarde de l'école : elle continue tant que le compte n'a pas connecté Drive, jamais les deux à la fois. */
+const getDriveStatus = async () => (isDriveConnected() ? { connected: false } : oldDriveStatus());
 
 export const NotesProvider = ({ children }) => {
   const [folders, setFolders] = useState([]);

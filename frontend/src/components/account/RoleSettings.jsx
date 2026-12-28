@@ -8,7 +8,6 @@ import ClassList from './ClassList';
 import DisplayNameField from './DisplayNameField';
 import { ROLES, roleLabel } from '../../lib/roles';
 import { levelInfo } from '../../lib/senia/storage';
-import { isSchoolEdition } from '../../lib/edition';
 import { userMessage } from '../../lib/userMessage';
 
 export const classLevelText = (klass) =>
@@ -82,10 +81,9 @@ const JoinClass = ({ focus = false }) => {
 
 /** Rubrique « Mon rôle » des Réglages : le seul endroit où le rôle se change, avec confirmation. */
 const RoleSettings = ({ focusCode = false }) => {
-  const { user, signInWithGoogle, signOut } = useAuth();
+  const { user, signInWithGoogle } = useAuth();
   const { account, status, change, refresh } = useAccountRole();
   const [next, setNext] = useState(null);
-  const [leaving, setLeaving] = useState(false);
 
   if (!user) {
     return (
@@ -141,16 +139,6 @@ const RoleSettings = ({ focusCode = false }) => {
       <div className="rounded-2xl bg-ui-fill/10 p-4">
         <DisplayNameField className="mb-3" />
         <p className="type-footnote text-ui-label-2">{info.email}</p>
-        {isSchoolEdition() ? (
-          leaving ? (
-            <span className="mt-2 flex gap-2">
-              <ActionButton variant="plain" onClick={() => setLeaving(false)}>Annuler</ActionButton>
-              <ActionButton variant="destructive" onClick={signOut}>Se déconnecter</ActionButton>
-            </span>
-          ) : (
-            <ActionButton variant="plain" className="mt-2" onClick={() => setLeaving(true)}>Se déconnecter</ActionButton>
-          )
-        ) : null}
       </div>
 
       <ConfirmDialog

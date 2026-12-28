@@ -39,7 +39,6 @@ const formatWhen = (ts) =>
  */
 const StudentInbox = () => {
   const {
-    session,
     communications,
     syncing,
     lastSyncAt,
@@ -54,7 +53,6 @@ const StudentInbox = () => {
   const [importComm, setImportComm] = useState(null);
 
   const filtered = communications.filter((c) => filter === 'all' || c.type === filter);
-  const classCount = session?.classIds?.length || 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -82,9 +80,7 @@ const StudentInbox = () => {
         </div>
         <div className="flex items-center gap-2">
           <span className="type-footnote text-ui-label-2">
-            {classCount ? `${classCount} classe${classCount > 1 ? 's' : ''}` : null}
-            {classCount && lastSyncAt ? ' · ' : null}
-            {lastSyncAt ? `synchro ${formatWhen(lastSyncAt)}` : null}
+            {lastSyncAt ? `Actualisé le ${formatWhen(lastSyncAt)}` : null}
           </span>
           <ActionButton
             variant="plain"

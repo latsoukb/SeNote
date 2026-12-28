@@ -7,8 +7,7 @@ import {
 } from 'lucide-react';
 import { useDeviceStatus } from '../hooks/useDeviceStatus';
 import { useTabletShell } from '../context/TabletShellContext';
-import { WifiConnect } from '../plugins/wifiConnect';
-import { toast } from 'sonner';
+import { lockEnd, useSchoolLock } from '../lib/kioskLock';
 
 const formatClock = (date) =>
   date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -28,24 +27,13 @@ const BatteryIcon = ({ level, charging }) => {
 const TabletStatusBar = () => {
   const { openWifiPanel } = useTabletShell();
   const { status, clock } = useDeviceStatus();
+  const lock = useSchoolLock();
 
   const wifiLabel = status.wifiConnected
     ? status.wifiSsid || 'Connecté'
     : status.wifiEnabled
       ? 'Wi‑Fi'
       : 'Wi‑Fi off';
-
-  const handleWifiTap = async () => {
-    if (status.deviceOwner) {
-      try {
-        await WifiConnect.openWifiPanel();
-      } catch {
-        toast.error('Panneau Wi‑Fi indisponible.');
-      }
-      return;
-    }
-    openWifiPanel();
-  };
 
   return (
     <header
@@ -55,7 +43,7 @@ const TabletStatusBar = () => {
     >
       <button
         type="button"
-        onClick={handleWifiTap}
+        onClick={openWifiPanel}
         className="flex h-full min-h-9 min-w-0 items-center gap-1.5 justify-self-start rounded-lg px-3 outline-none active:bg-ui-fill/15 focus-visible:ring-2 focus-visible:ring-brand-500"
         aria-label={`Wi‑Fi : ${wifiLabel}`}
       >
@@ -71,9 +59,13 @@ const TabletStatusBar = () => {
         <time dateTime={clock.toISOString()} className="font-semibold tabular-nums">
           {formatClock(clock)}
         </time>
-        <span className="type-caption capitalize text-ui-label-2 hidden sm:inline">
-          {formatDate(clock)}
-        </span>
+        {lock.locked ? (
+          <span className="type-caption text-ui-label-2" role="status">
+            {lock.clockDoubt ? 'Connecte le Wi‑Fi pour remettre l’heure' : `SeNote seulement jusqu’à ${lockEnd(lock.until)}`}
+          </span>
+        ) : (
+          <span className="type-caption capitalize text-ui-label-2 hidden sm:inline">{formatDate(clock)}</span>
+        )}
       </div>
 
       <div

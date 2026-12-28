@@ -3,7 +3,7 @@ import './App.css';
 import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
-import { isSchoolEdition, isPublicEdition } from './lib/edition';
+import { isPublicEdition } from './lib/edition';
 import PremiumPage from './pages/PremiumPage';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
@@ -24,9 +24,8 @@ import NotebookEditor from './pages/NotebookEditor';
 import CommViewer from './pages/CommViewer';
 import StudentNotifications from './components/StudentNotifications';
 import { Toaster } from './components/ui/sonner';
-import AccessGate from './components/AccessGate';
 import ErrorBoundary from './components/ErrorBoundary';
-import GoogleDriveOAuthHandler from './components/GoogleDriveOAuthHandler';
+import SchoolDay from './components/school/SchoolDay';
 import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
@@ -44,7 +43,7 @@ import NotificationOpener from './components/friends/NotificationOpener';
 function App() {
   React.useEffect(() => {
     ensureAppConfig();
-    if (isSchoolEdition()) initKioskLock();
+    initKioskLock();
   }, []);
 
   const native = isNativeApp();
@@ -60,7 +59,7 @@ function App() {
       {isPublicEdition() && native && <AdController />}
       <ExamGuard />
       {isPublicEdition() && !native && <NotificationOpener />}
-      {isPublicEdition() && <PlanningReminders />}
+      <PlanningReminders />
       <PomodoroRunner />
       <DevoirsWatcher />
       <Routes>
@@ -77,7 +76,6 @@ function App() {
     <ErrorBoundary>
     <MotionConfig reducedMotion="user">
     <ThemeProvider>
-      <AccessGate>
         <SettingsProvider>
          <AuthProvider>
           <AuthGate>
@@ -86,11 +84,11 @@ function App() {
           <RoleGate>
           {isPublicEdition() && <ReplayRecorder />}
           <EntitlementProvider>
+          <SchoolDay />
           <NotesProvider>
             <SyncProvider>
             <FriendsProvider>
             <CollabProvider>
-            <GoogleDriveOAuthHandler />
             <OpenNotebooksProvider>
             <SplitProvider>
             <StudentClassProvider>
@@ -114,7 +112,6 @@ function App() {
           </AuthGate>
          </AuthProvider>
         </SettingsProvider>
-      </AccessGate>
     </ThemeProvider>
     </MotionConfig>
     </ErrorBoundary>

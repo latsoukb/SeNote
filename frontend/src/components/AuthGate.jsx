@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import EntryScreen, { LegalLinks } from './entry/EntryScreen';
 import ActionButton from './ui/action-button';
-import { isPublicEdition } from '../lib/edition';
-import { isKioskApp } from '../lib/platform';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { isSchoolEdition } from '../lib/edition';
+import { hasNotebooksWithoutAccount } from '../lib/dataStore';
 import { useAuth } from '../context/AuthContext';
 
 const GoogleMark = () => (
@@ -15,7 +15,7 @@ const GoogleMark = () => (
   </svg>
 );
 
-const LoginScreen = () => {
+const LoginScreen = ({ onLater }) => {
   const { signInWithGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
   const start = async () => {
@@ -34,7 +34,14 @@ const LoginScreen = () => {
         </span>
         Se connecter avec Google
       </ActionButton>
-      <p className="entry-note type-footnote text-ui-label-2">Une fois connecté, tes cahiers s’ouvrent aussi sans Internet.</p>
+      {onLater ? (
+        <ActionButton variant="plain" className="mt-1 w-full" onClick={onLater}>Ouvrir mes cahiers sans me connecter</ActionButton>
+      ) : null}
+      <p className="entry-note type-footnote text-ui-label-2">
+        {onLater
+          ? 'Les cahiers de cet appareil rejoindront le premier compte Google connecté. Rien n’est effacé.'
+          : 'Une fois connecté, tes cahiers s’ouvrent aussi sans Internet.'}
+      </p>
     </EntryScreen>
   );
 };
@@ -58,13 +65,12 @@ const ReturnToApp = () => (
 );
 
 /**
- * Porte de connexion des deux éditions. Deux exceptions en édition école : la tablette en mode kiosque
- * (la connexion Google ouvre le navigateur, qui y est bloqué : compte facultatif, depuis les Réglages)
- * et une version fabriquée sans configuration Supabase.
+ * Porte de connexion : un compte Google partout, dans les deux éditions. Seule exception, pour ne jamais retenir les
+ * cahiers de quelqu'un : un appareil de l'édition école qui en contient, écrits sans compte avant la 2.28, peut encore les ouvrir.
  */
 const AuthGate = ({ children }) => {
   const { ready, user } = useAuth();
-  if (!isPublicEdition() && (isKioskApp() || !isSupabaseConfigured)) return children;
+  const [later, setLater] = useState(false);
   if (isPaymentReturnForApp()) return <ReturnToApp />;
   if (!isSupabaseConfigured) {
     return (
@@ -77,7 +83,8 @@ const AuthGate = ({ children }) => {
     );
   }
   if (!ready) return <div className="min-h-dvh bg-ui-canvas" aria-busy="true" />;
-  if (!user) return <LoginScreen />;
+  if (!user && later) return children;
+  if (!user) return <LoginScreen onLater={isSchoolEdition() && hasNotebooksWithoutAccount() ? () => setLater(true) : undefined} />;
   return children;
 };
 

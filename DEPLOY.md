@@ -10,21 +10,15 @@ URL : **https://latsoukb.github.io/SeNote/**
    [github.com/latsoukb/SeNote/settings/pages](https://github.com/latsoukb/SeNote/settings/pages)  
    → **Build and deployment** → Source : **GitHub Actions**
 
-2. **Code PIN (optionnel)**  
-   [Settings → Secrets → Actions](https://github.com/latsoukb/SeNote/settings/secrets/actions)  
-   → **New repository secret**  
-   - Name : `REACT_APP_BETA_PIN`  
-   - Value : `1234` (ou votre code)
-
-3. **Premier déploiement**  
+2. **Premier déploiement**  
    ```bash
    git push origin main
    ```
    Ou manuellement : [Actions](https://github.com/latsoukb/SeNote/actions) → **Deploy GitHub Pages** → **Run workflow**
 
-4. **Vérifier**  
+3. **Vérifier**  
    Après ~2 min : [Settings → Pages](https://github.com/latsoukb/SeNote/settings/pages) affiche l'URL verte.  
-   Ouvrez **https://latsoukb.github.io/SeNote/** et entrez le code PIN.
+   Ouvrez **https://latsoukb.github.io/SeNote/** et connectez-vous avec Google.
 
 Chaque `git push` sur `main` redéploie automatiquement.
 
@@ -35,7 +29,7 @@ Les élèves voient les envois dans **Réception**.
 
 ### iPad / iPhone
 
-Safari → URL → code PIN → Partager → **Sur l'écran d'accueil**.
+Safari → URL → Partager → **Sur l'écran d'accueil**.
 
 ---
 

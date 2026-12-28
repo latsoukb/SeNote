@@ -25,7 +25,6 @@ echo "  Supabase → Authentication → URL Configuration → Redirect URLs."
 echo ""
 
 REACT_APP_EDITION=public \
-REACT_APP_BETA_PIN= \
 REACT_APP_USE_BACKEND=false \
 PORT=3000 \
 CI=false \

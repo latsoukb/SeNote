@@ -1,5 +1,6 @@
 /**
- * Emploi du temps : cours et programmes de l'étudiant (édition publique), gardés sur l'appareil.
+ * Emploi du temps : cours et programmes ajoutés par l'élève, gardés sur l'appareil.
+ * L'horaire de l'école est à part (`lib/school/timetable.js`).
  * Une date est « AAAA-MM-JJ » et une heure « HH:MM », en heure locale.
  */
 import { useEffect, useState } from 'react';

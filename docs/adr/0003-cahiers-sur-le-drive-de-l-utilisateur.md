@@ -13,4 +13,4 @@ Drive n'a pas d'écriture conditionnelle : on ne réécrit jamais un fichier de 
 
 - Sans autorisation Drive, les cahiers restent sur le seul appareil (limite locale d'environ 2 Mo de cahiers, hors images).
 - Effacer un fichier à la main dans Drive ne supprime rien sur les appareils : il est renvoyé.
-- L'édition école est inchangée.
+- L'édition école est inchangée. _(Remplacé par l'ADR 0004 : elle utilise le même Drive.)_

@@ -1,8 +1,10 @@
 package com.senote.tablet;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -10,8 +12,14 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.provider.Settings;
 
 import com.getcapacitor.JSObject;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Locale;
 
 public final class DeviceStatusHelper {
 
@@ -23,8 +31,43 @@ public final class DeviceStatusHelper {
         readNetwork(ctx, ret);
         readWifi(ctx, ret);
         ret.put("deviceOwner", KioskManager.isDeviceOwner(ctx));
-        ret.put("lockTaskActive", false);
         return ret;
+    }
+
+    /**
+     * Empreinte de la tablette, la même après une réinitialisation quand Android donne un numéro stable.
+     * Seule l'empreinte sort de la tablette, jamais le numéro.
+     */
+    static String deviceHash(Context ctx) {
+        SharedPreferences p = KioskManager.prefs(ctx);
+        String known = p.getString("device", null);
+        if (known != null) return known;
+        String hash = sha256("senote:" + stableId(ctx));
+        p.edit().putString("device", hash).commit();
+        return hash;
+    }
+
+    @SuppressLint({ "HardwareIds", "MissingPermission" })
+    private static String stableId(Context ctx) {
+        try {
+            String serial = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? Build.getSerial() : Build.SERIAL;
+            if (serial != null && !serial.isEmpty() && !Build.UNKNOWN.equals(serial)) return Build.MANUFACTURER + ":" + serial;
+        } catch (SecurityException ignored) {
+            // Réservé au Device Owner selon la version
+        }
+        return "android:" + Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
+    }
+
+    private static String sha256(String value) {
+        try {
+            StringBuilder out = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))) {
+                out.append(String.format(Locale.ROOT, "%02x", b));
+            }
+            return out.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void readBattery(Context ctx, JSObject ret) {

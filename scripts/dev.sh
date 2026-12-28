@@ -17,9 +17,7 @@ echo "  URL : http://localhost:3000"
 echo "  (pas de code PIN en local)"
 echo ""
 
-# REACT_APP_BETA_PIN vide = pas de porte d'accès (voir AccessGate.jsx)
 # Écrase .env.local pour le dev local
-REACT_APP_BETA_PIN= \
 REACT_APP_USE_BACKEND=false \
 CI=false \
 npm start

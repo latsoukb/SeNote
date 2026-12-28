@@ -8,6 +8,7 @@ import { notifyUndo } from '../../lib/notify';
 import {
   addDays,
   agendaTopMinute,
+  fromISODate,
   hhmm,
   kindOf,
   layoutDay,
@@ -27,12 +28,19 @@ import { useNavigate } from 'react-router-dom';
 import { useDevoirs } from '../../lib/devoirs/store';
 import { planningEvents } from '../../lib/devoirs/status';
 import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext';
+import { schoolClosures, schoolEvents, useTimetable } from '../../lib/school/timetable';
 
 const HOUR_PX = 52;
 const MIN_GRID_PX = 260;
 const minuteOfDay = (d) => d.getHours() * 60 + d.getMinutes();
 const dayName = (d, width = 'short') => d.toLocaleDateString('fr-FR', { weekday: width });
 const dayMonth = (d) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+
+const closureText = ({ from, to, label }) => {
+  const days = from === to ? dayMonth(fromISODate(from)) : `du ${dayMonth(fromISODate(from))} au ${dayMonth(fromISODate(to))}`;
+  return label ? `${label} (${days})` : days;
+};
 
 const blank = (iso, startMin) => ({
   title: '',
@@ -103,7 +111,9 @@ const PlanningView = () => {
   const [editing, setEditing] = useState(null);
 
   const monday = weekStart(day);
-  const week = weekDays([...events, ...deadlines], monday);
+  const timetable = useTimetable(useAuth().user?.id);
+  const closures = schoolClosures(timetable, monday);
+  const week = weekDays([...events, ...deadlines, ...schoolEvents(timetable, monday)], monday);
   const shown = view === 'week' ? week : week.filter((d) => d.iso === toISODate(day));
   const [nowMin, setNowMin] = useState(() => minuteOfDay(new Date()));
   useEffect(() => {
@@ -219,6 +229,13 @@ const PlanningView = () => {
 
       <ReminderNotice events={events} />
 
+      {timetable?.groups?.length ? (
+        <p className="mb-3 type-footnote text-ui-label-2">
+          {timetable.groups.map((g) => `${g.name}, ${g.school}`).join(' · ')} : horaire de l’école, modifiable par l’école seulement.
+          {closures.length ? <strong className="font-semibold text-ui-label"> Pas de cours : {closures.map(closureText).join(', ')}.</strong> : null}
+        </p>
+      ) : null}
+
       {view === 'day' ? (
         <div className="mb-3 grid grid-cols-7 gap-1">
           {week.map((d) => (
@@ -282,7 +299,11 @@ const PlanningView = () => {
                   <button
                     key={e.id}
                     type="button"
-                    onClick={() => (e.devoirId ? navigate(`/?view=devoirs&devoir=${e.devoirId}`) : setEditing(events.find((x) => x.id === e.id)))}
+                    onClick={() => {
+                      if (e.school) toast(e.title, { description: [`${e.start} – ${e.end}`, e.place, 'Horaire de l’école'].filter(Boolean).join(' · ') });
+                      else if (e.devoirId) navigate(`/?view=devoirs&devoir=${e.devoirId}`);
+                      else setEditing(events.find((x) => x.id === e.id));
+                    }}
                     aria-label={`${e.title}, ${e.start} à ${e.end}`}
                     className="absolute overflow-hidden rounded-lg border-l-[3px] px-1.5 py-0.5 text-left outline-none transition-transform duration-100 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-brand-500 motion-reduce:transition-none"
                     style={{

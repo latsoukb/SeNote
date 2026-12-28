@@ -5,12 +5,15 @@
 #   ./scripts/setup-tablet.sh                          # APK release GitHub (télécharge)
 #   ./scripts/setup-tablet.sh SeNote-tablet.apk        # APK local
 #   ./scripts/setup-tablet.sh emulator-5554 file.apk   # appareil + APK
+#   … suivi du code du lot (64 caractères) pour le Premium à vie
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="com.senote.tablet"
 SERIAL=""
 APK=""
+LOT=""
+for a in "$@"; do if [[ "$a" =~ ^[0-9a-f]{64}$ ]]; then LOT="$a"; fi; done
 
 if [ "${1:-}" = "emulator-5554" ] || [[ "${1:-}" =~ ^emulator-[0-9]+$ ]]; then
   SERIAL="$1"
@@ -65,13 +68,11 @@ echo "→ Installation $APK…"
 "${ADB[@]}" install -r "$APK"
 
 echo "→ Verrou définitif…"
-"$ROOT/scripts/provision-tablet.sh" ${SERIAL:+"$SERIAL"}
+"$ROOT/scripts/provision-tablet.sh" "$SERIAL" "$LOT"
 
 echo "→ Lancement SeNote…"
 "${ADB[@]}" shell am start -n "${PKG}/.MainActivity" >/dev/null 2>&1 || true
 
 echo ""
-echo "  ✅ Tablette prête — verrou actif par défaut"
-echo "  IT : 7× logo SeNote → mot de passe 482916 → activer/désactiver"
-echo "  Élèves : Paramètres → Wi‑Fi, verrouillage écran, mises à jour"
+echo "  ✅ Tablette prête : libre maintenant, sur SeNote seulement pendant les heures de cours de la classe."
 echo ""

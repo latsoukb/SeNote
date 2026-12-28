@@ -103,10 +103,17 @@ public class WifiConnectPlugin extends Plugin {
             return;
         }
 
-        boolean started = wifi.startScan();
-        if (!started) {
-            // startScan peut echouer (throttle) — on retourne quand meme les derniers resultats
+        // Jusqu'à Android 12, la recherche exige la localisation : la tablette d'école l'active elle-même.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                && KioskManager.isDeviceOwner(getContext())) {
+            try {
+                getContext().getSystemService(DevicePolicyManager.class)
+                        .setLocationEnabled(KioskManager.adminComponent(getContext()), true);
+            } catch (Exception ignored) {
+                // La liste restera vide pendant les cours ; après, les réglages Android sont ouverts
+            }
         }
+        wifi.startScan(); // refusée si trop fréquente : les derniers résultats sont rendus quand même
 
         List<ScanResult> results = wifi.getScanResults();
         Map<String, ScanResult> bestBySsid = new HashMap<>();
@@ -158,7 +165,8 @@ public class WifiConnectPlugin extends Plugin {
             return;
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Tablette d'école : réseau enregistré pour toute la tablette, sans fenêtre Android.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !KioskManager.isDeviceOwner(getContext())) {
             connectModern(call, ssid, password, secure);
         } else {
             connectLegacy(call, ssid, password, secure);
@@ -170,8 +178,8 @@ public class WifiConnectPlugin extends Plugin {
         getActivity()
                 .runOnUiThread(
                         () -> {
-                            if (!KioskManager.openStudentPanel(getActivity(), "wifi")) {
-                                call.reject("NOT_DEVICE_OWNER");
+                            if (!KioskManager.openSettings(getActivity(), "wifi")) {
+                                call.reject("LOCKED");
                                 return;
                             }
                             call.resolve();
@@ -187,25 +195,8 @@ public class WifiConnectPlugin extends Plugin {
             return;
         }
 
-        Context ctx = getContext();
-        if (KioskManager.isDeviceOwner(ctx)) {
-            DevicePolicyManager dpm = ctx.getSystemService(DevicePolicyManager.class);
-            if (dpm != null) {
-                try {
-                    dpm.setGlobalSetting(
-                            KioskManager.adminComponent(ctx),
-                            android.provider.Settings.Global.WIFI_ON,
-                            enabled ? "1" : "0");
-                    call.resolve();
-                    return;
-                } catch (Exception e) {
-                    call.reject(e.getMessage());
-                    return;
-                }
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Permis au Device Owner sur toutes les versions, aux autres applis jusqu'à Android 9.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !KioskManager.isDeviceOwner(getContext())) {
             call.reject("WIFI_TOGGLE_BLOCKED");
             return;
         }

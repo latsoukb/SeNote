@@ -4,9 +4,9 @@ import { isPublicEdition } from '../edition';
 /**
  * Accès à SeNia réservé aux adultes (décision de mise en ligne du 2026-12-14) :
  * tant que le numéro d'aide à l'enfance n'est pas confirmé, SeNia est caché aux
- * élèves. Seul un adulte peut l'activer, dans le panneau d'accès IT (7 taps sur
- * le logo + mot de passe IT), qui n'existe que sur la tablette.
- * Édition publique : SeNia est toujours accessible (public d'adultes), sans panneau IT.
+ * élèves de l'édition école. Le panneau IT qui permettait de l'activer n'existe plus (2.28) : une tablette où
+ * un adulte l'avait activée la garde, les autres attendent une nouvelle décision.
+ * Édition publique : SeNia est toujours accessible (public d'adultes).
  * En développement, `?senia` dans l'adresse l'active pour la session (tests, captures).
  */
 const KEY = 'senote-senia-enabled';
@@ -24,15 +24,6 @@ export const isSeniaEnabled = () => {
   } catch {
     return false;
   }
-};
-
-export const setSeniaEnabled = (enabled) => {
-  try {
-    localStorage.setItem(KEY, enabled ? 'true' : 'false');
-  } catch {
-    /* réglage non mémorisé */
-  }
-  window.dispatchEvent(new Event(EVENT));
 };
 
 /** Vrai si SeNia est activé sur cet appareil ; suit les changements en direct. */

@@ -5,7 +5,7 @@ import { getDeadlineDisplayUrgency } from '../lib/deadline';
 const URGENCY_ORDER = { red: 0, yellow: 1, green: 2, done: 3 };
 
 export const useDeadlineItems = () => {
-  const { communications, enrolled, isCommunicationDone } = useStudentClass();
+  const { communications, isCommunicationDone } = useStudentClass();
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -36,5 +36,5 @@ export const useDeadlineItems = () => {
 
   const pendingCount = items.length;
 
-  return { items, pendingCount, enrolled };
+  return { items, pendingCount };
 };

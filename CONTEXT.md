@@ -1,6 +1,6 @@
 # SeNote
 
-Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablette Android en mode kiosque. Le professeur envoie des documents depuis l'application JokooNote.
+Cahier numérique manuscrit pour les élèves, utilisé au stylet sur une tablette Android gérée par SeNote, ou sur un autre appareil. Le professeur et l'administration de l'école utilisent JokooNote.
 
 ## Langage
 
@@ -18,11 +18,33 @@ Un compte Google qui a demandé l'accès dans JokooNote et que l'administrateur 
 _À éviter_ : professeur vérifié, admin
 
 **Code de classe** :
-Le code unique, donné par le serveur à la création d'une classe (matière, classe, six caractères : `MATH-3EA-K7PMXQ`), qu'un compte saisit pour la rejoindre ; le niveau de la classe s'impose alors. Les classes créées avant gardent leur ancien code. Différent du code de la tablette, qui sert aux messages de JokooNote.
+Le code unique, donné par le serveur à la création d'une classe (matière, classe, six caractères : `MATH-3EA-K7PMXQ`), qu'un compte saisit pour la rejoindre ; le niveau de la classe s'impose alors. Les classes créées avant gardent leur ancien code. C'est le seul code de SeNote : l'élève se connecte avec Google.
 
 **Nom affiché** :
 Le nom que l'utilisateur choisit, indépendant de son adresse e-mail. Amis, groupes, classe et devoirs voient celui-là ; l'administrateur voit toujours le nom Google.
 _À éviter_ : pseudo, nom d'utilisateur
+
+### École
+
+**École** :
+Un établissement inscrit par son administration dans JokooNote, après validation de l'administrateur de SeNote.
+
+**Administration de l'école** :
+Le compte Google validé qui met l'emploi du temps et les jours sans cours de son école. Il ne voit ni les cahiers, ni les copies, ni les notes. Le même compte peut aussi être enseignant.
+_À éviter_ : admin (c'est l'administrateur de SeNote)
+
+**Classe de l'école** :
+La vraie classe (3e B), avec un seul emploi du temps. Chaque enseignant y relie la classe qu'il a créée pour sa matière ; l'élève suit l'horaire dès qu'un de ces enseignants l'a accepté.
+
+**Heures de cours** :
+Du début du premier cours à la fin du dernier cours de la journée, pauses comprises. Pendant ce temps, la tablette de l'école n'ouvre que SeNote ; après, elle est libre.
+_À éviter_ : mode kiosque, mode examen
+
+**Jour sans cours** :
+Vacances, fête, grève ou journée libérée : aucune tablette de l'école n'est bloquée.
+
+**Lot de tablettes** :
+Un groupe de tablettes neuves mises en service avec le même QR. Chaque tablette donne un seul Premium à vie, lié au premier compte Google connecté.
 
 ### Messagerie
 
@@ -97,7 +119,7 @@ _À éviter_ : sauvegarde, historique
 ### Ma classe
 
 **JokooNote** :
-Le bureau du professeur, distinct de SeNote : classes, devoirs, correction, notes et communications. SeNote n'a aucune fonction de professeur et ne le mentionne pas. L'élève n'en a pas l'usage.
+Le bureau du professeur (classes, devoirs, correction, notes et communications) et de l'administration de l'école (emploi du temps), distinct de SeNote. SeNote n'a aucune fonction de professeur et ne le mentionne pas. L'élève n'en a pas l'usage.
 
 **Communication** :
 Un document ou un message envoyé par le professeur via JokooNote à l'élève.

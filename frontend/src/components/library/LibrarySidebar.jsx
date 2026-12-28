@@ -5,25 +5,18 @@ import {
   CalendarDays,
   ClipboardList,
   ShieldCheck,
-  Copy,
   Folder,
   Inbox,
   NotebookTabs,
-  LogIn,
-  LogOut,
-  RefreshCw,
   Star,
   Users,
   Trash2,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import Logo from '../Logo';
 import Icon from '../ui/icon';
 import { ExamIcon, LibraryIcon, SeniaIcon } from '../ui/app-icons';
-import { Menu, MenuContent, MenuHeader, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
-import { formatRelativeDate } from './LibraryCards';
 import SeniaName from '../SeniaName';
 import SyncStatus from '../SyncStatus';
 import DriveStorageBar from '../drive/DriveStorageBar';
@@ -80,7 +73,7 @@ const initials = (name = '') =>
     .map((w) => w[0]?.toUpperCase())
     .join('') || '?';
 
-/** Bloc du compte (édition publique) : photo, nom du compte Google et mention Premium. */
+/** Bloc du compte : photo, nom du compte Google et mention Premium. */
 const AccountBlock = ({ name, email, avatarUrl }) => {
   const [broken, setBroken] = React.useState(false);
   const { premium, tier } = useEntitlement();
@@ -121,67 +114,8 @@ const AccountBlock = ({ name, email, avatarUrl }) => {
 };
 
 /**
- * Bloc de l'élève (bas de la barre latérale) : le seul endroit où le code
- * appareil apparaît dans la bibliothèque (spec section 2).
- */
-const StudentBlock = ({ student, deviceCode, syncing, lastSyncAt, onSync, onLogout, onLogin }) => {
-  if (!student) {
-    return <SidebarRow icon={LogIn} label="Messages de ma classe" onClick={onLogin} />;
-  }
-
-  const copyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(deviceCode);
-      toast.success('Code copié', { description: deviceCode });
-    } catch {
-      toast.error('Copie impossible', { description: `Code : ${deviceCode}` });
-    }
-  };
-
-  return (
-    <Menu>
-      <MenuTrigger asChild>
-        <SidebarRow aria-label={`Compte de ${student.displayName}`}>
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ui-fill/20 type-caption font-semibold text-ui-label">
-            {initials(student.displayName)}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate type-callout font-medium text-ui-label">
-              {student.displayName}
-            </span>
-            <span className="block truncate type-caption text-ui-label-2">
-              {syncing ? 'Synchronisation…' : `Code ${deviceCode}`}
-            </span>
-          </span>
-        </SidebarRow>
-      </MenuTrigger>
-      <MenuContent side="top" align="start" className="w-[16rem]">
-        <MenuHeader className="pb-0">Code de cette tablette</MenuHeader>
-        <p className="px-3 pb-1 font-mono text-2xl font-semibold tracking-[0.18em] text-ui-label">
-          {deviceCode}
-        </p>
-        <MenuItem icon={Copy} onSelect={copyCode}>
-          Copier le code
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem icon={RefreshCw} disabled={syncing} onSelect={onSync}>
-          <span className="block">Synchroniser</span>
-          <span className="block type-caption text-ui-label-2">
-            {lastSyncAt ? `Dernière synchro ${formatRelativeDate(lastSyncAt)}` : 'Jamais synchronisé'}
-          </span>
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem icon={LogOut} onSelect={onLogout}>
-          Se déconnecter
-        </MenuItem>
-      </MenuContent>
-    </Menu>
-  );
-};
-
-/**
  * Barre latérale de la bibliothèque (spec section 2) :
- * Ma classe · Mes cahiers (dont les dossiers) · élève · Corbeille.
+ * Ma classe · Mes cahiers (dont les dossiers) · compte · Corbeille.
  */
 const LibrarySidebar = ({
   view,
@@ -192,7 +126,6 @@ const LibrarySidebar = ({
   showClass,
   showDeadlines,
   showSenia,
-  showStudy,
   showDevoirs,
   devoirsBadge,
   showAdmin,
@@ -201,13 +134,11 @@ const LibrarySidebar = ({
   friendsBadge,
   planningBadge,
   trashCount,
-  student,
   account,
-  onItAdminTap,
 }) => (
   <nav className="flex h-full min-h-0 flex-col" aria-label="Navigation principale">
     <div className="flex h-14 shrink-0 items-center px-5">
-      <Logo size="sm" onItAdminTap={onItAdminTap} />
+      <Logo size="sm" />
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
       {showClass ? <GroupTitle>Ma classe</GroupTitle> : null}
@@ -272,9 +203,7 @@ const LibrarySidebar = ({
           active={view === 'bibliotheque'}
           onClick={() => onNavigate('bibliotheque')}
         />
-        {showStudy ? (
-          <SidebarRow icon={CalendarDays} label="Emploi du temps" badge={planningBadge > 0 ? planningBadge : null} active={view === 'planning'} onClick={() => onNavigate('planning')} />
-        ) : null}
+        <SidebarRow icon={CalendarDays} label="Emploi du temps" badge={planningBadge > 0 ? planningBadge : null} active={view === 'planning'} onClick={() => onNavigate('planning')} />
         {showExams ? (
           <SidebarRow icon={ExamIcon} label="Examens" active={view === 'examens'} onClick={() => onNavigate('examens')} />
         ) : null}
@@ -306,7 +235,7 @@ const LibrarySidebar = ({
       ))}
     </div>
     <div className="shrink-0 space-y-0.5 border-t border-ui-separator/70 px-3 py-2">
-      {student ? <StudentBlock {...student} /> : account ? (
+      {account ? (
         <>
           <AccountBlock {...account} />
           <DriveStorageBar />

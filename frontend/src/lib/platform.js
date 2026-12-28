@@ -19,7 +19,7 @@ export const isAndroid = () => {
   }
 };
 
-/** Mode tablette dédiée : pas de PIN, stockage natif, ou kiosk web. Jamais en édition publique. */
+/** Tablette d'école (APK, ou `REACT_APP_KIOSK_MODE` pour l'essayer dans un navigateur). Jamais en édition publique. */
 export const isKioskApp = () =>
   !isPublicEdition() && (isNativeApp() || process.env.REACT_APP_KIOSK_MODE === 'true');
 

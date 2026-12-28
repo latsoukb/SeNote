@@ -28,7 +28,7 @@ Ouvre l'adresse affichée (ex. `http://192.168.1.x:3000`) sur la tablette dans C
 
 1. Ouvre ce lien dans **Chrome** ou **Safari** sur la tablette
 2. Mode stylet activé par défaut (stylet écrit, doigt défile)
-3. Pas de code PIN si `REACT_APP_BETA_PIN` n'est pas configuré sur GitHub
+3. Se connecter avec Google
 4. Après chaque `git push` sur `main`, le site se met à jour en ~2 min
 
 ---
@@ -51,9 +51,9 @@ SeNote sur tablette combine **trois niveaux** :
 
 | Niveau | Rôle |
 |--------|------|
-| **App kiosk** (`isKioskApp()`) | Pas de PIN bêta, bibliothèque vide, sidebar fermée |
+| **App kiosk** (`isKioskApp()`) | Connexion Google, bibliothèque vide, sidebar fermée |
 | **Lock Task** | SeNote épinglée (contournable sans Device Owner) |
-| **Device Owner** | Verrouillage **définitif** — voir [docs/KIOSK-TABLETTE.md](./docs/KIOSK-TABLETTE.md) |
+| **Device Owner** | Blocage **pendant les heures de cours** — voir [docs/KIOSK-TABLETTE.md](./docs/KIOSK-TABLETTE.md) |
 
 ### Verrouillage définitif (tablettes élèves)
 
@@ -97,7 +97,7 @@ Copier `frontend/.env.example` → `frontend/.env` avec vos IDs Google (voir [GO
 - [ ] Pas d’écran « Accès bêta privé » au démarrage
 - [ ] Accueil vide (pas de cahiers démo)
 - [ ] Créer un cahier → sidebar pages reste fermée
-- [ ] **Verrou kiosk** : impossible de quitter via Accueil / multitâche
+- [ ] **Pendant les cours** : impossible de quitter via Accueil / multitâche
 - [ ] **Mode clair** : barres haut et bas blanches (pas noires)
 - [ ] Interrupteurs (sync auto, etc.) **verts** quand activés (style iOS)
 - [ ] Paramètres → Google Drive → connexion OAuth

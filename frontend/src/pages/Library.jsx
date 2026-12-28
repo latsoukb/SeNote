@@ -12,6 +12,7 @@ import {
   Search,
   Star,
   Trash2,
+  Inbox,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,7 +25,6 @@ import { useEntitlement } from '../context/EntitlementContext';
 import SeniaName from '../components/SeniaName';
 import { useDeadlineItems } from '../hooks/useDeadlineItems';
 import { FOLDER_COLORS } from '../mock/mock';
-import { isNativeApp } from '../lib/platform';
 import { isPublicEdition, isSchoolEdition } from '../lib/edition';
 import { useFriends } from '../context/FriendsContext';
 import { useCollab } from '../context/CollabContext';
@@ -39,13 +39,10 @@ import EmptyState from '../components/ui/empty-state';
 import TextPromptDialog from '../components/ui/text-prompt-dialog';
 import ConfirmDialog from '../components/ui/confirm-dialog';
 import { Menu, MenuContent, MenuHeader, MenuItem, MenuTrigger } from '../components/ui/menu';
-import { SettingsTrigger } from '../components/TabletShell';
-import TabletItAdminDialog from '../components/TabletItAdminDialog';
+import { SettingsTrigger, useSettingsLauncher } from '../components/TabletShell';
 import PomodoroButton from '../components/pomodoro/PomodoroButton';
 import OpenNotebookTabBar from '../components/OpenNotebookTabBar';
 import StudentInbox from '../components/StudentInbox';
-import StudentLogin from '../components/StudentLogin';
-import StudentWaiting from '../components/StudentWaiting';
 import DeadlineView from '../components/DeadlineView';
 import DevoirsView from '../components/devoirs/DevoirsView';
 import AdminView from '../components/admin/AdminView';
@@ -158,16 +155,10 @@ const Library = () => {
   const largeTitleRef = useRef(null);
 
   const {
-    session: currentStudent,
-    enrolled,
     communications,
     newCount,
-    syncing,
-    syncNow,
-    logoutStudent,
-    deviceCode,
-    lastSyncAt,
   } = useStudentClass();
+  const { openSettings, settingsDialog } = useSettingsLauncher();
   const {
     folders: storedFolders,
     notebooks: storedNotebooks,
@@ -216,7 +207,7 @@ const Library = () => {
   const { account: role } = useAccountRole();
   // L'écran n'est qu'un affichage : chaque action est refusée par la base aux autres comptes.
   const isAdmin = Boolean(authUser && role?.admin);
-  // Réception : la tablette inscrite (école), ou l'élève connecté qui est dans une classe.
+  // Réception : l'élève connecté, accepté dans une classe.
   const inClass = Boolean(authUser) && (role?.classes?.length > 0 || communications.some((c) => c.account));
   const mainView =
     viewParam === 'admin' && isAdmin
@@ -233,7 +224,7 @@ const Library = () => {
               ? 'devoirs'
             : viewParam === 'bibliotheque'
               ? 'bibliotheque'
-              : viewParam === 'examens' || (isPublicEdition() && viewParam === 'planning')
+              : viewParam === 'examens' || viewParam === 'planning'
                 ? viewParam
                 : 'library';
   const [selectedFolder, setSelectedFolder] = useState('all');
@@ -241,7 +232,6 @@ const Library = () => {
   const toSubmit = pendingDevoirs(devoirs?.learning).length;
   const devoirsBadge = toSubmit;
 
-  const [itAdminOpen, setItAdminOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -409,7 +399,7 @@ const Library = () => {
         : view === 'inbox'
           ? newCount > 0
             ? `${plural(newCount, 'envoi non lu', 'envois non lus')}`
-            : inClass || (currentStudent && enrolled)
+            : inClass
               ? 'Tout est lu'
               : null
           : view === 'senia'
@@ -617,12 +607,6 @@ const Library = () => {
     else updateNotebook(renameTarget.id, { title: name });
   };
 
-  const handleSync = async () => {
-    const { ok, newItems } = await syncNow();
-    if (ok && newItems?.length) navigateTo('inbox');
-    else if (ok) toast.success('Réception à jour');
-  };
-
   const handleSort = (next) => {
     setSort(next);
     try {
@@ -688,7 +672,7 @@ const Library = () => {
     onToggleFavorite: (id) => togglePinNotebook(id),
     onMove: handleMoveNotebooks,
     onExport: handleExport,
-    onExportSenote: isPublicEdition() ? handleExportSenote : undefined,
+    onExportSenote: handleExportSenote,
     onShare: friendsEnabled ? (nb) => openShare({ type: 'notebook', notebook: nb }) : undefined,
     onInvite: collabEnabled ? (nb) => openInvite(nb) : undefined,
     onStopSharing: collabEnabled ? setEndTarget : undefined,
@@ -705,25 +689,14 @@ const Library = () => {
     devoirsBadge,
     showAdmin: isAdmin,
     showClass: school || inClass,
-    showDeadlines: school && (Boolean(enrolled && deadlinePendingCount > 0) || toSubmit > 0 || view === 'deadlines'),
+    showDeadlines: school && (deadlinePendingCount > 0 || toSubmit > 0 || view === 'deadlines'),
     showSenia: seniaEnabled,
-    showStudy: isPublicEdition(),
     showExams: true,
     showFriends: friendsEnabled,
     friendsBadge,
     planningBadge,
     trashCount,
-    onItAdminTap: school && isNativeApp() ? () => setItAdminOpen(true) : undefined,
-    student: school ? {
-      student: currentStudent,
-      deviceCode,
-      syncing,
-      lastSyncAt,
-      onSync: handleSync,
-      onLogout: logoutStudent,
-      onLogin: () => navigateTo('inbox'),
-    } : null,
-    account: !school && authUser ? { ...accountInfo(authUser), ...(displayName ? { name: displayName } : {}) } : null,
+    account: authUser ? { ...accountInfo(authUser), ...(displayName ? { name: displayName } : {}) } : null,
   };
 
   /* ── Rendu ────────────────────────────────────────────────────────────── */
@@ -746,7 +719,7 @@ const Library = () => {
                 setNewFolderOpen(true);
               }}
               onImportPdf={() => pdfInputRef.current?.click()}
-              onImportSenote={isPublicEdition() ? () => senoteInputRef.current?.click() : undefined}
+              onImportSenote={() => senoteInputRef.current?.click()}
             />
           ) : null}
           {folderItems.map((f) => (
@@ -820,13 +793,18 @@ const Library = () => {
       );
     }
     if (view === 'inbox') {
-      if (!inClass && !currentStudent) return <StudentLogin />;
-      if (!inClass && !enrolled) return <StudentWaiting />;
+      if (inClass) return <StudentInbox />;
       return (
-        <StudentInbox />
+        <EmptyState
+          icon={Inbox}
+          title="Rejoins ta classe"
+          action={<ActionButton variant="primary" onClick={() => openSettings('classe')}>Écrire le code de classe</ActionButton>}
+        >
+          Ton enseignant te donne le code de sa classe, puis accepte ta demande. Ses messages arrivent ensuite ici.
+        </EmptyState>
       );
     }
-    if (view === 'deadlines') return enrolled || toSubmit || !currentStudent ? <DeadlineView /> : <StudentWaiting />;
+    if (view === 'deadlines') return <DeadlineView />;
     if (view === 'devoirs') return <DevoirsView />;
     if (view === 'admin') return <AdminView />;
     if (view === 'senia') return <SeniaLibraryView />;
@@ -850,11 +828,9 @@ const Library = () => {
         className="hidden"
         onChange={handlePdfImport}
       />
-      {isPublicEdition() ? <DrivePrompt /> : null}
+      <DrivePrompt />
       {isPublicEdition() ? <ReplayConsent /> : null}
-      {isPublicEdition() ? (
-        <input ref={senoteInputRef} type="file" accept=".senote,application/zip" className="hidden" onChange={handleSenoteImport} />
-      ) : null}
+      <input ref={senoteInputRef} type="file" accept=".senote,application/zip" className="hidden" onChange={handleSenoteImport} />
 
       <div className="relative flex min-h-0 flex-1">
         {/* Paysage : barre latérale fixe */}
@@ -1080,7 +1056,7 @@ const Library = () => {
         }}
       />
 
-      {school ? <TabletItAdminDialog open={itAdminOpen} onOpenChange={setItAdminOpen} /> : null}
+      {settingsDialog}
     </div>
   );
 };
