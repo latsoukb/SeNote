@@ -65,7 +65,8 @@ import { FREE_NOTEBOOK_LIMIT } from '../lib/freemium';
 import { LevelPicker } from './senia/SeniaConversation';
 import { APP_BUILD, APP_VERSION, SLOGAN } from '../lib/appInfo';
 import { subscriptionSummary } from '../lib/subscription';
-import { FAQ, SUPPORT_EMAIL } from '../lib/support';
+import { FAQ, SUPPORT_EMAIL, TABLET_FAQ } from '../lib/support';
+import { TABLET_PREMIUM } from '../lib/school/tablet';
 import { writeReplayConsent } from '../lib/replay';
 import { PRIVACY_PAGE, useReplayConsent } from './ReplayConsent';
 
@@ -401,9 +402,10 @@ const LevelSection = () => {
 };
 
 /** « Tablette d'école » : quand elle est réservée à SeNote, dit en une phrase. */
-const lockText = ({ deviceOwner, hasSchedule, locked, clockDoubt, until }) => {
+const lockText = ({ deviceOwner, hasSchedule, locked, clockDoubt, until, freed, freeUntil }) => {
   if (!deviceOwner) return 'Cette tablette n’est pas gérée par une école : elle reste toujours libre.';
-  if (clockDoubt) return 'L’heure de la tablette a reculé. Connecte le Wi‑Fi : elle se remet à l’heure et le blocage se corrige.';
+  if (clockDoubt) return 'L’heure de la tablette a reculé. Connecte le Wi‑Fi : elle se remet à l’heure aussitôt. Sans Wi‑Fi, le blocage s’arrête au plus tard après 24 heures.';
+  if (freed) return `Libérée par SeNote jusqu’au ${new Date(freeUntil).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`;
   if (locked) return `En cours : SeNote seulement, jusqu’à ${lockEnd(until)}.`;
   if (!hasSchedule) return 'Libre. Elle suivra l’emploi du temps quand tu seras accepté dans une classe.';
   return until ? `Libre. Prochains cours : ${new Date(until).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Libre.';
@@ -414,8 +416,17 @@ const TabletSection = () => {
   useEffect(() => {
     getKioskStatus();
   }, []);
+  const left = Math.ceil((lock.premiumUntil - Date.now()) / 86_400_000);
   return (
   <>
+    {lock.deviceOwner ? (
+      <Group title="Premium" footer="Il suit la tablette, pas le compte : il reste après un changement de compte ou une revente, et ne se copie sur aucun autre appareil.">
+        <Row
+          label={lock.premium ? TABLET_PREMIUM : 'Premium de la tablette non activé'}
+          description={lock.premium ? (left <= 14 ? `Connecte le Wi‑Fi d’ici ${Math.max(1, left)} jour${left > 1 ? 's' : ''} pour le confirmer.` : undefined) : `Connecte le Wi‑Fi. Si rien ne change, écris à ${SUPPORT_EMAIL}.`}
+        />
+      </Group>
+    ) : null}
     <Group title="Heures de cours" footer="Du premier au dernier cours de la journée, pauses comprises, la tablette n’ouvre que SeNote. Après l’école, elle est libre.">
       <Row label={lockText(lock)} />
     </Group>
@@ -433,6 +444,11 @@ const TabletSection = () => {
       <Panel>
         <AppUpdateSettings />
       </Panel>
+    </Group>
+    <Group title="Casse, vol, revente, blocage" footer={`Toujours bloqué ? Écris à ${SUPPORT_EMAIL} : SeNote peut libérer cette tablette à distance.`}>
+      {TABLET_FAQ.map((item) => (
+        <FaqItem key={item.q} question={item.q} answer={item.a} />
+      ))}
     </Group>
   </>
   );

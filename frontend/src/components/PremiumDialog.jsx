@@ -13,6 +13,8 @@ import { isNativeApp } from '../lib/platform';
 import { isSchoolEdition } from '../lib/edition';
 import { PAYMENT_PAGE_URL, isPaymentEnabled, openPaymentPage, startCheckout } from '../lib/payments';
 import { userMessage } from '../lib/userMessage';
+import { TABLET_PREMIUM } from '../lib/school/tablet';
+import { SUPPORT_EMAIL } from '../lib/support';
 
 const MESSAGES = {
   limit: `La version gratuite de SeNote permet ${FREE_NOTEBOOK_LIMIT} cahiers. Passe à Premium pour en créer autant que tu veux.`,
@@ -73,8 +75,8 @@ const PremiumDialog = ({ reason, onClose, onConfirmed }) => {
         <PaymentStatus reference={reference} onConfirmed={onConfirmed} onClose={onClose} />
       ) : school ? (
         <p className="py-3 type-body">
-          Une tablette SeNote mise en service par ton école donne le Premium à vie au premier compte Google qui s’y connecte.
-          Si tu as déjà un abonnement, connecte-toi ici avec le même compte.
+          Chaque tablette SeNote neuve a son « {TABLET_PREMIUM} ». S’il manque ici, connecte le Wi‑Fi, puis écris à {SUPPORT_EMAIL} si
+          rien ne change. Un abonnement pris avec ton compte Google vaut sur tous tes appareils.
         </p>
       ) : (
         <PlanCards className="py-3" disabled={!available || busy} onChoose={choose} />

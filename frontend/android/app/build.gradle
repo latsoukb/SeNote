@@ -1,10 +1,8 @@
 apply plugin: 'com.android.application'
 
-def keystorePropertiesFile = rootProject.file('keystore.properties')
-def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
+// Clé de signature : jamais dans le dépôt. La CI la donne par ces deux variables (secrets GitHub) ; sans elles,
+// l'APK de production n'est pas signé. Empreinte publique attendue : ../signature-sha256.txt
+def keystorePath = System.getenv("SENOTE_KEYSTORE")
 
 android {
     namespace "com.senote.tablet"
@@ -13,8 +11,8 @@ android {
         applicationId "com.senote.tablet"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 129
-        versionName "2.28"
+        versionCode 130
+        versionName "2.29"
         // Identifiant d'APPLICATION AdMob : variable d'environnement ADMOB_APP_ID ; sans elle, l'identifiant de TEST de Google.
         resValue "string", "admob_app_id", System.getenv("ADMOB_APP_ID") ?: "ca-app-pub-3940256099942544~3347511713"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -26,11 +24,11 @@ android {
     }
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
-                storeFile rootProject.file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("SENOTE_KEYSTORE_PASSWORD")
+                keyAlias "senote"
+                keyPassword System.getenv("SENOTE_KEYSTORE_PASSWORD")
             }
         }
     }
@@ -38,13 +36,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (keystorePropertiesFile.exists()) {
-                signingConfig signingConfigs.release
-            }
-        }
-        debug {
-            // Meme signature que release → mises a jour in-app possibles (emulateur / tests)
-            if (keystorePropertiesFile.exists()) {
+            if (keystorePath) {
                 signingConfig signingConfigs.release
             }
         }

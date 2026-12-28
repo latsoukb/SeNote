@@ -28,6 +28,8 @@ import { captureAccountData, createDriveStore, createLegacyStore, localImages } 
 import { useAuth } from './AuthContext';
 import { useNotes } from './NotesContext';
 import { userMessage } from '../lib/userMessage';
+import { syncAlert } from '../lib/sync/alerts';
+import { quotaInfo } from '../lib/drive/quota';
 
 const INERT = {
   enabled: false,
@@ -270,6 +272,24 @@ const AccountSyncProvider = ({ children }) => {
     debounceRef.current = setTimeout(run, DEBOUNCE_MS);
     return () => clearTimeout(debounceRef.current);
   }, [session, syncReady, connected, notebooks, folders, trash, syncNow]);
+
+  // Drive plein ou envoi en retard : prévenu une fois par jour.
+  useEffect(() => {
+    if (!userId || !syncReady) return;
+    const key = scopedKey('senote-sync-alert');
+    try {
+      const memory = JSON.parse(localStorage.getItem(key) || '{}');
+      const next = { since: view.pending ? memory.since || Date.now() : 0, told: memory.told || {} };
+      const alert = syncAlert({ ...view, connected, quotaLevel: quota ? quotaInfo(quota).level : 'ok' }, next);
+      if (alert) {
+        next.told = { ...next.told, [alert.id]: Date.now() };
+        toast(alert.title, { id: 'senote-sync-alert', description: alert.description, duration: 15000 });
+      }
+      if (JSON.stringify(next) !== JSON.stringify(memory)) localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* mémoire pleine : la barre latérale montre quand même l'état */
+    }
+  }, [userId, syncReady, connected, view, quota]);
 
   // Coupure passagère ou Google indisponible : un nouvel essai sans attendre le filet de 5 minutes.
   useEffect(() => {

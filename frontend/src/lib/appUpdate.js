@@ -20,9 +20,10 @@ const bundledConfigUrl = () => {
 
 const parseUpdateInfo = (data) => {
   if (!data) return null;
-  const versionCode = Number(data.latestApkVersionCode);
-  const versionName = String(data.latestApkVersion || '').trim();
-  const downloadUrl = String(data.apkDownloadUrl || '').trim();
+  // Les champs `latestApk…` restent figés pour les installations d'avant 2.29 (autre signature).
+  const versionCode = Number(data.apk?.versionCode);
+  const versionName = String(data.apk?.version || '').trim();
+  const downloadUrl = String(data.apk?.url || '').trim();
   if (!Number.isFinite(versionCode) || versionCode <= 0 || !downloadUrl) return null;
   return {
     versionCode,
@@ -64,9 +65,9 @@ const httpGetJson = async (url) => {
 };
 
 export const SIGNATURE_CONFLICT_HELP =
-  'Conflit de signature : cette tablette a une ancienne version de test. ' +
-  'Désinstallez SeNote, réinstallez l’APK officiel depuis GitHub Releases, puis relancez provision-tablet.sh si besoin. ' +
-  'Vos cahiers reviennent si Google Drive était connecté.';
+  'La SeNote installée ici est signée autrement : Android refuse de la mettre à jour. ' +
+  'Attends « À jour » dans Compte, désinstalle SeNote, puis installe la nouvelle. ' +
+  'Tes cahiers reviennent de ton Google Drive.';
 
 export const isSignatureConflictMessage = (message) =>
   /conflict|incompatible|signature|UPDATE_INCOMPATIBLE|existing package/i.test(

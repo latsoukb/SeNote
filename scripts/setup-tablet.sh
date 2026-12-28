@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installe SeNote (APK release ou debug) et active le verrou définitif.
+# Installe SeNote (APK release) et active le verrou définitif.
 #
 # Usage :
 #   ./scripts/setup-tablet.sh                          # APK release GitHub (télécharge)
 #   ./scripts/setup-tablet.sh SeNote-tablet.apk        # APK local
 #   ./scripts/setup-tablet.sh emulator-5554 file.apk   # appareil + APK
-#   … suivi du code du lot (64 caractères) pour le Premium à vie
+#   … suivi du code de la tablette (64 caractères, dans son QR) pour son Premium à vie
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

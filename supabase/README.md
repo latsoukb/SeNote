@@ -212,9 +212,17 @@ avec la nouvelle base, et les nouvelles avec l'ancienne base (devoir ou message 
 À exécuter après `profiles.sql`, `roles.sql`, `classes.sql`, `admin.sql` et `direct.sql` ; rejouable, n'ajoute que des tables et une
 colonne (`school_classes.group_id`). Toutes les tables sont fermées : on passe par les fonctions. L'administration d'une école
 demande l'accès dans JokooNote, l'administrateur de SeNote valide. `my_timetable` donne à l'élève l'horaire des classes où un
-enseignant l'a accepté. `claim_tablet` lie le Premium à vie d'une tablette au premier compte Google connecté.
+enseignant l'a accepté. L'école accepte
+chaque enseignant (`school_teachers`) : sans accord, aucun horaire ne descend.
 Puis `supabase functions deploy google-drive-auth --no-verify-jwt` : le site de l'école est une adresse de retour de Drive.
 Sans ce fichier, les applications marchent comme avant, sans horaire ni blocage.
+
+## Premium des tablettes (`tablettes.sql`, `functions/tablet`)
+
+À exécuter après `ecole.sql`, puis `supabase functions deploy tablet --no-verify-jwt` : la tablette prouve son identité par sa puce,
+sans compte. `trust.ts` contient les racines de Google et l'empreinte de signature de l'APK (la même que
+`frontend/android/signature-sha256.txt`) : si la clé change, redéployer. Seule la fonction peut enregistrer une tablette ; seul
+l'administrateur peut créer, remplacer, arrêter, rétablir ou libérer.
 
 ## Administration (`admin.sql`)
 

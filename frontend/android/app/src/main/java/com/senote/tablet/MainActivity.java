@@ -49,7 +49,7 @@ public class MainActivity extends BridgeActivity {
         Uri link = intent == null ? null : intent.getData();
         if (link == null || !"senote".equals(link.getScheme()) || !"tablette".equals(link.getHost())) return;
         String lot = link.getQueryParameter("lot");
-        if (lot != null && lot.matches("[0-9a-f]{40,80}")) KioskManager.prefs(this).edit().putString("lot", lot).apply();
+        if (lot != null && lot.matches("[0-9a-f]{64}")) KioskManager.prefs(this).edit().putString("lot", lot).apply();
     }
 
     @Override

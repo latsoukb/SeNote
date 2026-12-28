@@ -52,7 +52,12 @@ captures/
 # Comment next line if keeping position of elements in Navigation Editor is relevant for you
 .idea/navEditor.xml
 
-# Keystore: senote-release.jks + keystore.properties committed for CI signature stable
+# Clé de signature : seulement dans les secrets GitHub
+*.jks
+*.keystore
+*.p12
+keystore.properties
+keystore/
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild

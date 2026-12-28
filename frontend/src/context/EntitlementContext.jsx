@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { tierOf } from '../lib/freemium';
+import { useSchoolLock } from '../lib/kioskLock';
+import { isNativeApp } from '../lib/platform';
 import { useAuth } from './AuthContext';
 import PremiumDialog from '../components/PremiumDialog';
 import { forgetPayment, isPaymentEnabled, pendingPayment, verifyPayment } from '../lib/payments';
@@ -12,6 +14,7 @@ const UNLIMITED = {
   limited: false,
   premium: false,
   tier: null,
+  tabletPremium: false,
   profileKnown: false,
   plan: 'free',
   premiumUntil: null,
@@ -108,22 +111,26 @@ const AccountEntitlementProvider = ({ children }) => {
   }, [userId, refresh]);
 
   const tier = tierOf(profile, now);
-  const premium = Boolean(tier);
+  // Deux droits distincts : l'abonnement du compte vaut partout ; le Premium de la tablette ne quitte pas la tablette.
+  const { premium: tabletPremium, known } = useSchoolLock();
+  const premium = Boolean(tier) || tabletPremium;
+  const told = !isNativeApp() || Boolean(known);
   const value = useMemo(
     () => ({
       // Sans compte : seulement les cahiers d'une tablette d'avant 2.28 (voir AuthGate), laissés modifiables.
-      limited: Boolean(userId) && resolved && !premium,
+      limited: Boolean(userId) && resolved && told && !premium,
       premium,
       tier,
+      tabletPremium,
       // Le statut vient du cache ou du serveur, jamais d'un défaut : les pubs en dépendent.
-      profileKnown: profile !== null,
+      profileKnown: profile !== null && told,
       plan: profile?.plan || 'free',
       premiumUntil: profile?.premium_until || null,
       openPremium: (reason = 'limit') => setDialog(reason),
       // Relit le statut sur le serveur (après un paiement confirmé).
       refresh,
     }),
-    [userId, resolved, premium, tier, profile, refresh]
+    [userId, resolved, premium, tier, tabletPremium, told, profile, refresh]
   );
 
   return (

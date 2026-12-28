@@ -41,10 +41,16 @@ Du début du premier cours à la fin du dernier cours de la journée, pauses com
 _À éviter_ : mode kiosque, mode examen
 
 **Jour sans cours** :
-Vacances, fête, grève ou journée libérée : aucune tablette de l'école n'est bloquée.
+Vacances, fête, examen ou journée libérée, pour toute l'école ou une seule classe : ses tablettes ne sont pas bloquées.
 
 **Lot de tablettes** :
-Un groupe de tablettes neuves mises en service avec le même QR. Chaque tablette donne un seul Premium à vie, lié au premier compte Google connecté.
+Un groupe de tablettes neuves préparées ensemble, avec un QR différent pour chacune.
+
+**Premium de tablette** :
+« Premium à vie sur cette tablette SeNote seulement ». Il appartient à la tablette, jamais au compte. À distinguer de l'abonnement, qui suit le compte partout.
+
+**Enseignant accepté** :
+Un enseignant validé par SeNote que l'école a accepté. Lui seul peut relier ses classes à l'emploi du temps de l'école.
 
 ### Messagerie
 

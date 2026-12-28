@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { isSchoolEdition } from '../lib/edition';
 import { hasNotebooksWithoutAccount } from '../lib/dataStore';
 import { useAuth } from '../context/AuthContext';
+import { SUPPORT_EMAIL } from '../lib/support';
 
 const GoogleMark = () => (
   <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
@@ -42,6 +43,13 @@ const LoginScreen = ({ onLater }) => {
           ? 'Les cahiers de cet appareil rejoindront le premier compte Google connecté. Rien n’est effacé.'
           : 'Une fois connecté, tes cahiers s’ouvrent aussi sans Internet.'}
       </p>
+      <details className="type-footnote text-ui-label-2">
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium">Compte Google perdu ?</summary>
+        <p>
+          Récupère-le sur <span className="font-medium">accounts.google.com/signin/recovery</span> : tes cahiers sont dans son Drive.
+          Bloqué ? Écris à <span className="break-all font-medium">{SUPPORT_EMAIL}</span>.
+        </p>
+      </details>
     </EntryScreen>
   );
 };

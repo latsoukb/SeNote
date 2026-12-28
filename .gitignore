@@ -52,6 +52,7 @@ __pycache__/
 venv/
 .venv/
 frontend/.env
+**/supabase/.temp/
 
 # Development tools
 chainlit.md

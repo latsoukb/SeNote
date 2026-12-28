@@ -6,6 +6,7 @@ import android.app.ActivityOptions;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
+import android.app.admin.FactoryResetProtectionPolicy;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -22,7 +23,9 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * Tablette d'école (SeNote « Device Owner ») : bloquée sur SeNote pendant les heures de cours, libre le reste du temps.
@@ -46,6 +49,10 @@ public final class KioskManager {
         boolean locked;
         boolean hasSchedule;
         boolean clockDoubt;
+        boolean freed;       // libérée en urgence par SeNote
+        long freeUntil;
+        boolean premium;     // Premium de CETTE tablette, prouvé au serveur par sa puce
+        long premiumUntil;
         long until;
         long now;
     }
@@ -85,11 +92,15 @@ public final class KioskManager {
         t.elapsedAt = p.getLong("elapsed_at", 0);
         t.boot = p.getInt("boot", -1);
         t.latest = p.getLong("latest", 0);
+        t.doubted = p.getLong("doubted", 0);
+        t.doubtAt = p.getLong("doubt_at", -1);
+        t.doubtBoot = p.getInt("doubt_boot", -1);
         return t;
     }
 
     private static void saveTime(SharedPreferences.Editor e, TrustedTime t) {
-        e.putLong("server_at", t.serverAt).putLong("elapsed_at", t.elapsedAt).putInt("boot", t.boot).putLong("latest", t.latest);
+        e.putLong("server_at", t.serverAt).putLong("elapsed_at", t.elapsedAt).putInt("boot", t.boot).putLong("latest", t.latest)
+                .putLong("doubted", t.doubted).putLong("doubt_at", t.doubtAt).putInt("doubt_boot", t.doubtBoot);
     }
 
     static synchronized Status status(Context ctx) {
@@ -104,6 +115,10 @@ public final class KioskManager {
         Status s = new Status();
         s.deviceOwner = isDeviceOwner(ctx);
         s.now = r.now;
+        s.premiumUntil = p.getLong("premium_until", 0);
+        s.premium = s.deviceOwner && s.premiumUntil > r.now;
+        s.freeUntil = p.getLong("free_until", 0);
+        s.freed = r.sure && s.freeUntil > r.now;
         s.hasSchedule = !LockSchedule.isEmpty(schedule) && !LockSchedule.stale(p.getLong("confirmed_at", 0), r.now);
         if (!s.hasSchedule) return s;
         LockSchedule.State state = LockSchedule.at(schedule, r.now);
@@ -114,6 +129,9 @@ public final class KioskManager {
             s.clockDoubt = true;
             s.locked = s.deviceOwner;
             s.until = 0;
+        } else if (s.freed) {
+            s.locked = false;
+            s.until = s.freeUntil;
         }
         return s;
     }
@@ -136,6 +154,55 @@ public final class KioskManager {
         if (kept != null) e.putString("schedule", kept.toString());
         e.commit();
         if (kept != null && isDeviceOwner(ctx)) setSchoolZone(ctx, kept);
+    }
+
+    /** Réponse du serveur à la preuve de la puce. `state` : active, revoked, ou un refus. */
+    static synchronized void saveTablet(Context ctx, JSONObject answer) {
+        SharedPreferences p = prefs(ctx);
+        SharedPreferences.Editor e = p.edit();
+        String state = answer.optString("state");
+        long serverNow = answer.optLong("now", 0);
+        if (serverNow > 1_700_000_000_000L) {
+            // Même sans compte connecté, le Wi-Fi suffit à remettre la tablette à l'heure.
+            TrustedTime time = loadTime(p);
+            time.anchor(serverNow + Math.max(0, Math.min(60_000, answer.optLong("age", 0))), SystemClock.elapsedRealtime(), bootCount(ctx));
+            saveTime(e, time);
+        }
+        if ("active".equals(state)) {
+            e.putLong("premium_until", answer.optLong("until", 0)).putLong("free_until", answer.optLong("freeUntil", 0));
+            JSONArray rescue = answer.optJSONArray("rescue");
+            if (rescue != null && rescue.length() > 0) e.putString("rescue", rescue.toString());
+        } else {
+            e.putLong("premium_until", 0).putLong("free_until", 0);
+        }
+        e.commit();
+        if (isDeviceOwner(ctx)) protectReset(ctx);
+    }
+
+    /**
+     * Après une remise à zéro par les boutons, Android demande un compte Google de SeNote avant toute utilisation.
+     * Marche sur les tablettes certifiées par Google, Android 11 et plus.
+     */
+    private static void protectReset(Context ctx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        String saved = prefs(ctx).getString("rescue", null);
+        if (saved == null) return;
+        attempt("remise à zéro", () -> {
+            List<String> accounts = new ArrayList<>();
+            try {
+                JSONArray list = new JSONArray(saved);
+                for (int i = 0; i < list.length(); i++) if (list.optString(i).matches("[0-9]{15,25}")) accounts.add(list.optString(i));
+            } catch (org.json.JSONException ignored) {
+                return;
+            }
+            if (accounts.isEmpty()) return; // jamais une protection que personne ne peut ouvrir
+            FactoryResetProtectionPolicy now = dpm(ctx).getFactoryResetProtectionPolicy(adminComponent(ctx));
+            if (now != null && now.isFactoryResetProtectionEnabled() && now.getFactoryResetProtectionAccounts().equals(accounts)) return;
+            dpm(ctx).setFactoryResetProtectionPolicy(adminComponent(ctx), new FactoryResetProtectionPolicy.Builder()
+                    .setFactoryResetProtectionAccounts(accounts)
+                    .setFactoryResetProtectionEnabled(true)
+                    .build());
+        });
     }
 
     private static void setSchoolZone(Context ctx, JSONObject schedule) {
@@ -234,6 +301,7 @@ public final class KioskManager {
         ComponentName admin = adminComponent(ctx);
         String pkg = ctx.getPackageName();
         restrict(dpm, admin, UserManager.DISALLOW_FACTORY_RESET, true);
+        protectReset(ctx);
         restrict(dpm, admin, UserManager.DISALLOW_SAFE_BOOT, true);
         restrict(dpm, admin, UserManager.DISALLOW_ADD_USER, true);
         restrict(dpm, admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, true); // Play Store permis après l'école

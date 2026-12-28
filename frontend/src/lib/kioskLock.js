@@ -4,21 +4,26 @@ import { toast } from 'sonner';
 import { isNativeApp } from './platform';
 import { Kiosk } from '../plugins/kiosk';
 
-export const FREE = { deviceOwner: false, locked: false, hasSchedule: false, clockDoubt: false, until: 0 };
+export const FREE = { deviceOwner: false, locked: false, hasSchedule: false, clockDoubt: false, until: 0, freed: false, freeUntil: 0, premium: false, premiumUntil: 0 };
 
 let last = FREE;
 const EVENT = 'senote:lock';
+/** `known` : Android a répondu. Avant, on ne dit pas « gratuit » à une tablette Premium. */
 const keep = (status) => {
-  last = { ...FREE, ...status };
+  last = { ...FREE, ...status, known: true };
   window.dispatchEvent(new Event(EVENT));
   return last;
 };
+
+export const applyKioskStatus = keep;
 
 export async function getKioskStatus() {
   if (!isNativeApp()) return FREE;
   try {
     return keep(await Kiosk.getStatus());
   } catch {
+    last = { ...last, known: true };
+    window.dispatchEvent(new Event(EVENT));
     return FREE;
   }
 }

@@ -1,5 +1,8 @@
 # Publier l'application Google (édition publique)
 
+Pour les tablettes gérées (QR), voir `APPROBATION-TABLETTES.md`. La connexion Google passe par le navigateur : la nouvelle clé de
+signature ne change rien dans Google Cloud Console.
+
 À faire à la main dans [Google Cloud Console](https://console.cloud.google.com), projet du client OAuth qui commence par `261072208915`.
 
 1. **Google Auth Platform → Branding**

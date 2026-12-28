@@ -26,6 +26,7 @@ import StudentNotifications from './components/StudentNotifications';
 import { Toaster } from './components/ui/sonner';
 import ErrorBoundary from './components/ErrorBoundary';
 import SchoolDay from './components/school/SchoolDay';
+import TabletGuard from './components/school/TabletGuard';
 import { ensureAppConfig } from './lib/appConfig';
 import { initKioskLock } from './lib/kioskLock';
 import TabletShell from './components/TabletShell';
@@ -78,6 +79,7 @@ function App() {
     <ThemeProvider>
         <SettingsProvider>
          <AuthProvider>
+          <TabletGuard />
           <AuthGate>
           <AccountScope>
           <AccountRoleProvider>

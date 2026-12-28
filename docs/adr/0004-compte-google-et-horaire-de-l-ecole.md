@@ -1,6 +1,6 @@
 # Compte Google partout, blocage selon l'horaire de l'école
 
-Statut : accepté (décision de Lat, décembre 2026)
+Statut : accepté (décision de Lat, décembre 2026). Le point sur le Premium est remplacé par l'ADR 0005.
 
 ## Contexte
 

@@ -27,9 +27,12 @@ if (!versionCode || !versionName) {
 }
 
 const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-cfg.latestApkVersion = versionName;
-cfg.latestApkVersionCode = Number(versionCode);
-cfg.apkDownloadUrl = 'https://latsoukb.github.io/SeNote/SeNote-tablet.apk';
+// Depuis 2.29, SeNote est signée avec une autre clé. Android refuse de mettre à jour les installations d'avant :
+// elles lisent ces trois champs et s'arrêtent à la 2.28, au lieu de télécharger pour rien.
+cfg.latestApkVersion = '2.28';
+cfg.latestApkVersionCode = 129;
+cfg.apkDownloadUrl = 'https://github.com/latsoukb/SeNote/releases/download/v2.28/SeNote-tablet.apk';
+cfg.apk = { version: versionName, versionCode: Number(versionCode), url: 'https://latsoukb.github.io/SeNote/SeNote-tablet.apk' };
 
 fs.writeFileSync(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
 console.log(`app-config: APK v${versionName} (${versionCode})`);

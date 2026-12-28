@@ -8,8 +8,8 @@
 #   4. USB debugging activé
 #
 # Usage :
-#   ./scripts/provision-tablet.sh [appareil] [code_du_lot]
-# Le code du lot (JokooNote, Administration, Tablettes) donne le Premium à vie au premier compte connecté.
+#   ./scripts/provision-tablet.sh [appareil] [code_de_la_tablette]
+# Le code de la tablette (JokooNote, Administration, Tablettes) active son Premium à vie, une seule fois.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,9 +49,9 @@ if ! "${ADB[@]}" shell pm list packages | grep -q "$PKG"; then
 fi
 
 if [ -n "$LOT" ]; then
-  if ! [[ "$LOT" =~ ^[0-9a-f]{64}$ ]]; then echo "❌ Code de lot invalide."; exit 1; fi
+  if ! [[ "$LOT" =~ ^[0-9a-f]{64}$ ]]; then echo "❌ Code de tablette invalide."; exit 1; fi
   # Avant le Device Owner : il coupe le débogage USB.
-  echo "→ Lot de tablettes…"
+  echo "→ Code de la tablette…"
   "${ADB[@]}" shell am start -W -a android.intent.action.VIEW -d "senote://tablette?lot=$LOT" "$PKG" >/dev/null
   sleep 3
 fi

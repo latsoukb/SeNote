@@ -29,6 +29,10 @@ public class KioskPlugin extends Plugin {
         ret.put("clockDoubt", s.clockDoubt);
         ret.put("until", s.until);
         ret.put("now", s.now);
+        ret.put("freed", s.freed);
+        ret.put("freeUntil", s.freeUntil);
+        ret.put("premium", s.premium);
+        ret.put("premiumUntil", s.premiumUntil);
         ret.put("lockTaskActive", KioskManager.isLockTaskActive(getContext()));
         return ret;
     }
@@ -48,14 +52,62 @@ public class KioskPlugin extends Plugin {
         });
     }
 
-    /** Jeton du lot et empreinte de la tablette, tant que le Premium n'est pas lié à un compte. */
+    /** Ce que la tablette sait d'elle-même : son QR, et sa clé si elle en a une. Rien sur une tablette ordinaire. */
     @PluginMethod
-    public void getTabletClaim(PluginCall call) {
+    public void getTablet(PluginCall call) {
         JSObject ret = new JSObject();
-        String lot = KioskManager.prefs(getContext()).getString("lot", "");
-        ret.put("token", KioskManager.isDeviceOwner(getContext()) ? lot : "");
-        if (!lot.isEmpty()) ret.put("device", DeviceStatusHelper.deviceHash(getContext()));
+        boolean owner = KioskManager.isDeviceOwner(getContext());
+        ret.put("token", owner ? KioskManager.prefs(getContext()).getString("lot", "") : "");
+        ret.put("keyId", owner ? TabletProof.keyId() : "");
         call.resolve(ret);
+    }
+
+    /** La puce crée une clé et la fait certifier. Quelques secondes : jamais sur le fil de l'écran. */
+    @PluginMethod
+    public void attestTablet(PluginCall call) {
+        String nonce = call.getString("nonce", "");
+        work(call, () -> {
+            JSObject ret = new JSObject();
+            ret.put("chain", TabletProof.create(nonce));
+            org.json.JSONArray id = TabletProof.identity(getContext(), nonce);
+            ret.put("idChain", id == null ? org.json.JSONObject.NULL : id);
+            return ret;
+        });
+    }
+
+    @PluginMethod
+    public void signTablet(PluginCall call) {
+        String nonce = call.getString("nonce", "");
+        work(call, () -> {
+            JSObject ret = new JSObject();
+            ret.put("signature", TabletProof.sign(nonce));
+            return ret;
+        });
+    }
+
+    @PluginMethod
+    public void setTablet(PluginCall call) {
+        JSObject answer = call.getObject("answer");
+        if (answer == null) {
+            call.reject("Réponse manquante");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            KioskManager.saveTablet(getContext(), answer);
+            KioskManager.refresh(getContext(), MainActivity.foreground());
+            call.resolve(describe());
+        });
+    }
+
+    private void work(PluginCall call, java.util.concurrent.Callable<JSObject> job) {
+        new Thread(() -> {
+            try {
+                if (!KioskManager.isDeviceOwner(getContext())) throw new Exception("Tablette non gérée par SeNote");
+                call.resolve(job.call());
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }).start();
     }
 
     @PluginMethod

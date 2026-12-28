@@ -1,4 +1,4 @@
-// École : accès de l'administration, horaires, rattachement, Premium des tablettes. Le vrai SQL dans un Postgres embarqué.
+// École : accès de l'administration, enseignants acceptés, horaires, rattachement, journal. Le vrai SQL dans un Postgres embarqué.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,7 +7,6 @@ import { PGlite } from "@electric-sql/pglite";
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const [LAT, PROF, AWA, MODOU, PIRATE, DIR, DIR2] = [1, 2, 3, 4, 5, 6, 7].map(id);
 const sql = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8").replace(/create extension[^;]*;/g, "");
-const dev = (n: number) => String(n).padStart(64, "a");
 
 async function setup() {
   const db = new PGlite();
@@ -61,13 +60,19 @@ async function school() {
   await one(`select admin_decide_teacher('${PROF}', true)`);
   await as(PROF);
   const klass = await one(`select jokko_class_new('Lycée Blaise Diagne', 'Maths', '3e B', '3e')`);
+  const place = (await one(`select teacher_schools()`)).schools[0];
+  assert.deepEqual([place.status, place.groups], ["none", []], "avant l'accord : ni accès, ni noms des classes");
+  assert.equal(await one(`select teacher_join_school('${place.id}')`), "pending");
+  await as(DIR);
+  await one(`select school_decide_teacher('${PROF}', true)`);
+  await as(PROF);
   await one(`select teacher_link_class('${klass.code}', '${group}')`);
   await as(AWA);
   await one(`select choose_role('student')`);
   await one(`select join_class('${klass.code}')`);
   await t.root();
   const uuid = await one(`select id from school_classes`);
-  return { ...t, group, code: klass.code, uuid };
+  return { ...t, group, code: klass.code, uuid, schoolId: await one(`select id from schools`) };
 }
 const accept = async (t: any) => { await t.as(PROF); await t.one(`select teacher_decide_join('${t.uuid}', '${AWA}', true)`); };
 
@@ -193,66 +198,23 @@ test("cloisonnement : une école ne touche pas l'autre, un élève ou un pirate 
   assert.equal(await one(`select group_id from school_classes`), group);
   for (const u of [AWA, PIRATE]) {
     await as(u);
-    for (const q of [`school_desk()`, `school_save_group(null, 'x', '[]')`, `school_add_closure(current_date, current_date, '')`]) await fails(`select ${q}`, /not_a_school_admin/);
-    for (const q of [`admin_schools()`, `admin_new_batch('lot', 5)`, `admin_release_tablet('${dev(1)}')`, `admin_revoke_batch('${group}')`, `admin_grant_lifetime('5@test.sn')`]) await fails(`select ${q}`, /not_admin/);
+    for (const q of [`school_desk()`, `school_save_group(null, 'x', '[]')`, `school_add_closure(current_date, current_date, '')`, `school_decide_teacher('${PROF}', true)`, `school_detach_class('${uuid}')`, `school_reattach_class('${uuid}')`]) await fails(`select ${q}`, /not_a_school_admin/);
+    for (const q of [`admin_schools()`, `admin_free_school('${group}', 'motif')`, `admin_grant_lifetime('5@test.sn')`]) await fails(`select ${q}`, /not_admin/);
     await fails(`select teacher_link_class('${code}', null)`, /not_a_teacher/);
     await fails(`select teacher_schools()`, /not_a_teacher/);
-    for (const table of ["schools", "school_admins", "school_groups", "school_lessons", "school_closures", "tablet_batches", "tablets"]) {
+    await fails(`select teacher_join_school('${group}')`, /not_a_teacher/);
+    for (const table of ["schools", "school_admins", "school_groups", "school_lessons", "school_closures", "school_teachers", "school_log"]) {
       await fails(`select * from ${table}`, /permission denied/);
     }
     await fails(`update profiles set plan = 'lifetime'`, /permission denied/);
     await fails(`select _class_signal(array['${AWA}']::uuid[])`, /permission denied/);
   }
   await db.exec("reset role; set test.uid = ''; set role anon");
-  for (const q of [`my_timetable()`, `claim_tablet('x', '${dev(1)}')`, `my_school_access()`, `school_desk()`]) await fails(`select ${q}`, /permission denied/);
+  for (const q of [`my_timetable()`, `teacher_schools()`, `my_school_access()`, `school_desk()`]) await fails(`select ${q}`, /permission denied/);
   // L'administration d'une école ne donne ni droits d'enseignant, ni noms d'élèves.
   await as(DIR);
   await fails(`select teacher_classes()`, /not_a_teacher/);
   assert.doesNotMatch(JSON.stringify(await one(`select school_desk()`)), /Awa|3@test/);
-});
-
-test("Premium de tablette : une fois par tablette, jamais au-delà du lot, jamais sans jeton", async () => {
-  const { as, one, root, db } = await setup();
-  const plan = async (u: string) => { await root(); return one(`select plan from profiles where id = '${u}'`); };
-  await db.exec(`insert into profiles (id, plan, premium_until) values ('${MODOU}', 'yearly', now() + interval '90 days') on conflict (id) do update set plan = 'yearly', premium_until = excluded.premium_until`);
-  await as(LAT);
-  const batch = await one(`select admin_new_batch('Lot Dakar', 2)`);
-  const token = (await one(`select admin_schools()`)).batches[0].token;
-  const claim = async (u: string, n: number, tk = token) => { await as(u); return one(`select claim_tablet($1, $2)`, [tk, dev(n)]); };
-
-  assert.equal(await claim(PIRATE, 9, "faux-jeton"), "invalid");
-  await as(PIRATE);
-  assert.equal(await one(`select claim_tablet($1, 'pas-un-identifiant')`, [token]), "invalid");
-  assert.equal(await one(`select claim_tablet(null, $1)`, [dev(9)]), "invalid");
-  assert.equal(await plan(PIRATE), "free");
-  assert.equal(await claim(AWA, 1), "granted");
-  assert.equal(await plan(AWA), "lifetime");
-  assert.equal(await claim(AWA, 1), "yours", "réinstallée, réinitialisée : aucune place de plus");
-  assert.equal(await claim(PIRATE, 1), "taken");
-  assert.equal(await claim(MODOU, 2), "granted");
-  assert.equal(await claim(PIRATE, 3), "full");
-  assert.equal(await plan(PIRATE), "free");
-
-  // Mauvais compte : libérée, l'offre d'avant revient, le compte suivant l'obtient.
-  await as(LAT);
-  await one(`select admin_release_tablet('${dev(2)}')`);
-  await root();
-  const back = (await db.query<any>(`select plan, premium_until > now() as active from profiles where id = '${MODOU}'`)).rows[0];
-  assert.deepEqual(back, { plan: "yearly", active: true });
-  assert.equal(await claim(PROF, 2), "granted");
-  assert.equal(await claim(DIR, 3), "full", "libérer ne crée pas de place");
-
-  await as(LAT);
-  const second = await one(`select admin_new_batch('Lot 2', 5)`);
-  const token2 = (await one(`select admin_schools()`)).batches.find((b: any) => b.id === second).token;
-  assert.notEqual(token, token2);
-  assert.equal(await claim(DIR, 4, token2), "granted");
-  await as(LAT);
-  await one(`select admin_revoke_batch('${second}')`);
-  assert.equal(await claim(DIR2, 5, token2), "invalid", "QR copié puis révoqué");
-  assert.equal(await claim(DIR, 4, token2), "yours", "déjà liée : rien n'est retiré");
-  assert.equal(await plan(DIR), "lifetime");
-  assert.ok(batch);
 });
 
 test("Premium offert par l'administrateur, à un compte existant seulement", async () => {
@@ -265,16 +227,141 @@ test("Premium offert par l'administrateur, à un compte existant seulement", asy
   assert.equal(await one(`select plan from profiles where id = '${AWA}'`), "lifetime");
 });
 
-test("payé à vie avant la tablette : libérer la tablette ne retire rien", async () => {
-  const { as, one, root, db } = await setup();
-  await db.exec(`update profiles set plan = 'lifetime' where id = '${AWA}'; insert into profiles (id, plan) values ('${AWA}', 'lifetime') on conflict (id) do update set plan = 'lifetime'`);
-  await as(LAT);
-  await one(`select admin_new_batch('Lot', 3)`);
-  const token = (await one(`select admin_schools()`)).batches[0].token;
-  await as(AWA);
-  assert.equal(await one(`select claim_tablet($1, $2)`, [token, dev(1)]), "granted");
-  await as(LAT);
-  await one(`select admin_release_tablet('${dev(1)}')`);
+/** Un deuxième enseignant validé par SeNote, sans lien avec l'école. */
+const second = async (t: any) => {
+  await t.as(MODOU); await t.one(`select ask_teacher()`);
+  await t.as(LAT); await t.one(`select admin_decide_teacher('${MODOU}', true)`);
+  await t.as(MODOU);
+  return (await t.one(`select jokko_class_new('Lycée Blaise Diagne', 'Physique', '3e B', '3e')`)).code as string;
+};
+const groupsOf = async (t: any, u: string) => { await t.as(u); return (await t.one(`select my_timetable()`)).groups.length; };
+
+test("enseignant non accepté : ne relie rien, ne voit pas les classes, ses élèves ne sont pas bloqués", async () => {
+  const t = await school();
+  const { as, one, fails, root, group, schoolId } = t;
+  const code = await second(t);
+  await fails(`select teacher_link_class('${code}', '${group}')`, /group_not_found/);
+  assert.equal(await one(`select teacher_join_school('${schoolId}')`), "pending");
+  assert.equal(await one(`select teacher_join_school('${schoolId}')`), "pending", "redemandé : une seule demande");
+  await fails(`select teacher_link_class('${code}', '${group}')`, /group_not_found/);
+  assert.deepEqual((await one(`select teacher_schools()`)).schools[0].groups, []);
+  await fails(`select teacher_join_school('${group}')`, /school_not_found/);
+  // Même si un lien existait en base, l'horaire ne descend pas sans l'accord.
+  await as(PIRATE); await one(`select choose_role('student')`); await one(`select join_class('${code}')`);
   await root();
-  assert.equal(await one(`select plan from profiles where id = '${AWA}'`), "lifetime");
+  const uuid = await one(`select id from school_classes where sync_id = '${code}'`);
+  await one(`update school_classes set group_id = '${group}' where id = '${uuid}'`);
+  await as(MODOU); await one(`select teacher_decide_join('${uuid}', '${PIRATE}', true)`);
+  assert.equal(await groupsOf(t, PIRATE), 0);
+  await as(DIR); await one(`select school_decide_teacher('${MODOU}', true)`);
+  assert.equal(await groupsOf(t, PIRATE), 1);
+});
+
+test("refusé ou retiré : l'horaire s'arrête aussitôt pour ses élèves, il ne revient pas seul, l'école peut le reprendre", async () => {
+  const t = await school();
+  const { as, one, fails, root, group, code, schoolId } = t;
+  await accept(t);
+  assert.equal(await groupsOf(t, AWA), 1);
+  await root();
+  const before = Number(await one(`select n from class_signals where user_id = '${AWA}'`));
+  await as(DIR); await one(`select school_decide_teacher('${PROF}', false)`);
+  await root();
+  assert.ok(Number(await one(`select n from class_signals where user_id = '${AWA}'`)) > before, "tablettes prévenues");
+  assert.equal(await groupsOf(t, AWA), 0);
+  await as(PROF);
+  assert.equal(await one(`select teacher_join_school('${schoolId}')`), "rejected", "redemander ne change rien");
+  await fails(`select teacher_link_class('${code}', '${group}')`, /group_not_found/);
+  const fresh = (await one(`select jokko_class_new('Lycée', 'Histoire', '3e B', '3e')`)).code;
+  await fails(`select teacher_link_class('${fresh}', '${group}')`, /group_not_found/);
+  assert.equal((await one(`select teacher_classes()`)).length ?? 1, 2, "ses classes et ses élèves restent");
+  await as(DIR);
+  const row = (await one(`select school_desk()`)).teachers[0];
+  assert.deepEqual([row.status, row.classes], ["rejected", 0]);
+  await one(`select school_decide_teacher('${PROF}', true)`);
+  await as(PROF); await one(`select teacher_link_class('${code}', '${group}')`);
+  assert.equal(await groupsOf(t, AWA), 1);
+  // SeNote lui retire son accès d'enseignant : l'accord de l'école ne suffit plus.
+  await as(LAT); await one(`select admin_revoke_teacher('${PROF}')`);
+  assert.equal(await groupsOf(t, AWA), 0);
+  await as(DIR); await fails(`select school_decide_teacher('${PROF}', true)`, /teacher_gone/);
+  await fails(`select school_decide_teacher('${AWA}', true)`, /teacher_gone/);
+  await fails(`select school_decide_teacher('${PROF}', null)`, /invalid/);
+});
+
+test("classe détachée : seule l'école la rattache ; les autres classes de l'enseignant continuent", async () => {
+  const t = await school();
+  const { as, one, fails, group, code, uuid } = t;
+  await accept(t);
+  await as(DIR); await one(`select school_detach_class('${uuid}')`);
+  assert.equal(await groupsOf(t, AWA), 0);
+  await as(PROF);
+  await fails(`select teacher_link_class('${code}', '${group}')`, /class_detached/);
+  const other = (await one(`select jokko_class_new('Lycée', 'SVT', '3e B', '3e')`)).code;
+  await one(`select teacher_link_class('${other}', '${group}')`);
+  await as(DIR);
+  assert.equal((await one(`select school_desk()`)).groups[0].detached[0].id, uuid);
+  await one(`select school_reattach_class('${uuid}')`);
+  await fails(`select school_reattach_class('${uuid}')`, /class_not_found/);
+  assert.equal(await groupsOf(t, AWA), 1);
+});
+
+test("deux écoles : aucune ne décide, ne voit ni ne libère chez l'autre", async () => {
+  const t = await school();
+  const { as, one, fails, root, group, uuid } = t;
+  await as(DIR2); await one(`select ask_school_admin('Autre lycée', 'Thiès')`);
+  await as(LAT); await one(`select admin_decide_school('${DIR2}', true, 'Autre lycée', 'Thiès', null)`);
+  await as(DIR2);
+  await fails(`select school_decide_teacher('${PROF}', false)`, /teacher_gone/);
+  await fails(`select school_reattach_class('${uuid}')`, /class_not_found/);
+  await fails(`select school_add_closure(current_date, current_date, 'piège', '${group}')`, /group_not_found/);
+  const desk = JSON.stringify(await one(`select school_desk()`));
+  assert.doesNotMatch(desk, /Sow|3e B|Blaise/);
+  // Accepté dans la seconde école, l'enseignant ne gagne rien dans la première, et inversement.
+  const mine = await one(`select school_save_group(null, '2nde', '[]')`);
+  await as(PROF); await fails(`select teacher_link_class('${t.code}', '${mine}')`, /group_not_found/);
+  await root(); assert.equal(await one(`select group_id from school_classes`), group);
+});
+
+test("examen, férié, erreur d'horaire : une classe ou toute l'école libérée, journée absurde refusée", async () => {
+  const t = await school();
+  const { as, one, fails, group } = t;
+  await accept(t);
+  await as(DIR);
+  const other = await one(`select school_save_group(null, '4e A', $1)`, [JSON.stringify([L(1, "08:00", "10:00")])]);
+  await one(`select school_add_closure(current_date, current_date, 'Examen blanc', '${other}')`);
+  await as(AWA);
+  assert.deepEqual((await one(`select my_timetable()`)).groups[0].closures, [], "l'examen de la 4e A ne libère pas la 3e B");
+  await as(DIR);
+  await one(`select school_add_closure(current_date, current_date, 'Examen', '${group}')`);
+  await one(`select school_add_closure(current_date + 1, current_date + 1, 'Magal')`);
+  await as(AWA);
+  assert.deepEqual((await one(`select my_timetable()`)).groups[0].closures.map((c: any) => c.label), ["Examen", "Magal"]);
+  await as(DIR);
+  await fails(`select school_save_group('${group}', '3e B', '${JSON.stringify([L(1, "08:00", "23:59")])}')`, /day_too_long/);
+  await fails(`select school_save_group('${group}', '3e B', '${JSON.stringify([L(1, "06:00", "07:00"), L(1, "21:00", "22:00")])}')`, /day_too_long/);
+  assert.equal((await one(`select school_desk()`)).groups.find((g: any) => g.id === group).lessons.length, 3, "l'horaire d'avant reste");
+  const names = (await one(`select school_desk()`)).closures.map((c: any) => c.group_name ?? null);
+  assert.deepEqual(names, ["4e A", "3e B", null]);
+});
+
+test("urgence : SeNote libère une école avec un motif ; le journal garde tout et personne ne l'efface", async () => {
+  const t = await school();
+  const { as, one, fails, schoolId } = t;
+  await accept(t);
+  await as(LAT);
+  await fails(`select admin_free_school('${schoolId}', '')`, /reason_missing/);
+  await fails(`select admin_free_school('${LAT}', 'Inondation')`, /school_not_found/);
+  await one(`select admin_free_school('${schoolId}', 'Inondation')`);
+  await as(AWA);
+  assert.equal((await one(`select my_timetable()`)).groups[0].closures[0].label, "Inondation");
+  await as(DIR);
+  const desk = await one(`select school_desk()`);
+  assert.deepEqual([desk.log[0].action, desk.log[0].by], ["freed", "SeNote"]);
+  assert.match(desk.log[0].detail, /Toute l’école · \d\d\/\d\d\/\d{4} · Inondation/);
+  assert.deepEqual(desk.log.map((l: any) => l.action), ["freed", "teacher_in", "group_new"]);
+  await one(`select school_remove_closure('${desk.closures[0].id}')`);
+  assert.equal((await one(`select school_desk()`)).log[0].action, "unfreed");
+  await fails(`delete from school_log`, /permission denied/);
+  await fails(`select _school_log('${schoolId}', 'faux', '')`, /permission denied/);
+  await fails(`select _teaches_at('${PROF}', '${schoolId}')`, /permission denied/);
 });

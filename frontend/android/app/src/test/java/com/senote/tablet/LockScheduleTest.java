@@ -160,6 +160,45 @@ public class LockScheduleTest {
     }
 
     @Test
+    public void horlogeCassee_jamaisEnfermePlusDe24Heures() {
+        TrustedTime t = new TrustedTime();
+        long nine = dakar("2027-01-04 09:00:00");
+        t.anchor(nine, 1000, 7);
+        assertFalse(t.read(0, 0, 8).sure);
+        assertFalse(t.read(0, 10 * HOUR, 8).sure);
+        assertFalse(t.read(0, 100, 9).sure);        // rallumée : les 10 heures comptent encore
+        assertFalse(t.read(0, 100 + 13 * HOUR, 9).sure);
+        TrustedTime.Reading r = t.read(0, 100 + 14 * HOUR, 9);
+        assertTrue(r.sure);                          // 24 heures : le temps repart de lundi 9 h
+        assertEquals(nine, r.now);
+        assertEquals(nine + 9 * HOUR, t.read(0, 100 + 23 * HOUR, 9).now); // 18 h : cours finis, tablette libre
+        assertTrue(t.read(0, 50, 10).sure);          // rallumée encore : plus d'attente
+        t.anchor(nine + 48 * HOUR, 60, 10);          // le Wi-Fi revient : tout repart à zéro
+        assertFalse(t.read(0, 10, 11).sure);
+    }
+
+    @Test
+    public void eteindreNeFaitPasPasserLeDoute() {
+        TrustedTime t = new TrustedTime();
+        t.anchor(dakar("2027-01-04 09:00:00"), 1000, 7);
+        for (int boot = 8; boot < 60; boot++) assertFalse(t.read(0, 0, boot).sure);
+    }
+
+    @Test
+    public void journeeAbsurde_libereeApres14Heures() {
+        String typo = SCHOOL.replace("end:'17:00'", "end:'23:59'");
+        check(typo, "2027-01-04 21:59:59", true, "2027-01-04 22:00:00");
+        check(typo, "2027-01-04 22:00:00", false, "2027-01-06 09:00:00");
+    }
+
+    @Test
+    public void examen_uneClasseLibereeLAutreNon() {
+        String exam = SCHOOL.replace("closures:[]", "closures:[{from:'2027-01-04',to:'2027-01-04',label:'Examen'}]");
+        check(exam, "2027-01-04 09:00:00", false, "2027-01-06 09:00:00");
+        check(SCHOOL, "2027-01-04 09:00:00", true, "2027-01-04 17:00:00");
+    }
+
+    @Test
     public void premiereUtilisationSansServeur() {
         TrustedTime t = new TrustedTime();
         assertTrue(t.read(dakar("2027-01-04 09:00:00"), 10, 1).sure);

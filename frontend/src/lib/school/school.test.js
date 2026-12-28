@@ -3,13 +3,14 @@ import { setActiveAccount } from '../accountScope';
 import { weekDays, weekStart } from '../planning/events';
 
 const mockRpc = jest.fn();
-const mockKiosk = { setSchedule: jest.fn(), getTabletClaim: jest.fn(), getStatus: jest.fn() };
+const mockKiosk = { setSchedule: jest.fn(), getStatus: jest.fn(), getTablet: jest.fn(), attestTablet: jest.fn(), signTablet: jest.fn(), setTablet: jest.fn() };
+const mockInvoke = jest.fn();
 const mockToast = jest.fn();
-jest.mock('../supabase', () => ({ supabase: { rpc: (...a) => mockRpc(...a) } }));
-jest.mock('../../plugins/kiosk', () => ({ Kiosk: { setSchedule: (a) => mockKiosk.setSchedule(a), getTabletClaim: () => mockKiosk.getTabletClaim(), getStatus: () => mockKiosk.getStatus() } }));
+jest.mock('../supabase', () => ({ supabase: { rpc: (...a) => mockRpc(...a), functions: { invoke: (...a) => mockInvoke(...a) } } }));
+jest.mock('../../plugins/kiosk', () => ({ Kiosk: { setSchedule: (a) => mockKiosk.setSchedule(a), getStatus: () => mockKiosk.getStatus(), getTablet: () => mockKiosk.getTablet(), attestTablet: (a) => mockKiosk.attestTablet(a), signTablet: (a) => mockKiosk.signTablet(a), setTablet: (a) => mockKiosk.setTablet(a) } }));
 jest.mock('sonner', () => ({ toast: (...a) => mockToast(...a) }));
 const { loadTimetable, refreshTimetable, schoolClosures, schoolEvents } = require('./timetable');
-const { claimTablet } = require('./tablet');
+const { proveTablet, TABLET_PREMIUM } = require('./tablet');
 const { refuseDuringSchool } = require('../kioskLock');
 
 const group = {
@@ -22,7 +23,7 @@ const native = (on) => { window.Capacitor = on ? { isNativePlatform: () => true 
 
 beforeEach(() => {
   localStorage.clear();
-  [mockRpc, mockToast, ...Object.values(mockKiosk)].forEach((m) => m.mockReset());
+  [mockRpc, mockInvoke, mockToast, ...Object.values(mockKiosk)].forEach((m) => m.mockReset());
   mockKiosk.setSchedule.mockResolvedValue({});
   setActiveAccount('awa');
   native(true);
@@ -71,25 +72,68 @@ test('agenda : bons jours, rien les jours sans cours, jamais enregistré avec le
   expect(localStorage.getItem('senote-planning')).toBeNull();
 });
 
-test('Premium de la tablette : demandé une fois, redemandé après une panne ou un refus', async () => {
-  mockKiosk.getTabletClaim.mockResolvedValue({ token: 'lot', device: 'a'.repeat(64) });
-  mockRpc.mockResolvedValue({ data: null, error: { message: 'réseau' } });
-  expect(await claimTablet('awa')).toBeNull();
-  mockRpc.mockResolvedValue({ data: 'taken' });
-  expect(await claimTablet('awa')).toBe('taken');
-  expect(await claimTablet('awa')).toBeNull(); // déjà dit
-  mockRpc.mockResolvedValue({ data: 'granted' });
-  expect(await claimTablet('awa')).toBe('granted');
-  const calls = mockRpc.mock.calls.length;
-  expect(await claimTablet('awa')).toBeNull();
-  expect(mockRpc).toHaveBeenCalledTimes(calls);
-  expect(mockRpc).toHaveBeenLastCalledWith('claim_tablet', { p_token: 'lot', p_device: 'a'.repeat(64) });
+const TOKEN = 'a'.repeat(64);
+/** Le serveur : un défi, puis `answers` dans l'ordre. */
+const server = (...answers) => mockInvoke.mockImplementation(async (name, { body }) => {
+  expect(name).toBe('tablet');
+  if (body.action === 'challenge') return { data: { nonce: 'n' }, error: null };
+  const data = answers.shift();
+  return data ? { data, error: null } : { data: null, error: new Error('réseau') };
+});
+const actions = () => mockInvoke.mock.calls.map(([, { body }]) => body.action);
+
+test('libellé exact du Premium de tablette', () => expect(TABLET_PREMIUM).toBe('Premium à vie sur cette tablette SeNote seulement'));
+
+test('tablette neuve : la puce s’enregistre avec le QR, puis prouve à chaque ouverture, sans jamais envoyer de compte', async () => {
+  mockKiosk.getTablet.mockResolvedValue({ token: TOKEN, keyId: '' });
+  mockKiosk.attestTablet.mockResolvedValue({ chain: ['c'], idChain: null });
+  mockKiosk.setTablet.mockResolvedValue({ deviceOwner: true, premium: true, premiumUntil: 9 });
+  server({ state: 'active', now: 1, until: 2, freeUntil: 0, rescue: [] }, { state: 'active', now: 3, until: 4 });
+  expect(await proveTablet()).toBe('active');
+  expect(mockKiosk.setTablet.mock.calls[0][0].answer).toMatchObject({ state: 'active', until: 2 });
+  mockKiosk.getTablet.mockResolvedValue({ token: TOKEN, keyId: 'k' });
+  mockKiosk.signTablet.mockResolvedValue({ signature: 's' });
+  expect(await proveTablet()).toBeNull(); // rien à redire
+  expect(actions()).toEqual(['challenge', 'register', 'challenge', 'prove']);
+  expect(JSON.stringify(mockInvoke.mock.calls)).not.toMatch(/awa/);
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/premium|until|aaaaaaaa/i); // rien à copier
 });
 
-test('APK copié sur une tablette ordinaire : rien n’est demandé', async () => {
-  mockKiosk.getTabletClaim.mockResolvedValue({ token: '' });
-  expect(await claimTablet('awa')).toBeNull();
-  expect(mockRpc).not.toHaveBeenCalled();
+test('après une remise à zéro : clé inconnue, la tablette se fait reconnaître à nouveau', async () => {
+  mockKiosk.getTablet.mockResolvedValue({ token: TOKEN, keyId: 'vieille' });
+  mockKiosk.signTablet.mockResolvedValue({ signature: 's' });
+  mockKiosk.attestTablet.mockResolvedValue({ chain: ['c'], idChain: ['i'] });
+  mockKiosk.setTablet.mockResolvedValue({});
+  server({ state: 'unknown' }, { state: 'active', now: 1, until: 2 });
+  expect(await proveTablet()).toBe('active');
+});
+
+test('refus : dit une fois, redemandé plus tard, et une panne ne retire rien', async () => {
+  mockKiosk.getTablet.mockResolvedValue({ token: TOKEN, keyId: '' });
+  mockKiosk.attestTablet.mockResolvedValue({ chain: ['c'], idChain: null });
+  mockKiosk.setTablet.mockResolvedValue({});
+  server({ state: 'used', now: 1 });
+  expect(await proveTablet()).toBe('used');
+  expect(await proveTablet()).toBeNull();
+  expect(actions()).toEqual(['challenge', 'register']);
+  mockKiosk.getTablet.mockResolvedValue({ token: TOKEN, keyId: 'k' });
+  mockKiosk.signTablet.mockResolvedValue({ signature: 's' });
+  mockKiosk.setTablet.mockClear();
+  server();
+  expect(await proveTablet()).toBeNull();
+  expect(mockKiosk.setTablet).not.toHaveBeenCalled();
+  server({ state: 'revoked', now: 1 });
+  expect(await proveTablet()).toBe('revoked');
+});
+
+test('iPad, site, APK copié sur une tablette ordinaire : rien n’est demandé', async () => {
+  mockKiosk.getTablet.mockResolvedValue({ token: '', keyId: '' });
+  expect(await proveTablet()).toBeNull();
+  native(false);
+  mockKiosk.getTablet.mockClear();
+  expect(await proveTablet()).toBeNull();
+  expect(mockKiosk.getTablet).not.toHaveBeenCalled();
+  expect(mockInvoke).not.toHaveBeenCalled();
 });
 
 test('pendant les cours, sortir de SeNote est refusé avec l’heure de fin ; jamais ailleurs', async () => {

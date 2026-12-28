@@ -32,6 +32,8 @@ final class LockSchedule {
     private static final long DAY = 86_400_000L;
     /** Assez pour voir la reprise après la plus longue fermeture permise (200 jours). */
     private static final int HORIZON_DAYS = 215;
+    /** Une journée plus longue est une erreur de saisie : la tablette se libère quand même. */
+    private static final int MAX_MINUTES = 14 * 60;
 
     private LockSchedule() {}
 
@@ -105,7 +107,7 @@ final class LockSchedule {
                 last = Math.max(last, end);
             }
         }
-        return last < 0 ? null : new long[] { instant(day, first), instant(day, last) };
+        return last < 0 ? null : new long[] { instant(day, first), instant(day, Math.min(last, first + MAX_MINUTES)) };
     }
 
     private static String zone(JSONObject g) {
