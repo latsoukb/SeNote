@@ -6,8 +6,8 @@
   "apkDownloadUrl": "https://github.com/latsoukb/SeNote/releases/download/v2.28/SeNote-tablet.apk",
   "releaseNotes": "Une nouvelle ouverture animée. Et toujours : importe ton épreuve (PDF ou photo), écoute des dictées du CI à la 6e.",
   "apk": {
-    "version": "2.48",
-    "versionCode": 149,
+    "version": "2.49",
+    "versionCode": 150,
     "url": "https://latsoukb.github.io/SeNote/SeNote-tablet.apk"
   }
 }
