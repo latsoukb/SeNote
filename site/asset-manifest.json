@@ -1,7 +1,7 @@
 {
   "files": {
-    "main.css": "/SeNote/static/css/main.f82e6f9a.css",
-    "main.js": "/SeNote/static/js/main.c2567c68.js",
+    "main.css": "/SeNote/static/css/main.e3be1dc1.css",
+    "main.js": "/SeNote/static/js/main.5a2c4cb4.js",
     "static/js/808.aefe70d7.chunk.js": "/SeNote/static/js/808.aefe70d7.chunk.js",
     "static/js/229.ec2a1d61.chunk.js": "/SeNote/static/js/229.ec2a1d61.chunk.js",
     "static/js/148.d51ec682.chunk.js": "/SeNote/static/js/148.d51ec682.chunk.js",
@@ -80,7 +80,7 @@
     "index.html": "/SeNote/index.html"
   },
   "entrypoints": [
-    "static/css/main.f82e6f9a.css",
-    "static/js/main.c2567c68.js"
+    "static/css/main.e3be1dc1.css",
+    "static/js/main.5a2c4cb4.js"
   ]
 }
