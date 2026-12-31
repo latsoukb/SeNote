@@ -4,18 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SeNote, ton cahier intelligent.</title>
-<link rel="icon" href="favicon.png">
+<link rel="icon" href="icons/icon.svg">
 <style>
   :root { color-scheme: light dark; }
-  body { font: 100%/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  body { font: 100%/1.6 system-ui, sans-serif; color: #0f1a44; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 1.9rem; line-height: 1.15; letter-spacing: -0.02em; }
   h2 { font-size: 1.15rem; margin-top: 2rem; }
-  a { color: #2563eb; }
+  a { color: #2456f5; }
+  .logo { display: inline-block; margin-bottom: 1.25rem; }
+  .logo img { display: block; }
+  @media (prefers-color-scheme: dark) { body { background: #0b1230; color: #eef2ff; } a { color: #97b3ff; } }
   nav { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.95rem; }
 </style>
 </head>
 <body>
-<nav><a href="a-propos.html">SeNote</a><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="./">Ouvrir l’application</a></nav>
+<a class="logo" href="a-propos.html"><picture><source media="(prefers-color-scheme: dark)" srcset="icons/logo-sombre.svg"><img src="icons/logo.svg" alt="SeNote" width="165" height="34"></picture></a>
+<nav><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="./">Ouvrir l’application</a></nav>
 <h1>SeNote, ton cahier intelligent.</h1>
 
 <p>SeNote est un cahier manuscrit pour les élèves : écrire au stylet, classer ses cahiers, annoter des PDF, utiliser règle, équerre, compas et rapporteur, organiser son emploi du temps et demander de l’aide à SeNia, un assistant d’étude.</p>

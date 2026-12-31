@@ -4,20 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Supprimer mon compte SeNote</title>
-<link rel="icon" href="favicon.png">
+<link rel="icon" href="icons/icon.svg">
 <style>
   :root { color-scheme: light dark; }
-  body { font: 100%/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  body { font: 100%/1.6 system-ui, sans-serif; color: #0f1a44; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 1.9rem; line-height: 1.15; letter-spacing: -0.02em; }
   h2 { font-size: 1.15rem; margin-top: 2rem; }
-  a { color: #2563eb; }
+  a { color: #2456f5; }
+  .logo { display: inline-block; margin-bottom: 1.25rem; }
+  .logo img { display: block; }
+  @media (prefers-color-scheme: dark) { body { background: #0b1230; color: #eef2ff; } a { color: #97b3ff; } }
   nav { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.95rem; }
   .bouton { display: inline-block; margin: 0.5rem 0; padding: 0.7rem 1.4rem; border-radius: 999px; background: #c81e1e; color: #fff; font-weight: 600; text-decoration: none; }
 </style>
 </head>
 <body>
-<nav><a href="a-propos.html">SeNote</a><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="supprimer-compte.html">Supprimer mon compte</a><a href="./">Ouvrir l’application</a></nav>
+<a class="logo" href="a-propos.html"><picture><source media="(prefers-color-scheme: dark)" srcset="icons/logo-sombre.svg"><img src="icons/logo.svg" alt="SeNote" width="165" height="34"></picture></a>
+<nav><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="supprimer-compte.html">Supprimer mon compte</a><a href="./">Ouvrir l’application</a></nav>
 <h1>Supprimer mon compte SeNote</h1>
+<!-- site -->
 <p>Cette page concerne l’application SeNote et son site. Tu n’as pas besoin de l’application.</p>
 <h2>En ligne, tout de suite</h2>
 <ol>
@@ -26,12 +31,21 @@
 </ol>
 <p><a class="bouton" href="https://senote-20v.pages.dev/?supprimer-compte=1">Supprimer mon compte</a></p>
 <p>Dans l’application, le même choix est dans Réglages › Compte › Supprimer mon compte.</p>
+<!-- /site -->
+<!-- app
+<p>Dans l’application : Réglages › Compte › Supprimer mon compte. Écris SUPPRIMER et confirme.</p>
+fin app -->
 <h2>Tu ne peux plus te connecter ?</h2>
 <p>Écris à <a href="mailto:latsoukb02@gmail.com?subject=Supprimer%20mon%20compte%20SeNote">latsoukb02@gmail.com</a> depuis l’adresse du compte, ou explique ta situation. Nous vérifions que le compte est bien le tien, puis nous le supprimons sous 30 jours.</p>
 <h2>Ce qui est supprimé</h2>
 <ul>
 <li>Ton compte, ton nom, ta photo, ta classe et ton rôle.</li>
+<!-- site -->
 <li>Ton abonnement Premium. La suppression ne rembourse pas un paiement.</li>
+<!-- /site -->
+<!-- app
+<li>Ton abonnement Premium.</li>
+fin app -->
 <li>Tes amis, tes messages, tes photos et tes vocaux, aussi chez tes amis.</li>
 <li>Les cahiers en direct que tu as créés, aussi pour les personnes invitées.</li>
 <li>Les cahiers envoyés à un ami et pas encore ouverts.</li>
@@ -42,7 +56,12 @@
 <ul>
 <li><strong>Les cahiers de ton Google Drive</strong> : ils sont à toi. Supprime le dossier « SeNote » dans ton Drive si tu n’en veux plus, puis retire l’accès sur <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
 <li><strong>Les copies remises à un enseignant</strong>, avec ton nom et ta note : elles font partie du dossier de la classe.</li>
+<!-- site -->
 <li><strong>Tes paiements</strong> (date, montant, référence, e-mail) : pour la comptabilité et les remboursements.</li>
+<!-- /site -->
+<!-- app
+<li><strong>L’historique de ton abonnement</strong>, avec ton e-mail : pour la comptabilité.</li>
+fin app -->
 <li><strong>Les messages signalés</strong> : 90 jours au plus après le traitement, pour protéger les autres élèves.</li>
 <li><strong>Le journal de l’équipe SeNote</strong> : si l’équipe a agi sur ton compte, ton e-mail y reste, pour la sécurité.</li>
 <li><strong>Les classes d’un enseignant</strong> : elles sont archivées, avec les devoirs et les copies.</li>
