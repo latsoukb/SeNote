@@ -15,15 +15,15 @@
 </style>
 </head>
 <body>
-<nav><a href="a-propos.html">SeNote</a><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="./">Ouvrir l’application</a></nav>
+<nav><a href="a-propos.html">SeNote</a><a href="confidentialite.html">Confidentialité</a><a href="conditions.html">Conditions</a><a href="supprimer-compte.html">Supprimer mon compte</a><a href="./">Ouvrir l’application</a></nav>
 <h1>Règles de confidentialité</h1>
 
-<p>Dernière mise à jour : 27 décembre 2026. Ces règles concernent l’édition publique de SeNote (application web et Android) et les comptes Google de l’édition école.</p>
+<p>Dernière mise à jour : 31 décembre 2026. Ces règles concernent l’édition publique de SeNote (application web et Android) et les comptes Google de l’édition école.</p>
 <h2>Compte</h2>
 <p>La connexion avec Google nous transmet ton nom, ton adresse e-mail et ta photo. Ils servent à ouvrir ton compte (hébergé chez Supabase). Tes amis voient ton nom, ta photo et ton code d’ami, jamais ton e-mail.</p>
 <p>Nous gardons aussi ton rôle (élève ou autre) et les classes que tu rejoins. L’enseignant d’une classe voit ton nom et peut t’en retirer ; il choisit le niveau de SeNia pour sa classe, mais ne lit ni tes cahiers ni tes messages à SeNia.</p>
 <h2>Google Drive</h2>
-<p>Facultatif. Avec l’autorisation <code>drive.file</code>, SeNote crée, lit, met à jour et supprime uniquement les fichiers qu’elle a créés (cahiers, images, PDF) dans ton Drive. Elle ne voit aucun autre fichier. Les jetons d’accès restent sur ton appareil et passent par notre serveur uniquement pour l’échange avec Google.</p>
+<p>Facultatif. Avec l’autorisation <code>drive.file</code>, SeNote crée, lit, met à jour et supprime uniquement les fichiers qu’elle a créés (cahiers, images, PDF) dans ton Drive. Avec l’autorisation <code>drive.appdata</code>, elle range ses fichiers techniques dans un dossier caché de ton Drive, réservé à SeNote. Elle ne voit aucun autre fichier. Les jetons d’accès restent sur ton appareil et passent par notre serveur uniquement pour l’échange avec Google.</p>
 <p>Ces données ne servent qu’à la sauvegarde et à la synchronisation de tes cahiers. Elles ne sont ni vendues, ni utilisées pour la publicité, ni pour entraîner une intelligence artificielle, ni lues par une personne.</p>
 <p>L’usage par SeNote des informations reçues des API Google respecte le <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, y compris les exigences d’utilisation limitée (Limited Use).</p>
 <p>Pour retirer l’accès : <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Les fichiers restent dans ton Drive, où tu peux les supprimer.</p>
@@ -36,17 +36,17 @@
 <h2>Documents proposés à la Bibliothèque</h2>
 <p>Si tu proposes un document, le PDF et sa fiche sont envoyés à notre serveur (Supabase). Son texte est lu par un fournisseur d’intelligence artificielle, puis par une personne avant publication. Publié, il est visible par les utilisateurs connectés, sans ton nom. N’y mets aucune information personnelle. Tu peux le retirer à tout moment.</p>
 <h2>SeNia</h2>
-<p>Les messages, images, pages et enregistrements que tu choisis d’envoyer à SeNia sont transmis à un fournisseur d’intelligence artificielle (Groq, Google, Cloudflare ou OpenRouter, ou Google Gemini avec ta propre clé) pour produire la réponse. N’y mets pas d’information personnelle. Nous comptons le nombre d’utilisations par jour.</p>
+<p>Les messages, images, pages et enregistrements que tu choisis d’envoyer à SeNia sont transmis à un fournisseur d’intelligence artificielle (Groq, Google, Cloudflare ou OpenRouter, ou Google Gemini avec ta propre clé) pour produire la réponse. N’y mets pas d’information personnelle. Nous comptons le nombre d’utilisations par jour. Une réponse que tu signales est envoyée à l’équipe SeNote, sans ta question ni tes images.</p>
 <p>Réviser et chercher dans l’écriture manuscrite envoient l’image des pages choisies à ce même fournisseur, seulement quand tu le demandes. Les fiches, les quiz et le texte retrouvé restent sur ton appareil.</p>
 <h2>Son du cours et versions précédentes</h2>
 <p>Les enregistrements de tes cours et les versions précédentes de tes cahiers restent sur ton appareil. Ils ne sont envoyés ni à nous, ni sur ton Drive. Demande l’accord de la personne avant de l’enregistrer.</p>
-<h2>Mesures, erreurs, publicité, paiement</h2>
+<h2>Mesures, erreurs, paiement</h2>
+<p>SeNote n’affiche aucune publicité et ne vend aucune donnée.</p>
 <ul>
 <li>Quatre événements d’usage sans contenu (PostHog, Europe), désactivables dans Réglages → Confidentialité.</li>
 <li>Vidéos d’utilisation (PostHog, Europe), <strong>seulement si tu acceptes</strong>. Voir ci-dessous.</li>
 <li>Rapports de plantage sans donnée personnelle (Sentry, Europe).</li>
-<li>L’application Android gratuite peut afficher une publicité Google AdMob ; Google demande ton consentement quand la loi l’exige.</li>
-<li>Le paiement Premium est traité par GeniusPay (Wave, Orange Money). Nous ne recevons pas tes codes de paiement.</li>
+<li>Le paiement Premium est traité par GeniusPay (Wave, Orange Money) ou PayPal. Nous gardons la date, le montant, la référence et ton e-mail. Nous ne recevons ni tes codes, ni ton numéro de carte.</li>
 </ul>
 <h2>Vidéos d’utilisation</h2>
 <p>Elles servent à comprendre ce qui bloque dans l’application. SeNote te demande ton accord avant la première. Si tu refuses, rien n’est enregistré et l’application marche pareil.</p>
@@ -57,10 +57,21 @@
 <li>Ton nom et ton e-mail n’y sont pas joints.</li>
 <li>Pour changer d’avis : Réglages → Confidentialité → Autoriser les vidéos. L’enregistrement s’arrête aussitôt.</li>
 </ul>
+<h2>Messages et signalements</h2>
+<p>Seuls les participants lisent une discussion. Si une personne signale un message qu’elle a reçu, l’équipe SeNote lit ce message, sa photo ou son vocal, et rien d’autre de la discussion. Le texte signalé est gardé jusqu’au traitement, puis 90 jours au plus après. L’auteur n’est pas prévenu.</p>
 <h2>Élèves mineurs</h2>
-<p>SeNote s’adresse aussi à des collégiens et lycéens. Un mineur l’utilise avec l’accord d’un parent ou d’un responsable.</p>
-<h2>Tes droits et contact</h2>
-<p>Pour consulter, corriger ou supprimer ton compte et ses données, écris à l’adresse d’assistance affichée sur l’écran d’autorisation Google de SeNote (touche le nom de l’application).</p>
+<p>SeNote s’adresse à des élèves. Un mineur l’utilise avec l’accord d’un parent ou d’un responsable. Un parent peut nous écrire pour voir, corriger ou supprimer les données de son enfant.</p>
+<h2>Supprimer ton compte</h2>
+<p>Dans l’app : Réglages › Compte › Supprimer mon compte. Sans l’app : <a href="supprimer-compte.html">page de suppression du compte</a>, qui dit aussi ce qui est supprimé et ce qui est gardé.</p>
+<h2>Durées</h2>
+<ul>
+<li>Compte et messages : jusqu’à la suppression du compte.</li>
+<li>Photos et vocaux : 90 jours au plus. Cahiers envoyés à un ami : 30 jours au plus.</li>
+<li>Copies de sauvegarde de nos serveurs : une par jour, les 30 dernières sont gardées.</li>
+<li>Paiements : gardés après la suppression du compte, pour la comptabilité.</li>
+</ul>
+<h2>Contact</h2>
+<p>Pour toute question ou demande sur tes données : <a href="mailto:latsoukb02@gmail.com">latsoukb02@gmail.com</a>.</p>
 
 </body>
 </html>
